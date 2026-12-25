@@ -1,0 +1,11 @@
+#!/bin/sh
+# Opens a folder in Nokto. This file lives inside the app: Nokto.app/Contents/Resources/bin/nokto
+me="$0"; while [ -L "$me" ]; do to=$(readlink "$me"); case "$to" in /*) me="$to";; *) me="$(dirname "$me")/$to";; esac; done
+app=$(cd "$(dirname "$me")/../../.." && pwd -P)
+case "$1" in
+  -h|--help) echo "nokto [folder]    open a folder in Nokto, this one if you name none"; echo "nokto --version"; exit 0;;
+  -v|--version) echo "Nokto $(/usr/bin/plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"; exit 0;;
+  -*) echo "nokto: unknown option $1. Try nokto --help" >&2; exit 2;;
+esac
+dir="${1:-.}"; [ -d "$dir" ] || { echo "nokto: no folder at $dir" >&2; exit 1; }
+exec /usr/bin/open -a "$app" "$(cd "$dir" && pwd -P)"

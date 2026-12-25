@@ -150,7 +150,7 @@ public final class Session {
   }
 
   /// Screen rows joined back into the lines the program printed, with the rows each one covers.
-  private func text(_ from: Int, _ to: Int) -> (text: [String], rows: [ClosedRange<Int>]) {
+  private func text(_ from: Int, _ to: Int, join: Bool = true) -> (text: [String], rows: [ClosedRange<Int>]) {
     var out: [String] = [], rows: [ClosedRange<Int>] = [], cont = false
     for y in max(0, from)..<max(0, from, to) {
       var p = GhosttyPoint(), g = GhosttyGridRef(), r: GhosttyRow = 0, wrap = false; p.tag = GHOSTTY_POINT_TAG_SCREEN; p.value.coordinate = GhosttyPointCoordinate(x: 0, y: UInt32(y)); guard ghostty_terminal_grid_ref(t, p, &g) == GHOSTTY_SUCCESS, ghostty_grid_ref_row(&g, &r) == GHOSTTY_SUCCESS else { break }
@@ -161,10 +161,14 @@ public final class Session {
         if w == GHOSTTY_CELL_WIDE_SPACER_TAIL || w == GHOSTTY_CELL_WIDE_SPACER_HEAD { continue }
         if tag == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME { var buf = [UInt32](repeating: 0, count: 32), n = 0; if ghostty_grid_ref_graphemes(&g, &buf, 32, &n) == GHOSTTY_SUCCESS { for u in buf[..<min(32, n)] { if let q = Unicode.Scalar(u) { s.append(q) } } }; used = s.count } else { s.append(code == 0 ? " " : Unicode.Scalar(code) ?? " "); if code != 0, code != 32 { used = s.count } }
       }
-      let line = wrap ? String(s) : String(String.UnicodeScalarView(s.prefix(used))); if cont { out[out.count - 1] += line; rows[rows.count - 1] = rows.last!.lowerBound...y } else { out.append(line); rows.append(y...y) }; cont = wrap
+      let line = wrap ? String(s) : String(String.UnicodeScalarView(s.prefix(used))); if cont { out[out.count - 1] += line; rows[rows.count - 1] = rows.last!.lowerBound...y } else { out.append(line); rows.append(y...y) }; cont = wrap && join
     }
     return (out, rows)
   }
+  /// The rows on screen and where the cursor is, for VoiceOver.
+  public var screen: (rows: [String], x: Int, y: Int) { locked {
+    var bar = GhosttyTerminalScrollbar(), x: UInt16 = 0, y: UInt16 = 0; check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar)); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x)); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y)); let top = Int(bar.offset), r = text(top, top + Int(rowCount), join: false).text.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " ")).isEmpty ? "" : $0 }
+    return (r, Int(x), Int(bar.total) - Int(rowCount) + Int(y) - top) } }
   /// Something on screen that can be pointed at, with the visible rows it covers.
   public struct Spot { public var item: Item, rows: ClosedRange<Int> }
   /// The selected text first, then errors from the bottom up.

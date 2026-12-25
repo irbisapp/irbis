@@ -50,4 +50,10 @@ final class LayoutTests: XCTestCase {
     t.feed("\u{1b}[2 q"); t.apply(s); XCTAssertEqual(look().1.cursor.style, 1, "the program chose"); var rang = 0; let e = expectation(description: "bell"); t.bell = { rang += 1; e.fulfill() }; t.feed("\u{7}\u{7}\u{7}"); wait(for: [e], timeout: 2); XCTAssertEqual(rang, 1)
     XCTAssertEqual(t.key(0, text: "", unshifted: 97, mods: .alt), Data([27, 97])); s.optionKey = "Characters"; t.apply(s); XCTAssertEqual(t.key(0, text: "å", unshifted: 97, mods: []), Data("å".utf8))
   }
+
+  func testFindingByAFewLetters() {
+    func best(_ q: String, _ l: [String]) -> String? { let f = Fuzzy(q); return l.compactMap { s in f.score(s).map { ($0, s) } }.max { $0.0 < $1.0 }?.1 }
+    let l = ["src/cart.js", "src/components/CartTotal.tsx", "docs/cartography/readme.md", "test/cart.test.js", "package.json"]; XCTAssertEqual(best("cart", l), "src/cart.js"); XCTAssertEqual(best("cartt", l), "src/components/CartTotal.tsx"); XCTAssertEqual(best("test cart", l), "test/cart.test.js"); XCTAssertEqual(best("CARTTOTAL", l), "src/components/CartTotal.tsx"); XCTAssertNil(best("xyz", l)); XCTAssertNil(best("cart xyz", l)); XCTAssertEqual(best("split r", ["Split Down", "Split Right", "Larger Text"]), "Split Right"); XCTAssertTrue(Fuzzy("  ").empty); XCTAssertNotNil(Fuzzy("é").score("café"))
+    let many = (0..<60_000).map { "packages/app\($0 % 90)/src/features/thing\($0)/index.component.tsx" }, t = Date(), f = Fuzzy("thing 599 index"); XCTAssertGreaterThan(many.compactMap(f.score).count, 0); XCTAssertLessThan(Date().timeIntervalSince(t), 1.5, "60,000 files in a debug build")
+  }
 }

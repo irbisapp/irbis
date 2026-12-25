@@ -13,6 +13,8 @@ public enum Git {
   public static func data(_ cwd: String, _ args: [String], env: [String: String] = [:], input: Data = Data()) throws -> Data { let r = try raw(cwd, args, env: env, input: input); guard r.code == 0 else { throw GitError(args: args, code: r.code, err: r.err) }; return r.out }
   @discardableResult public static func text(_ cwd: String, _ args: [String], env: [String: String] = [:], input: Data = Data()) throws -> String { var s = String(decoding: try data(cwd, args, env: env, input: input), as: UTF8.self); if s.hasSuffix("\n") { s.removeLast() }; return s }
   static func list(_ d: Data) -> [String] { d.split(separator: 0).map { String(decoding: $0, as: UTF8.self) } }
+  /// Without Apple's command line tools /usr/bin/git is only a stand-in that asks to install them, so it is not started to find out.
+  public static var ready: Bool { (try? Exec.run("/usr/bin/xcode-select", ["-p"], cwd: "/", env: [:]))?.code == 0 }
   static func zlist(_ cwd: String, _ args: [String], env: [String: String] = [:]) throws -> [String] { list(try data(cwd, args, env: env)) }
   static func joined(_ p: [String]) -> Data { Data((p.joined(separator: "\0") + "\0").utf8) }
 }

@@ -169,4 +169,21 @@ final class AppTests: XCTestCase {
     let o = try run([prompt, ["cmd", "t"], ["until", "% ?$"], ["type", "sleep 500"], ["key", "return"], ["wait", 400], ["cmd", "w"], ["wait", 300], ["text"], ["tabs"], ["sheet", "Close"], ["wait", 300], ["tabs"]], agent: true, setup: shop)
     XCTAssertEqual(o[0]["sheet"] as? Bool, true); XCTAssertEqual((o[1]["titles"] as! [Any]).count, 2); XCTAssertEqual((o[2]["titles"] as! [Any]).count, 1)
   }
+
+  // ---- palette, shortcuts, VoiceOver, opening folders ----
+  func testThePaletteFindsAndRunsEverything() throws {
+    let o = try run([prompt, ["size", 1200, 760], ["cmd", "p"], ["wait", 300], ["palette"], shotUI("palette"), ["type", "notes"], ["wait", 300], ["palette"], shotUI("palette-file"), ["key", "return"], ["wait", 300], ["state"], ["key", "escape"], ["cmd", "p"], ["wait", 100], ["type", "split ri"], ["wait", 100], ["palette"], ["key", "return"], ["wait", 300], ["tabs"],
+      ["cmd", "p"], ["wait", 100], ["type", "dracula"], ["key", "return"], ["wait", 200], ["settings"], ["cmd", "p"], ["wait", 100], ["type", "notifi"], ["wait", 50], ["key", "return"], ["wait", 200], ["palette"], ["cmd", "/"], ["wait", 100], ["palette"], ["cmd", "p"], ["wait", 100], ["type", "zzqqy"], ["wait", 100], ["palette"], ["key", "return"], ["key", "escape"], ["wait", 100], ["palette"], ["type", "echo typed"], ["key", "return"], ["until", "\ntyped\n"]], agent: true, setup: shop)
+    func t(_ i: Int) -> [String] { o[i]["titles"] as! [String] }; for w in ["Point", "New Tab", "Command Palette"].dropLast() { XCTAssertTrue(t(0).contains(w), "\(w) in \(t(0))") }; XCTAssertFalse(t(0).contains { $0.contains("Dictation") || $0.contains("Emoji") }); XCTAssertEqual(t(1).first, "notes.txt"); XCTAssertTrue("\(o[2])".contains("notes"))
+    XCTAssertEqual(t(3).first, "Split Right"); XCTAssertEqual(o[4]["panes"] as? Int, 2); XCTAssertEqual((o[5]["settings"] as! [String: Any])["colors"] as? String, "Dracula"); XCTAssertEqual(o[6]["sheet"] as? String, "Notifications"); XCTAssertEqual(o[7]["sheet"] as? String, "Shortcuts"); XCTAssertEqual(t(8), []); XCTAssertEqual(o[9]["open"] as? Bool, false)
+  }
+  func testVoiceOverHearsEverything() throws {
+    let o = try run([prompt, ["type", "echo hello there"], ["key", "return"], ["until", "\nhello there\n"], ["type", "ls"], ["wait", 200], ["voice"], ["cmd", "k"], ["wait", 200], ["voice"], ["key", "escape"], ["cmd", "p"], ["wait", 200], ["voice"], ["key", "escape"], ["cmd", "u"], ["wait", 200], ["voice"], ["key", "escape"], ["file-row", "notes.txt"], ["wait", 300], ["voice"], ["key", "escape"]] + ["Appearance", "Terminal", "Shortcuts", "Agents", "Usage", "Notifications", "Privacy and data"].flatMap { [["cmd", "p"], ["wait", 80], ["type", "settings: \($0)"], ["key", "return"], ["wait", 150], ["voice"]] }, agent: true, setup: shop)
+    XCTAssertEqual(o.count, 12); for (i, x) in o.enumerated() { XCTAssertEqual(x["bad"] as? [String], [], "page \(i)") }; let first = o[0]["seen"] as! [String]
+    XCTAssertTrue((o[0]["terminal"] as! String).contains("\nhello there\n")); XCTAssertEqual(o[0]["line"] as? String, "% ls"); XCTAssertTrue(first.contains { $0.hasPrefix("AXTextArea: Terminal") }, "\(first)"); XCTAssertTrue((o[5]["seen"] as! [String]).contains { $0.hasPrefix("AXPopUpButton: Font") }, "\(o[5])"); XCTAssertTrue((o[10]["seen"] as! [String]).contains("AXCheckBox: An agent is done"), "\(o[10])")
+  }
+  func testOpeningAFolderFromOutside() throws {
+    let o = try run([prompt, ["shell", "mkdir -p $HOME/other; echo x > $HOME/other/f.txt"], ["open-url", "other/f.txt"], ["until", "% ?$"], ["type", "pwd"], ["key", "return"], ["until", "/other\n"], ["type", "nokto --version; nokto nowhere; which nokto"], ["key", "return"], ["until", "Nokto 0.1.0\nnokto: no folder at nowhere\n/.*/Resources/bin/nokto"], ["open-url", "other"], ["wait", 200], ["text"]])
+    XCTAssertTrue((o.last!["text"] as! String).contains("Nokto 0.1.0"), "the same folder keeps its terminals")
+  }
 }

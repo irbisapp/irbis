@@ -3,6 +3,8 @@ ZDOTDIR="$NOKTO_USER_ZDOTDIR"
 [[ "$HISTFILE" == "$NOKTO_SHELL_DIR"/* ]] && HISTFILE="$ZDOTDIR/.zsh_history"
 [[ -r "$ZDOTDIR/.zshrc" ]] && source "$ZDOTDIR/.zshrc"
 
+# The nokto command, after your own programs.
+[[ -n "$NOKTO_BIN" && ":$PATH:" != *":$NOKTO_BIN:"* ]] && PATH="$PATH:$NOKTO_BIN"
 if [[ -o interactive ]]; then
   autoload -Uz add-zsh-hook
   __nokto_enc() { local s="$1"; s="${s//\\/\\\\}"; s="${s//$'\n'/\\x0a}"; s="${s//;/\\x3b}"; s="${s//[[:cntrl:]]/ }"; print -rn -- "$s" }

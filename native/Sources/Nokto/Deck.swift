@@ -42,14 +42,14 @@ import NoktoCore
     v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
     s.bell = { [weak self] in self?.rang() }
     s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in self?.told(id) }
-    s.commandStarted = { [weak self] c, d, at in self?.history.start(id, c, d, at: at) }; s.commandEnded = { [weak self] in self?.history.end(id, $0); if self?.tabs.pane == id { self?.recent() } }
+    s.commandStarted = { [weak self] c, d, at in self?.history.start(id, c, d, at: at) }; s.commandEnded = { [weak self, weak v] in v?.spoke($0); self?.history.end(id, $0); if self?.tabs.pane == id { self?.recent() } }
     s.ended = { [weak self, weak v] code in
       guard let self, self.terms[id] === v else { return }; self.history.end(id, nil)
       // The last terminal stays, and so does one that failed at once, so you can read why.
       if Date().timeIntervalSince(self.born[id] ?? .distantPast) > 1, self.tabs.list.flatMap(\.root.leaves).count > 1 { self.close(id) } else { self.dead.insert(id); s.feed("\r\n\u{1b}[2mThe shell ended\(code == 0 ? "" : " with code \(code)"). Press Return for a new one.\u{1b}[0m") }
     }
     var env = ProcessInfo.processInfo.environment; if !set.shell.isEmpty, FileManager.default.isExecutableFile(atPath: set.shell) { env["SHELL"] = set.shell }; var dir: ObjCBool = false; let cwd = folder.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &dir) && dir.boolValue ? $0 : nil } ?? project; born[id] = Date()
-    do { try s.start(shell: env["SHELL"] ?? "/bin/zsh", cwd: cwd, env: ShellEnv.make(env, integration: Bundle.main.resourceURL.map { $0.path + "/shell" })) } catch { dead.insert(id); s.feed("Nokto could not start your shell: \(error)\r\nPress Return to try again.\r\n") }
+    do { try s.start(shell: env["SHELL"] ?? "/bin/zsh", cwd: cwd, env: ShellEnv.make(env, integration: Bundle.main.resourceURL.map { $0.path + "/shell" }, bin: Bundle.main.resourceURL.map { $0.path + "/bin" })) } catch { dead.insert(id); s.feed("Nokto could not start your shell: \(error)\r\nPress Return to try again.\r\n") }
   }
   /// A command started or ended, or the folder changed. Tab titles and saved folders follow.
   private func told(_ id: String) {

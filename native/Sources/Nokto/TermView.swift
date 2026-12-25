@@ -28,6 +28,30 @@ final class TermView: NSView, NSTextInputClient {
   override var acceptsFirstResponder: Bool { true }; override var isFlipped: Bool { true }; override var isOpaque: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+  // ---- VoiceOver: the rows on screen as text, the line the cursor is on, and how each command ended ----
+
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
+  override func accessibilityLabel() -> String? { "Terminal" }
+  override func accessibilityHelp() -> String? { session.cwd.map { "In " + ($0 as NSString).abbreviatingWithTildeInPath } }
+  override func isAccessibilityFocused() -> Bool { window?.firstResponder === self }
+  override func setAccessibilityFocused(_ on: Bool) { if on { window?.makeFirstResponder(self) } }
+  private var shownText: String { session.screen.rows.joined(separator: "\n") }
+  override func accessibilityValue() -> Any? { shownText }
+  override func accessibilityNumberOfCharacters() -> Int { shownText.utf16.count }
+  override func accessibilitySelectedText() -> String? { session.selectedText ?? "" }
+  private func spans() -> [NSRange] { var at = 0; return session.screen.rows.map { let n = $0.utf16.count; defer { at += n + 1 }; return NSRange(location: at, length: n) } }
+  override func accessibilitySelectedTextRange() -> NSRange { let s = session.screen, l = spans(); guard l.indices.contains(s.y) else { return NSRange(location: 0, length: 0) }; return NSRange(location: l[s.y].location + min(s.x, l[s.y].length), length: 0) }
+  override func accessibilityInsertionPointLineNumber() -> Int { let s = session.screen; return max(0, min(s.y, s.rows.count - 1)) }
+  override func accessibilityVisibleCharacterRange() -> NSRange { NSRange(location: 0, length: accessibilityNumberOfCharacters()) }
+  override func accessibilityString(for r: NSRange) -> String? { let t = shownText as NSString; return r.location >= 0 && NSMaxRange(r) <= t.length ? t.substring(with: r) : nil }
+  override func accessibilityLine(for i: Int) -> Int { spans().lastIndex { $0.location <= i } ?? 0 }
+  override func accessibilityRange(forLine n: Int) -> NSRange { let l = spans(); return l.indices.contains(n) ? l[n] : NSRange(location: NSNotFound, length: 0) }
+  override func accessibilityFrame(for r: NSRange) -> NSRect { let y = accessibilityLine(for: r.location), l = spans(), w = CGFloat(renderer.glyphs.cellW) / scale, a = l.indices.contains(y) ? r.location - l[y].location : 0, q = rect(y...y); return window?.convertToScreen(convert(NSRect(x: Self.pad + CGFloat(a) * w, y: q.minY, width: max(w, CGFloat(r.length) * w), height: q.height), to: nil)) ?? .zero }
+  private var toldAt = 0.0
+  private func tellVoice() { guard NSWorkspace.shared.isVoiceOverEnabled, renderer.focused else { return }; let n = CACurrentMediaTime(); guard n - toldAt > 0.2 else { return }; toldAt = n; NSAccessibility.post(element: self, notification: .valueChanged); NSAccessibility.post(element: self, notification: .selectedTextChanged) }
+  func spoke(_ code: Int32) { guard NSWorkspace.shared.isVoiceOverEnabled, renderer.focused, let w = window else { return }; NSAccessibility.post(element: w, notification: .announcementRequested, userInfo: [.announcement: code == 0 ? "Finished" : "Failed with code \(code)", .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
+
   // ---- your settings ----
 
   /// The same for every terminal.
@@ -58,7 +82,7 @@ final class TermView: NSView, NSTextInputClient {
   @objc private func tick() { if dirty { drawNow(); quietFrames = 0 } else { quietFrames += 1; if quietFrames > 2 { frames?.isPaused = true; rest() } } }
   private func drawNow(force: Bool = false) {
     guard let layer, window != nil, !isHiddenOrHasHiddenAncestor else { dirty = true; return }; dirty = false; let all = force || forceNext; forceNext = false
-    if renderer.draw(session, into: layer, size: pixels, force: all, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; frames?.isPaused = false } else { glance(); beat() }
+    if renderer.draw(session, into: layer, size: pixels, force: all, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; frames?.isPaused = false } else { glance(); beat(); tellVoice() }
   }
   private var pixels: CGSize { CGSize(width: (bounds.width * scale).rounded(.down), height: (bounds.height * scale).rounded(.down)) }
   func redraw() { drawNow(force: true) }

@@ -49,8 +49,9 @@ public enum ShellEnv {
     o["PATH"] = (o["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").filter { !$0.contains("cmux-cli-shims") && !$0.contains("rm-guard") }.joined(separator: ":"); return o
   }
   /// For a terminal. `integration` is the folder with Nokto's own zsh files, which load yours first.
-  public static func make(_ e: [String: String] = ProcessInfo.processInfo.environment, integration: String? = nil) -> [String: String] {
+  public static func make(_ e: [String: String] = ProcessInfo.processInfo.environment, integration: String? = nil, bin: String? = nil) -> [String: String] {
     var o = clean(e); o["TERM"] = "xterm-256color"; o["COLORTERM"] = "truecolor"; o["TERM_PROGRAM"] = "Nokto"; o["LANG"] = o["LANG"] ?? "en_US.UTF-8"
+    if let bin { o["PATH"]! += ":" + bin; o["NOKTO_BIN"] = bin }
     if let d = integration, (o["SHELL"] ?? "/bin/zsh").hasSuffix("/zsh"), Disk.has(d + "/.zshrc") { if let z = e["ZDOTDIR"], !z.contains("/ghostty/"), !z.contains("cmux") { o["NOKTO_USER_ZDOTDIR"] = z }; o["ZDOTDIR"] = d }
     return o
   }

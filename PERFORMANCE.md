@@ -68,6 +68,9 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | 5. Parallel agents | 42 to 45 MB | 72 to 74 MB (one 40 MB print) | 44 to 47 MB | 0.4 to 2.5 ms, 5 to 9 ms | 0.26 s | 0.04% | 54 MB, 30% CPU |
 | UI refresh | 33 to 34 MB | 72 MB (one 40 MB print) | 36 MB | 1.1 to 1.3 ms, 4 to 10 ms | 0.21 s | 0.04% | 38 MB, 20% CPU |
 | 6. Usage and guardrails | 33 to 34 MB | 72 MB (one 40 MB print) | 36 MB | 0.6 to 1.4 ms, p95 3 to 5 ms | 0.27 s | 0.05% | 37 to 39 MB, 35 to 40% CPU |
+| 7. Settings, palette, VoiceOver, disk image | 33 MB | 57 MB (one 40 MB print) | 35 MB | 1.3 ms and 5.0 ms in two scripts, p95 5 to 6 ms | 0.21 s | 0.05% | 36 MB, 30% CPU |
+
+Step 7, on battery, one run each: nothing grew. Printing 131 MB/s. The app is 6.0 MB on disk and the disk image 3.4 MB.
 
 Step 6, on battery, with your own Nokto and other apps open:
 

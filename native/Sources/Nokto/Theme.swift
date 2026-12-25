@@ -101,7 +101,7 @@ final class Field: NSTextField, NSTextFieldDelegate {
   var hint = "" { didSet { if hint != oldValue { placeholderAttributedString = NSAttributedString(string: hint, attributes: [.font: font ?? T.ui(13), .foregroundColor: T.dim]) } } }
   var key: ((Selector, NSEvent.ModifierFlags) -> Bool)?, typed: (() -> Void)?
   init(_ hint: String, size: CGFloat = 13, label: String) {
-    super.init(frame: .zero); isBordered = false; drawsBackground = false; focusRingType = .none; font = T.ui(size); textColor = T.text; usesSingleLineMode = true; cell?.isScrollable = true; cell?.wraps = false; delegate = self; setAccessibilityLabel(label)
+    super.init(frame: .zero); isBordered = false; drawsBackground = false; focusRingType = .none; font = T.ui(size); textColor = T.text; usesSingleLineMode = true; cell?.isScrollable = true; cell?.wraps = false; delegate = self; setAccessibilityLabel(label); cell?.setAccessibilityLabel(label)
     placeholderAttributedString = NSAttributedString(string: hint, attributes: [.font: T.ui(size), .foregroundColor: T.dim])
   }
   required init?(coder: NSCoder) { fatalError() }

@@ -44,10 +44,11 @@ final class Box: Pane {
 }
 /// The keys of a shortcut, each on its own cap.
 final class Keys: Pane {
-  private let caps: [String]; init(_ c: [String]) { caps = c; super.init(); frame = NSRect(x: 0, y: 0, width: caps.reduce(-4) { $0 + Self.w($1) + 4 }, height: 22) }
+  private let caps: [String]; init(_ c: [String]) { caps = c; super.init(); frame = NSRect(x: 0, y: 0, width: caps.reduce(-4) { $0 + Self.width($1) + 4 }, height: 22) }
   required init?(coder: NSCoder) { fatalError() }
-  private static func w(_ s: String) -> CGFloat { max(22, (s as NSString).size(withAttributes: [.font: T.ui(12)]).width.rounded(.up) + 12) }
-  override func draw(_ d: NSRect) { var x: CGFloat = 0; for c in caps { let w = Self.w(c); T.white(0.09).setFill(); NSRect(x: x, y: 0, width: w, height: 22).round(5).fill(); T.draw(T.str(c, T.ui(12), T.text, line: 16, center: true), NSRect(x: x, y: 3, width: w, height: 16)); x += w + 4 } }
+  static func width(_ s: String) -> CGFloat { max(22, (s as NSString).size(withAttributes: [.font: T.ui(12)]).width.rounded(.up) + 12) }
+  override func draw(_ d: NSRect) { var x: CGFloat = 0; for c in caps { let w = Self.width(c); Self.cap(c, NSRect(x: x, y: 0, width: w, height: 22)); x += w + 4 } }
+  static func cap(_ c: String, _ r: NSRect) { T.white(0.09).setFill(); r.round(5).fill(); T.draw(T.str(c, T.ui(12), T.text, line: 16, center: true), NSRect(x: r.minX, y: r.minY + 3, width: r.width, height: 16)) }
 }
 /// A few lines of terminal in the font and colors you picked.
 final class Sample: Pane {
@@ -73,11 +74,12 @@ final class SettingsSheet: Pane {
     override func isAccessibilityElement() -> Bool { false }
     override func accessibilityChildren() -> [Any]? { lines.map { (s: NSAttributedString, r: NSRect) -> Any in let e = NSAccessibilityElement(); e.setAccessibilityRole(.staticText); e.setAccessibilityValue(s.string); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)); return e } + subviews } }
   init(_ s: Shell, _ p: Page?) {
-    shell = s; page = p ?? Self.last; super.init(); fill = T.sunk; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = body; addSubview(scroll)
+    shell = s; page = p ?? Self.last; super.init(); fill = T.sunk; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = body; scroll.setAccessibilityLabel("Page"); addSubview(scroll)
     nav = Page.allCases.map { p in let b = Button(p.rawValue, .row, picture: T.icon(p.icon, T.dim)) { [weak self] in self?.open(p) }; addSubview(b); return b }; setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Settings")
   }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }
+  override func accessibilityChildren() -> [Any]? { nav + [scroll] }
   private var box: NSRect { let w = min(860, bounds.width - 48), h = min(620, bounds.height - 80); return NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(48, ((bounds.height - h) / 2).rounded()), width: w, height: h) }
   func open(_ p: Page) { page = p; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
   /// The driver reads these.
@@ -94,7 +96,7 @@ final class SettingsSheet: Pane {
   private func content() -> [Row] {
     let s = s; switch page {
     case .look:
-      let slide = NSSlider(value: Double(s.see), minValue: 0, maxValue: 90, target: self, action: #selector(slid(_:))); slide.trackFillColor = T.text; slide.isEnabled = !T.opaque; slide.setAccessibilityLabel("See-through"); slide.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
+      let slide = NSSlider(value: Double(s.see), minValue: 0, maxValue: 90, target: self, action: #selector(slid(_:))); slide.trackFillColor = T.text; slide.isEnabled = !T.opaque; slide.setAccessibilityLabel("See-through"); slide.cell?.setAccessibilityLabel("See-through"); slide.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
       return [Row(name: "", below: Sample(s)), Row(name: "Font", note: "Every font on this Mac with letters of one width.", views: [Pick("Font", s.font, Glyphs.families) { [weak self] v in self?.put { $0.font = v } }]),
         steps("Text size", "Also Command + and Command −. Command 0 goes back to 13.", "\(Int(s.safeSize.rounded()))", "Smaller text", "Larger text", less: s.safeSize > 8, more: s.safeSize < 32) { $0.fontSize = min(32, max(8, $0.safeSize.rounded() + Double($1))) },
         steps("Line height", "", String(format: "%.2f", s.safeLine), "Tighter lines", "Looser lines", less: s.safeLine > 1.001, more: s.safeLine < 1.799) { $0.lineHeight = min(1.8, max(1, (($0.safeLine + Double($1) * 0.04) * 100).rounded() / 100)) },
@@ -143,11 +145,14 @@ final class SettingsSheet: Pane {
   private func look(_ more: Int = 0) { shell.newsBlocked { [weak self] no in guard let self else { return }; if no != blocked { blocked = no; if page == .news { build() } }; if more > 0, superview != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.look(more - 1) } } } }
   override func viewDidMoveToSuperview() { if superview != nil { build(); look(); seen = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.look() } } } else if let s = seen { NotificationCenter.default.removeObserver(s); seen = nil } }
 
+  static func caps(_ i: NSMenuItem) -> [String] {
+    let k = i.keyEquivalent, f = i.keyEquivalentModifierMask, up = k != k.lowercased() || "{}+".contains(k); guard !k.isEmpty else { return [] }
+    return (f.contains(.control) ? ["⌃"] : []) + (f.contains(.option) ? ["⌥"] : []) + (f.contains(.shift) || (up && k != "+") ? ["⇧"] : []) + ["⌘", ["{": "[", "}": "]", "\u{1b}": "Esc", "\r": "Return", " ": "Space", "-": "−"][k] ?? k.uppercased()]
+  }
   /// Read from the menu bar, so this page can never be out of date. Below it, keys that work without a menu item.
   static func shortcuts() -> [(String, [(String, [String])])] {
-    let name = { (k: String) -> String in ["\u{1b}": "Esc", "\r": "Return", " ": "Space", "-": "−"][k] ?? k.uppercased() }
     var out = (NSApp.mainMenu?.items ?? []).compactMap { m -> (String, [(String, [String])])? in guard let s = m.submenu else { return nil }
-      let l = s.items.filter { !$0.keyEquivalent.isEmpty && !$0.isHidden && $0.action != #selector(App.jump(_:)) && $0.action != #selector(NSApplication.orderFrontCharacterPalette(_:)) }.map { i -> (String, [String]) in let k = i.keyEquivalent, f = i.keyEquivalentModifierMask, up = k != k.lowercased() || "{}+".contains(k); return (i.title.replacingOccurrences(of: "…", with: ""), (f.contains(.control) ? ["⌃"] : []) + (f.contains(.option) ? ["⌥"] : []) + (f.contains(.shift) || (up && k != "+") ? ["⇧"] : []) + ["⌘", ["{": "[", "}": "]"][k] ?? name(k)]) }
+      let l = s.items.filter { !$0.keyEquivalent.isEmpty && !$0.isHidden && $0.action != #selector(App.jump(_:)) && $0.action != #selector(NSApplication.orderFrontCharacterPalette(_:)) }.map { ($0.title.replacingOccurrences(of: "…", with: ""), caps($0)) }
       return l.isEmpty ? nil : (s.title, l) }
     if let i = out.firstIndex(where: { $0.0 == "Agents" }) { out[i].1.append(("Jump to an agent", ["⌘", "1 to 9"])) }
     return out + [("While you point", [("Pick more than one", ["⇧", "Click"]), ("Next model", ["Tab"]), ("Earlier requests", ["↑"]), ("Start", ["Return"]), ("Leave", ["Esc"])]), ("In a list", [("Up and down", ["K", "J"]), ("Open", ["Return"]), ("Back to the terminal", ["Esc"])]), ("In the terminal", [("Open a link", ["⌘", "Click"]), ("Select a block", ["⌥", "Drag"])])]

@@ -14,11 +14,17 @@ import NoktoCore
     window.title = "Nokto"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.titlebarSeparatorStyle = .none; window.appearance = NSAppearance(named: .darkAqua); window.isRestorable = false; window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 900, height: 560); window.tabbingMode = .disallowed; window.delegate = self; window.center()
     let data = home + "/Library/Application Support/dev.rithik.nokto.native"; if env["NOKTO_DATA"] == nil { bring(home + "/Library/Application Support/" + Move.oldApp, data) }
     // Scripted runs use their own clipboard, so yours is never touched.
-    shell = Shell(Store(env["NOKTO_DATA"] ?? data), clip: file == nil ? .general : NSPasteboard(name: .init("nokto-script-\(getpid())")), always: file != nil); window.contentView = shell; if let f = shell.store.settings.frame, f.count == 4 { let r = NSRect(x: f[0], y: f[1], width: f[2], height: f[3]); if NSScreen.screens.contains(where: { $0.visibleFrame.intersection(r).width > 200 && $0.visibleFrame.intersection(r).height > 100 }) { window.setFrame(r, display: false) } }; shell.glass(); shell.boot(env["NOKTO_PROJECT"])
+    shell = Shell(Store(env["NOKTO_DATA"] ?? data), clip: file == nil ? .general : NSPasteboard(name: .init("nokto-script-\(getpid())")), always: file != nil); window.contentView = shell; if let f = shell.store.settings.frame, f.count == 4 { let r = NSRect(x: f[0], y: f[1], width: f[2], height: f[3]); if NSScreen.screens.contains(where: { $0.visibleFrame.intersection(r).width > 200 && $0.visibleFrame.intersection(r).height > 100 }) { window.setFrame(r, display: false) } }; shell.glass(); shell.boot(env["NOKTO_PROJECT"] ?? asked)
     if file != nil { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil); NSApp.activate() }; shell.lights(); shell.focusTerm(); shell.term?.redraw()
     #if NOKTO_DRIVER
     if let file { script = Script(file, self); script!.next() }
     #endif
+  }
+  /// A folder dropped on the icon, or `nokto folder` in a terminal. Before the window exists it waits.
+  private var asked: String?
+  func application(_ a: NSApplication, open urls: [URL]) {
+    guard let u = urls.last(where: \.isFileURL) else { return }; var d: ObjCBool = false; guard FileManager.default.fileExists(atPath: u.path, isDirectory: &d) else { return }; let p = d.boolValue ? u.path : u.deletingLastPathComponent().path
+    guard let shell else { asked = p; return }; shell.closePoint(); if shell.project?.path != realpath(p, nil).map({ r in defer { free(r) }; return String(cString: r) }) { shell.open(p) }; window.makeKeyAndOrderFront(nil)
   }
   /// The app's earlier name was Cue. Its data must not move while it still runs.
   private func bring(_ old: String, _ new: String) {
@@ -29,9 +35,9 @@ import NoktoCore
   /// macOS refuses to quit while a question is open, so an open question is answered with Cancel first.
   @objc func quit(_ s: Any?) { if let q = window?.attachedSheet { window.endSheet(q, returnCode: .cancel) }; DispatchQueue.main.async { NSApp.terminate(nil) } }
   @objc func point(_ s: Any?) { shell.togglePoint() }; @objc func settings(_ s: Any?) { shell.settings() }; @objc func openProject(_ s: Any?) { shell.openPanel() }; @objc func side(_ s: Any?) { shell.toggleSide() }; @objc func agents(_ s: Any?) { shell.toList() }; @objc func details(_ s: Any?) { shell.toggleDetails() }; @objc func jump(_ s: NSMenuItem) { shell.jump(s.tag) }
-  @objc func usage(_ s: Any?) { shell.usage() }
+  @objc func usage(_ s: Any?) { shell.usage() }; @objc func palette(_ s: Any?) { shell.togglePalette() }; @objc func shortcuts(_ s: Any?) { shell.settings(.keys) }
   @objc func larger(_ s: Any?) { shell.zoom(1) }; @objc func smaller(_ s: Any?) { shell.zoom(-1) }; @objc func normal(_ s: Any?) { shell.zoom(0) }
-  @objc func close(_ s: Any?) { if shell.panel != nil { shell.usage() } else if shell.point != nil { shell.closePoint() } else if shell.sheet != nil { shell.settings() } else if shell.details.what != nil, !(window.firstResponder is TermView) { shell.details.leave() } else if shell.project != nil { shell.deck.closeByHand() } else { window.performClose(nil) } }
+  @objc func close(_ s: Any?) { if shell.palette != nil { shell.closePalette() } else if shell.panel != nil { shell.usage() } else if shell.point != nil { shell.closePoint() } else if shell.sheet != nil { shell.settings() } else if shell.details.what != nil, !(window.firstResponder is TermView) { shell.details.leave() } else if shell.project != nil { shell.deck.closeByHand() } else { window.performClose(nil) } }
   @objc func newTab(_ s: Any?) { deck { $0.newTab() } }; @objc func splitRight(_ s: Any?) { deck { $0.split(row: true) } }; @objc func splitDown(_ s: Any?) { deck { $0.split(row: false) } }; @objc func nextPane(_ s: Any?) { deck { $0.nextPane() } }; @objc func nextTab(_ s: Any?) { deck { $0.step(1) } }; @objc func previousTab(_ s: Any?) { deck { $0.step(-1) } }; @objc func search(_ s: Any?) { deck { $0.openFind() } }
   private func deck(_ f: (Deck) -> Void) { shell.closePoint(); shell.focusTerm(); f(shell.deck) }
   func windowDidEndLiveResize(_ n: Notification) { keepFrame() }; func windowDidMove(_ n: Notification) { keepFrame() }
@@ -53,7 +59,7 @@ import NoktoCore
     ("Edit", [item("Copy", #selector(TermView.copy(_:)), "c"), item("Paste", #selector(TermView.paste(_:)), "v"), item("Select All", #selector(NSResponder.selectAll(_:)), "a")]),
     ("Agents", [item("Point", #selector(App.point(_:)), "k")] + (1...9).map { item("Jump to Agent \($0)", #selector(App.jump(_:)), "\($0)", tag: $0) }),
     ("Terminal", [item("New Tab", #selector(App.newTab(_:)), "t"), item("Split Right", #selector(App.splitRight(_:)), "d"), item("Split Down", #selector(App.splitDown(_:)), "D"), item("Next Pane", #selector(App.nextPane(_:)), "]"), item("Next Tab", #selector(App.nextTab(_:)), "}"), item("Previous Tab", #selector(App.previousTab(_:)), "{"), item("Search…", #selector(App.search(_:)), "f")]),
-    ("View", [item("Agents and Files", #selector(App.side(_:)), "b"), item("Go to the List", #selector(App.agents(_:)), "j"), item("Agent Details", #selector(App.details(_:)), "i"), item("Usage", #selector(App.usage(_:)), "u"), item("Larger Text", #selector(App.larger(_:)), "+"), item("Smaller Text", #selector(App.smaller(_:)), "-"), item("Normal Text Size", #selector(App.normal(_:)), "0")]),
+    ("View", [item("Agents and Files", #selector(App.side(_:)), "b"), item("Go to the List", #selector(App.agents(_:)), "j"), item("Agent Details", #selector(App.details(_:)), "i"), item("Usage", #selector(App.usage(_:)), "u"), item("Command Palette", #selector(App.palette(_:)), "p"), item("Shortcuts", #selector(App.shortcuts(_:)), "/"), item("Larger Text", #selector(App.larger(_:)), "+"), item("Smaller Text", #selector(App.smaller(_:)), "-"), item("Normal Text Size", #selector(App.normal(_:)), "0")]),
     ("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "F")])] { let m = NSMenu(title: t); items.forEach(m.addItem); let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }
   // Command and = is the same key as Command and + without Shift.
   let same = item("Larger Text", #selector(App.larger(_:)), "="); same.isHidden = true; same.allowsKeyEquivalentWhenHidden = true; bar.items.first { $0.submenu?.title == "View" }?.submenu?.addItem(same)

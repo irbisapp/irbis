@@ -2,11 +2,22 @@
 
 Every click is an agent. Point at something, say what you want, and it becomes its own agent. Review results as cards.
 
-**Status: stages 1 to 4 of 10, as an Electron prototype.** The full loop works with Claude Code. The real app is being rebuilt in Swift. So far `native/` is one window with a shell: `native/build.sh`, then `open native/build/Nokto.app`. See `PROGRESS.md`.
+**Status:** the real app is native Swift, in `native/`. The Electron app in `src/` was the prototype and is finished. See `PROGRESS.md`.
 
-## Run it
+## Get the app
 
-Needs an Apple Silicon Mac, git, Node, and Claude Code signed in (`claude auth login`).
+Needs an Apple Silicon Mac with macOS 14 or later, git, and Claude Code signed in (`claude auth login`).
+
+- `native/build.sh` makes `native/build/Nokto.app`
+- `native/dmg.sh` makes a disk image to share. Open it and drag Nokto to Applications
+
+The app is not signed by Apple yet, so another Mac blocks it at first. Open it once, then go to System Settings, Privacy & Security, and press Open Anyway.
+
+`nokto folder` opens a folder. It works in Nokto's own terminals. For other terminals, link it once: `ln -s /Applications/Nokto.app/Contents/Resources/bin/nokto /usr/local/bin/nokto`.
+
+## Run the old prototype
+
+Needs Node too.
 
 ```sh
 npm install
@@ -21,13 +32,13 @@ npm start
 4. The agent works in its own copy of your files. Its card shows progress and asks before risky commands.
 5. Nokto runs your project's check itself and shows the real exit code. Then Keep, Redirect or Toss.
 
-⌘/ shows every shortcut.
+⌘/ shows every shortcut. ⌘P finds every command, file, agent and setting.
 
 ## Keep and Toss
 
 - **Keep** puts the change in your folder, without staging or committing. If any file no longer fits, nothing changes at all.
 - **Undo Keep** restores the earlier files byte for byte, unless one of them changed since.
-- **Toss** removes only that agent's copy. The diff stays in Nokto's data folder for 7 days. There is no button to recover it yet.
+- **Toss** removes only that agent's copy. The diff stays in Nokto's data folder for 7 days. Bring it back from Settled.
 - Starting an agent never touches your branch, index, stash or files. Nokto adds refs under `refs/nokto/`.
 
 ## Known limits

@@ -5,7 +5,7 @@ import NoktoCore
 @MainActor final class Shell: Pane {
   let store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
   let deck: Deck, grips = [Grip(), Grip()]; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
-  private(set) var project: Project?, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false
+  private(set) var project: Project?, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var palette: Palette?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false, gitless = false
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; manager = Manager(s); side = Side(manager); details = Details(manager); clip = c; always = a; deck = Deck(s, clip: c, always: a); super.init(); restyle()
     back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; ground.layer?.cornerRadius = 10; [back, tint, ground, bar, side, deck, details, welcome].forEach(addSubview); grips.forEach(addSubview); details.isHidden = true; glass()
@@ -53,7 +53,7 @@ import NoktoCore
   /// A notification opens its agent, also when another project is in front.
   func find(_ id: String) { guard let c = manager.card(id) else { return }; closePoint(); if project?.path != c.project { open(c.project) }; if project?.path == c.project { side.show(.agents); open(.agent(id)) } }
   func usage() {
-    if let p = panel { p.removeFromSuperview(); panel = nil; focusTerm(); return }; guard project != nil, sheet == nil else { return }; closePoint(); let p = UsagePanel(store, linked: line.on, join: { [unowned self] in join($0) }) { [unowned self] in project.map { manager.cards($0.path) } ?? [] }
+    if let p = panel { p.removeFromSuperview(); panel = nil; focusTerm(); return }; closePalette(); guard project != nil, sheet == nil else { return }; closePoint(); let p = UsagePanel(store, linked: line.on, join: { [unowned self] in join($0) }) { [unowned self] in project.map { manager.cards($0.path) } ?? [] }
     p.frame = bounds; p.close = { [unowned self] in usage() }; p.turn = { [unowned self] in manager.setSaver($0) }; panel = p; addSubview(p); p.appear(); window?.makeFirstResponder(p)
   }
 
@@ -69,7 +69,7 @@ import NoktoCore
     // The terminal stays the largest panel.
     let c = on && details.what != nil ? min(max(280, min(width, (room - g) / 2 - 1)), max(120, room - 160)) : 0
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; details.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: g, y: 40, width: s, height: H) }; if c > 0 { details.frame = NSRect(x: w - g - c, y: 40, width: c, height: H) }
-    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0)), height: H); ground.frame = mid; ground.isHidden = !on; if !live, deck.frame != mid { deck.frame = mid }; deck.isHidden = !on; welcome.isHidden = on; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; panel?.frame = bounds
+    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0)), height: H); ground.frame = mid; ground.isHidden = !on; if !live, deck.frame != mid { deck.frame = mid }; deck.isHidden = !on; welcome.isHidden = on; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; panel?.frame = bounds; palette?.frame = bounds
     grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if point != nil { closePoint() }; place(); lights() }
@@ -112,11 +112,17 @@ import NoktoCore
 
   func findTools(force: Bool = false) {
     let known = store.tools, new = Date().timeIntervalSince1970 - 86400; ready(); guard force || known.isEmpty || !known.contains(where: \.signedIn) || known.contains(where: { $0.at < new }) || Set(known.map(\.id)) != Set(Tools.all.map(\.id)), !finding else { return }; finding = true; agents.again.enabled = false
+    DispatchQueue.global(qos: .userInitiated).async { let git = Git.ready; DispatchQueue.main.async { self.needGit(!git) } }
     DispatchQueue.global(qos: .userInitiated).async { let f = Tools.all.map { $0.detect() }; DispatchQueue.main.async { self.finding = false; self.agents.again.enabled = true; self.store.tools = f; self.ready(); self.sheet?.build() } }
+  }
+  /// A new Mac has no git until Apple's command line tools are there.
+  private func needGit(_ no: Bool) {
+    guard no else { if gitless { gitless = false; welcome.need = nil; project?.refresh() }; return }; gitless = true
+    welcome.need = ("Agents need git, which comes with Apple's command line tools.", "Install them", { [unowned self] in let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select"); p.arguments = ["--install"]; try? p.run(); say("macOS asks you to install them. Open Nokto again when it is done.") }); if project != nil { say("Agents need git. Run xcode-select --install", bad: true) }
   }
   private func ready() { agents.missing = store.tools.isEmpty || store.tools.contains(where: \.signedIn) ? nil : store.tools.first }
   func togglePoint(_ again: Item? = nil, at spot: NSRect? = nil) {
-    if point != nil { return closePoint() }; guard project != nil, sheet == nil else { return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
+    if point != nil { return closePoint() }; closePalette(); guard project != nil, sheet == nil else { return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
     for v in deck.visible { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } }
     if !side.isHidden {
       let l = side.list; for i in l.shown { let r = l.rect(i); guard r.minY >= -1, r.maxY <= l.bounds.height + 1, l.can(i) else { continue }; let at = convert(r.insetBy(dx: 6, dy: 0), from: l)
@@ -127,7 +133,8 @@ import NoktoCore
     // A very tall error leaves no free place. The left panel makes one.
     if side.isHidden { v.noRoom = { [unowned self] i in closePoint(); toggleSide(); togglePoint(i) } }; if let again { v.pick(like: again, at: spot.map { convert($0, from: nil) }) }
   }
-  func closePoint() { guard let p = point else { return }; point = nil; p.removeFromSuperview(); focusTerm() }
+  func closePalette() { guard let p = palette else { return }; palette = nil; p.removeFromSuperview(); focusTerm() }
+  func closePoint() { closePalette(); guard let p = point else { return }; point = nil; p.removeFromSuperview(); focusTerm() }
   private func launch(_ text: String, _ items: [Item], _ model: Model, _ from: NSRect) async {
     guard let p = project else { return }; do {
       let c = try await manager.start(project: p.path, request: text, items: items, model: model); store.settings.recents = Array(([text] + store.settings.recents.filter { $0 != text }).prefix(30)); store.settings.model = model.key; closePoint(); allowNews()
@@ -143,7 +150,7 @@ import NoktoCore
   func toList() { closePoint(); if window?.firstResponder === side.list { return focusTerm() }; if !store.settings.sidebar { toggleSide() }; if !agents.cards.isEmpty { side.show(.agents) }; window?.makeFirstResponder(side.list) }
   func openPanel() { closePoint(); pick() }
   func settings(_ page: SettingsSheet.Page? = nil) {
-    if let s = sheet { s.removeFromSuperview(); sheet = nil; focusTerm(); return }; closePoint(); if panel != nil { usage() }
+    if let s = sheet { if let page, page != s.page { return s.open(page) }; s.removeFromSuperview(); sheet = nil; focusTerm(); return }; closePoint(); if panel != nil { usage() }
     let s = SettingsSheet(self, page); s.frame = bounds; sheet = s; addSubview(s); s.appear(); window?.makeFirstResponder(s)
   }
   /// Every setting goes through here, so what it changes is on screen at once.
@@ -164,11 +171,15 @@ final class Grip: Pane {
   override func mouseDown(with e: NSEvent) {}; override func mouseDragged(with e: NSEvent) { moved(x(e), false) }; override func mouseUp(with e: NSEvent) { moved(x(e), true) }
 }
 final class Welcome: Pane {
-  var open: (String?) -> Void = { _ in }; var recents: [String] = [] { didSet { build() } }; private var kids: [Button] = [], names: [(String, NSRect)] = []
+  var open: (String?) -> Void = { _ in }
+  /// Something this Mac still needs before agents can work, and what to do about it.
+  var need: (text: String, fix: String, go: () -> Void)? { didSet { fixer?.removeFromSuperview(); fixer = need.map { n in let b = Button(n.fix, go: n.go); b.on = true; addSubview(b); return b }; if main.superview != nil { place() } } }; private var fixer: Button?
+  var recents: [String] = [] { didSet { build() } }; private var kids: [Button] = [], names: [(String, NSRect)] = []
   private lazy var main = Button("Open a project", .main) { [weak self] in self?.open(nil) }
   private func build() { kids.forEach { $0.removeFromSuperview() }; if main.superview == nil { addSubview(main) }; kids = recents.prefix(8).map { p in let b = Button((p as NSString).lastPathComponent, .ghost) { [weak self] in self?.open(p) }; b.color = T.text; b.toolTip = p; addSubview(b); return b }; place() }
-  private func place() { let h = 40 + 24 + 32 + 16 + 28 + (kids.isEmpty ? 0 : 32 + CGFloat(kids.count) * 32); var y = max(20, (bounds.height - h) / 2 - 20); mark = y; y += 64; top = y; y += 48; let s = main.wanted; main.frame = NSRect(x: (bounds.width - s.width) / 2, y: y, width: s.width, height: 28); y += 60; names = []; let x = (bounds.width - 360) / 2; for (i, b) in kids.enumerated() { let w = min(150, b.wanted.width); b.frame = NSRect(x: x, y: y + 2, width: w, height: 28); names.append(((recents[i] as NSString).abbreviatingWithTildeInPath, NSRect(x: x + w + 8, y: y + 6, width: 352 - w, height: 20))); y += 32 }; needsDisplay = true }
+  private func place() { let h = 40 + 24 + 32 + 16 + 28 + (kids.isEmpty ? 0 : 32 + CGFloat(kids.count) * 32); var y = max(20, (bounds.height - h) / 2 - 20); mark = y; y += 64; top = y; y += 48; let s = main.wanted; main.frame = NSRect(x: (bounds.width - s.width) / 2, y: y, width: s.width, height: 28); y += 60; names = []; let x = (bounds.width - 360) / 2; for (i, b) in kids.enumerated() { let w = min(150, b.wanted.width); b.frame = NSRect(x: x, y: y + 2, width: w, height: 28); names.append(((recents[i] as NSString).abbreviatingWithTildeInPath, NSRect(x: x + w + 8, y: y + 6, width: 352 - w, height: 20))); y += 32 }; if let f = fixer { let s = f.wanted; f.frame = NSRect(x: (bounds.width - s.width) / 2, y: bounds.height - 64, width: s.width, height: 28) }; needsDisplay = true }
   private var top: CGFloat = 0, mark: CGFloat = 0
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if main.superview == nil { build() } else { place() } }
-  override func draw(_ d: NSRect) { T.wordmark(216)?.at((bounds.width - 216) / 2, mark + 20 - 108); let t = NSMutableAttributedString(attributedString: T.str("Every click is an agent.", T.ui(24, medium: true), T.text, line: 32, center: true)); t.addAttribute(.kern, value: -0.48, range: NSRange(location: 0, length: t.length)); T.draw(t, NSRect(x: 0, y: top, width: bounds.width, height: 32)); for (n, r) in names { T.draw(T.str(n, T.ui(), T.dim), r) } }
+  override func draw(_ d: NSRect) { T.wordmark(216)?.at((bounds.width - 216) / 2, mark + 20 - 108); let t = NSMutableAttributedString(attributedString: T.str("Every click is an agent.", T.ui(24, medium: true), T.text, line: 32, center: true)); t.addAttribute(.kern, value: -0.48, range: NSRange(location: 0, length: t.length)); T.draw(t, NSRect(x: 0, y: top, width: bounds.width, height: 32)); for (n, r) in names { T.draw(T.str(n, T.ui(), T.dim), r) }; if let n = need { T.draw(T.str(n.text, T.ui(), T.dim, center: true), NSRect(x: 40, y: bounds.height - 94, width: bounds.width - 80, height: 20)) } }
+  override func isAccessibilityElement() -> Bool { false }
 }
