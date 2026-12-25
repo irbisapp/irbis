@@ -3,7 +3,7 @@ import XCTest
 
 final class LayoutTests: XCTestCase {
   func testIcons() {
-    for (f, i) in ["a.py": "worm", "a.js": "js", "b.tsx": "ts", "A.swift": "bird", "package.json": "braces", ".env.local": "braces", "x.yml": "braces", "README.md": "markdown", "n.ipynb": "notebook-text", "p.PNG": "image", "d.csv": "database", "run.sh": "square-terminal", ".zshrc": "square-terminal", "cart.test.js": "flask-conical", "test_cart.py": "flask-conical", "AppTests.swift": "flask-conical", "contests.swift": "bird", "Dockerfile": "container", "docker-compose.yml": "container", ".gitignore": "git-branch", "LICENSE": "scale", "Geist-LICENSE.txt": "scale", "what.xyz": "file", "Makefile": "file", "src/deep/a.py": "worm"] { XCTAssertEqual(FileIcon.name(f), i, f) }
+    for (f, i) in ["a.py": "worm", "a.js": "js", "b.tsx": "ts", "A.swift": "bird", "package.json": "braces", ".env.local": "braces", "x.yml": "braces", "README.md": "markdown", "CLAUDE.md": "logo-claude", "docs/claude.local.md": "logo-claude", "GEMINI.md": "logo-gemini", "AGENTS.md": "bot", "my-agents.md": "markdown", "n.ipynb": "notebook-text", "p.PNG": "image", "d.csv": "database", "run.sh": "square-terminal", ".zshrc": "square-terminal", "cart.test.js": "flask-conical", "test_cart.py": "flask-conical", "AppTests.swift": "flask-conical", "contests.swift": "bird", "Dockerfile": "container", "docker-compose.yml": "container", ".gitignore": "git-branch", "LICENSE": "scale", "Geist-LICENSE.txt": "scale", "what.xyz": "file", "Makefile": "file", "src/deep/a.py": "worm"] { XCTAssertEqual(FileIcon.name(f), i, f) }
     XCTAssertEqual(FileIcon.name("src", dir: true), "folder"); XCTAssertEqual(FileIcon.name("src", dir: true, open: true), "folder-open")
   }
   func testEveryIconIsDrawnAndNoneComesFromApple() throws {

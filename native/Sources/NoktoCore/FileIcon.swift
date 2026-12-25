@@ -8,6 +8,8 @@ public enum FileIcon {
   private static let code: Set<String> = ["worm", "js", "ts", "bird"]
   public static func name(_ file: String, dir: Bool = false, open: Bool = false) -> String {
     if dir { return open ? "folder-open" : "folder" }; let whole = (file as NSString).lastPathComponent, n = whole.lowercased(), stem = (n as NSString).deletingPathExtension, i = ends[(n as NSString).pathExtension]
+    // Instructions for agents. A company's own file gets its logo, AGENTS.md belongs to all of them.
+    if let l = ["claude.md": "logo-claude", "claude.local.md": "logo-claude", "gemini.md": "logo-gemini", "agents.md": "bot", "agents.override.md": "bot"][n] { return l }
     if n.hasPrefix("dockerfile") || n == ".dockerignore" || stem.hasPrefix("docker-compose") || (stem == "compose" && i == "braces") { return "container" }
     if [".gitignore", ".gitattributes", ".gitmodules", ".gitkeep", ".mailmap"].contains(n) { return "git-branch" }
     if ["license", "licence", "copying", "notice"].contains(where: { stem == $0 || stem.hasPrefix($0 + "-") || stem.hasSuffix("-" + $0) }) { return "scale" }

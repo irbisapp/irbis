@@ -34,6 +34,7 @@ enum T {
     let s = from.size, f = w / max(s.width, s.height); from.draw(in: NSRect(x: (w - s.width * f) / 2, y: (w - s.height * f) / 2, width: s.width * f, height: s.height * f)); NSGraphicsContext.restoreGraphicsState(); let i = NSImage(size: rep.size); i.addRepresentation(rep); made[k] = i; return i
   }
   static func icon(_ n: String, _ c: NSColor = text, _ w: CGFloat = 16) -> NSImage? {
+    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return logo(m, w) }
     let p = c.usingColorSpace(.sRGB)!, hex = String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255))
     return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="\#(hex)" stroke-width="\#(1.5 * Icons.box / w)" stroke-linecap="round" stroke-linejoin="round">\#(Icons.shapes[n]!)</svg>"#.utf8)) }
   }
