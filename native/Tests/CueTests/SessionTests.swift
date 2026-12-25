@@ -1,0 +1,42 @@
+import XCTest
+@testable import CueCore
+
+final class SessionTests: XCTestCase {
+  func rows(_ s: Session, all: Bool = false) -> (Frame, [Int: [Cell]], [Int: ClosedRange<Int>]) { var r: [Int: [Cell]] = [:], sel: [Int: ClosedRange<Int>] = [:]; let f = s.frame(all: all) { y, c, x in r[y] = c; sel[y] = x }; return (f, r, sel) }
+  func text(_ c: [Cell]) -> String { String(String.UnicodeScalarView(c.map { Unicode.Scalar($0.code == 0 ? 32 : $0.code)! })).trimmingCharacters(in: .whitespaces) }
+
+  func testColorsAndStyles() {
+    let s = Session(cols: 40, rows: 5); s.feed("a\u{1b}[1;31mred\u{1b}[0m \u{1b}[38;2;1;2;3;44mx\u{1b}[0m\u{1b}[4;7mu\u{1b}[0m"); let (f, r, _) = rows(s), l = r[0]!
+    XCTAssertTrue(f.full); XCTAssertEqual(text(l), "ared xu"); XCTAssertNil(l[0].fg); XCTAssertEqual(l[1].fg, RGB(0xFF6B5E)); XCTAssertTrue(l[1].bold); XCTAssertEqual(l[5].fg, RGB(0x010203)); XCTAssertEqual(l[5].bg, RGB(0x5B9DFF)); XCTAssertTrue(l[6].inverse); XCTAssertEqual(l[6].underline, 1)
+  }
+  func testOnlyChangedRowsAreHandedOver() {
+    let s = Session(cols: 20, rows: 10); s.feed("one\r\ntwo\r\n"); _ = rows(s); let (idle, none, _) = rows(s); XCTAssertFalse(idle.changed); XCTAssertTrue(none.isEmpty)
+    s.feed("three"); let (f, r, _) = rows(s); XCTAssertTrue(f.changed); XCTAssertFalse(f.full); XCTAssertEqual(text(r[2]!), "three"); XCTAssertNil(r[0]); XCTAssertEqual(f.cursor.x, 5)
+  }
+  func testWideAndJoinedCharacters() { let s = Session(cols: 20, rows: 3); s.feed("漢e\u{301}\u{1b}[?2027h👩‍👩‍👧"); let l = rows(s).1[0]!; XCTAssertTrue(l[0].wide); XCTAssertEqual(l[2].cluster, "e\u{301}"); XCTAssertEqual(l[3].cluster, "👩‍👩‍👧"); XCTAssertTrue(l[3].wide) }
+  func testResizeReflowsLongLines() { let s = Session(cols: 20, rows: 5); s.feed("abcdefghijklmnopqrst"); s.resize(cols: 10, rows: 5, cellW: 8, cellH: 16); XCTAssertEqual(text(rows(s).1[1]!), "klmnopqrst"); s.resize(cols: 20, rows: 5, cellW: 8, cellH: 16); XCTAssertEqual(text(rows(s).1[0]!), "abcdefghijklmnopqrst") }
+  func testSelectionAndCopy() {
+    let s = Session(cols: 12, rows: 5); s.feed("hello world this wraps\r\nnext  \r\n"); s.beginSelection(x: 7, y: 0, unit: .word); XCTAssertEqual(s.selectedText, "world")
+    s.beginSelection(x: 0, y: 0, unit: .cell); XCTAssertNil(s.selectedText); s.extendSelection(x: 3, y: 2, unit: .cell); XCTAssertEqual(s.selectedText, "hello world this wraps\nnext"); XCTAssertEqual(rows(s).2[1], 0...11)
+    s.beginSelection(x: 1, y: 1, unit: .line); XCTAssertEqual(s.selectedText, "hello world this wraps"); s.clearSelection(); XCTAssertNil(s.selectedText)
+  }
+  func testKeys() {
+    let s = Session(cols: 20, rows: 5); func k(_ c: UInt16, _ t: String = "", _ u: UInt32 = 0, _ m: Mods = []) -> String { String(decoding: s.key(c, text: t, unshifted: u, mods: m), as: UTF8.self) }
+    XCTAssertEqual(k(0, "a", 97), "a"); XCTAssertEqual(k(0, "A", 97, .shift), "A"); XCTAssertEqual(k(8, "", 99, .ctrl), "\u{3}"); XCTAssertEqual(k(36), "\r"); XCTAssertEqual(k(51), "\u{7f}"); XCTAssertEqual(k(53), "\u{1b}"); XCTAssertEqual(k(126), "\u{1b}[A"); XCTAssertEqual(k(48, "", 0, .shift), "\u{1b}[Z"); XCTAssertEqual(k(11, "b", 98, .alt), "\u{1b}b")
+    s.feed("\u{1b}[?1h"); XCTAssertEqual(k(126), "\u{1b}OA")
+  }
+  func testPaste() { let s = Session(cols: 20, rows: 5); XCTAssertTrue(s.pasteIsSafe("ls")); XCTAssertFalse(s.pasteIsSafe("ls\nrm x")); s.feed("\u{1b}[?2004h"); XCTAssertTrue(s.pasteIsSafe("a\nb")); XCTAssertEqual(String(decoding: s.paste("a\u{1b}[201~b"), as: UTF8.self).components(separatedBy: "\u{1b}[201~").count, 2) }
+  func testScrollbackIsCapped() { let s = Session(cols: 100, rows: 30, scrollbackBytes: 5_000_000); let line = String(repeating: "x", count: 90) + "\r\n"; for _ in 0..<400 { s.feed(String(repeating: line, count: 500)) }; XCTAssertLessThan(s.memory, 7_000_000); while s.compress() {}; XCTAssertLessThan(s.memory, 7_000_000) }
+  func testRealShell() throws {
+    let s = Session(cols: 80, rows: 24), done = expectation(description: "exit"); let home = NSTemporaryDirectory() + "cue-\(getpid())"; try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(atPath: home) }
+    var code: Int32 = -1; s.ended = { code = $0; done.fulfill() }; try s.start(shell: "/bin/zsh", cwd: "/tmp", env: ["HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color"]); s.send("tty; stty size; echo $PWD $((40+2)); exit 7\r"); wait(for: [done], timeout: 10); Thread.sleep(forTimeInterval: 0.1)
+    XCTAssertEqual(code, 7); XCTAssertTrue(s.allText.contains("/dev/ttys")); XCTAssertTrue(s.allText.contains("24 80")); XCTAssertTrue(s.allText.contains("/tmp 42"), s.allText)
+  }
+  func testClosingEndsTheShell() throws { var s: Session? = Session(cols: 80, rows: 24); let gone = expectation(description: "gone"); s!.ended = { _ in gone.fulfill() }; try s!.start(shell: "/bin/sh", cwd: "/", env: ["PATH": "/usr/bin:/bin"]); s!.send("sleep 300\r"); Thread.sleep(forTimeInterval: 0.5); s!.hangUp(); wait(for: [gone], timeout: 5); s = nil }
+  func testShellControlsItsTerminal() throws {
+    let s = Session(cols: 80, rows: 24); try s.start(shell: "/bin/sh", cwd: "/", env: ["PATH": "/usr/bin:/bin"]); defer { s.hangUp() }
+    s.send("sleep 30; echo code $?\r"); Thread.sleep(forTimeInterval: 0.6); s.send("\u{3}"); Thread.sleep(forTimeInterval: 0.4); s.send("trap 'echo resized' WINCH; echo after\r"); Thread.sleep(forTimeInterval: 0.3)
+    s.resize(cols: 60, rows: 20, cellW: 8, cellH: 16); Thread.sleep(forTimeInterval: 0.2); s.send("\r"); Thread.sleep(forTimeInterval: 0.3); XCTAssertTrue(s.allText.contains("\nafter"), s.allText); XCTAssertTrue(s.allText.contains("resized\n"), s.allText)
+  }
+  func testMissingShellIsReported() { let s = Session(cols: 80, rows: 24); XCTAssertThrowsError(try s.start(shell: "/bin/none", cwd: "/", env: [:])) { XCTAssertEqual(($0 as? Pty.Failed)?.code, ENOENT) } }
+}

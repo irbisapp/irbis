@@ -1,0 +1,97 @@
+import AppKit
+import CueCore
+
+final class TermView: NSView, NSTextInputClient {
+  let session: Session, renderer: Renderer, board: NSPasteboard
+  private var link: CADisplayLink?, idle: DispatchWorkItem?, dirty = false, queued = false, quietFrames = 0, typed: [String]?, wheel: CGFloat = 0, unit = Session.Unit.cell, dragging = false, pressed = false
+  private let flag = NSLock()
+  var onFrame: (() -> Void)?
+  static let pad: CGFloat = 12
+  private var scale: CGFloat { window?.backingScaleFactor ?? 2 }
+
+  init(session: Session, renderer: Renderer, board: NSPasteboard, frame: NSRect) {
+    self.session = session; self.renderer = renderer; self.board = board; super.init(frame: frame)
+    let l = CALayer(); l.isOpaque = true; l.contentsGravity = .topLeft; l.backgroundColor = .black; layer = l; wantsLayer = true; layerContentsRedrawPolicy = .never
+    session.changed = { [weak self] in self?.poke() }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var acceptsFirstResponder: Bool { true }; override var isFlipped: Bool { true }; override var isOpaque: Bool { true }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  // ---- drawing only when something changed ----
+
+  /// Any thread. Many calls before the next frame cost one hop to the main thread.
+  private func poke() { flag.lock(); let had = queued; queued = true; flag.unlock(); if !had { DispatchQueue.main.async { [weak self] in self?.wake() } } }
+  private func wake() {
+    flag.lock(); queued = false; flag.unlock(); dirty = true; quietFrames = 0
+    guard window?.occlusionState.contains(.visible) == true else { return }
+    if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l; l.isPaused = true }
+    // The first change after a pause is drawn right away. What follows is paced by the screen.
+    if link!.isPaused { drawNow(); link!.isPaused = false }
+  }
+  @objc private func tick() { if dirty { drawNow(); quietFrames = 0 } else { quietFrames += 1; if quietFrames > 2 { link?.isPaused = true; rest() } } }
+  private func drawNow(force: Bool = false, wait: Bool = false) { guard let layer else { return }; dirty = false; let px = pixels; if !renderer.draw(session, into: layer, size: px, force: force, wait: wait, shown: onFrame), renderer.busyNow { dirty = true } }
+  private var pixels: CGSize { CGSize(width: (bounds.width * scale).rounded(.down), height: (bounds.height * scale).rounded(.down)) }
+  func redraw(wait: Bool = false) { drawNow(force: true, wait: wait) }
+  /// After two quiet seconds, scrollback is packed in small steps.
+  private func rest() { idle?.cancel(); let i = DispatchWorkItem { [weak self] in self?.pack() }; idle = i; DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: i) }
+  private func pack() { guard link?.isPaused != false else { return }; if session.compress() { DispatchQueue.main.async { [weak self] in self?.pack() } } }
+  @objc func visibilityChanged() { if window?.occlusionState.contains(.visible) == true { if dirty { drawNow() } } else { link?.isPaused = true } }
+
+  func grid(_ s: CGSize) -> (UInt16, UInt16) { let p = Int(Self.pad * scale) * 2; return (UInt16(max(2, (Int(s.width * scale) - p) / renderer.glyphs.cellW)), UInt16(max(1, (Int(s.height * scale) - p) / renderer.glyphs.cellH))) }
+  func fit() { renderer.padding = Int(Self.pad * scale); let (c, r) = grid(bounds.size); if c != session.cols || r != session.rowCount { session.resize(cols: c, rows: r, cellW: UInt32(renderer.glyphs.cellW), cellH: UInt32(renderer.glyphs.cellH)) } }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); guard window != nil else { return }; fit(); drawNow(force: true, wait: true) }
+  override func viewDidChangeBackingProperties() { layer?.contentsScale = scale; guard scale != renderer.glyphs.scale else { return }; renderer.glyphs = Glyphs(device: renderer.device, family: "Geist Mono", size: 13, scale: scale); fit(); drawNow(force: true, wait: true) }
+
+  // ---- keys ----
+
+  private func mods(_ e: NSEvent) -> Mods { let f = e.modifierFlags; var m: Mods = []; if f.contains(.shift) { m.insert(.shift) }; if f.contains(.control) { m.insert(.ctrl) }; if f.contains(.option) { m.insert(.alt) }; if f.contains(.command) { m.insert(.cmd) }; if f.contains(.capsLock) { m.insert(.caps) }; return m }
+  /// What the key types with nothing held down.
+  private func plain(_ e: NSEvent) -> UInt32 { let s = e.characters(byApplyingModifiers: []) ?? ""; return (s.isEmpty ? e.charactersIgnoringModifiers ?? "" : s).unicodeScalars.first?.value ?? 0 }
+  override func keyDown(with e: NSEvent) {
+    NSCursor.setHiddenUntilMouseMoves(true); let m = mods(e), had = !renderer.marked.isEmpty; var text = ""
+    if m.isDisjoint(with: [.ctrl, .alt, .cmd]) || had {
+      typed = []; interpretKeyEvents([e]); text = (typed ?? []).joined(); typed = nil
+      if had || !renderer.marked.isEmpty { if !text.isEmpty { session.send(text) }; return }
+    } else if m.contains(.alt) { text = e.characters(byApplyingModifiers: e.modifierFlags.intersection([.shift, .capsLock])) ?? "" }
+    if let u = text.unicodeScalars.first, u.value < 32 || u.value == 127 || (0xF700...0xF8FF).contains(u.value) { text = "" }
+    session.clearIfSelected(); session.key(e.keyCode, text: text, unshifted: plain(e), mods: m, repeating: e.isARepeat)
+  }
+  override func keyUp(with e: NSEvent) { session.key(e.keyCode, text: "", unshifted: plain(e), mods: mods(e), down: false) }
+  override func doCommand(by s: Selector) {} // keys go to the program, so no beep
+  func insertText(_ s: Any, replacementRange: NSRange) { let t = (s as? NSAttributedString)?.string ?? s as? String ?? ""; renderer.marked = ""; if typed != nil { typed!.append(t) } else { session.send(t) }; redraw() }
+  func setMarkedText(_ s: Any, selectedRange: NSRange, replacementRange: NSRange) { renderer.marked = (s as? NSAttributedString)?.string ?? s as? String ?? ""; redraw() }
+  func unmarkText() { renderer.marked = ""; redraw() }
+  func selectedRange() -> NSRange { NSRange(location: 0, length: 0) }; func markedRange() -> NSRange { renderer.marked.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: 0, length: renderer.marked.utf16.count) }; func hasMarkedText() -> Bool { !renderer.marked.isEmpty }
+  func attributedSubstring(forProposedRange r: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }; func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }; func characterIndex(for p: NSPoint) -> Int { 0 }
+  func firstRect(forCharacterRange r: NSRange, actualRange: NSRangePointer?) -> NSRect { let c = renderer.cursor, w = CGFloat(renderer.glyphs.cellW) / scale, h = CGFloat(renderer.glyphs.cellH) / scale; return window?.convertToScreen(convert(NSRect(x: Self.pad + CGFloat(c.x) * w, y: Self.pad + CGFloat(c.y) * h, width: w, height: h), to: nil)) ?? .zero }
+  override func becomeFirstResponder() -> Bool { focus(true); return true }
+  override func resignFirstResponder() -> Bool { focus(false); return true }
+  func focus(_ on: Bool) { guard renderer.focused != on else { return }; renderer.focused = on; session.focus(on); redraw() }
+
+  // ---- copy and paste ----
+
+  @objc func copy(_ s: Any?) { guard let t = session.selectedText, !t.isEmpty else { return }; board.clearContents(); board.setString(t, forType: .string) }
+  @objc func paste(_ s: Any?) {
+    guard let t = board.string(forType: .string), !t.isEmpty else { return }
+    if !session.pasteIsSafe(t), let w = window { let a = NSAlert(); a.messageText = "Paste \(t.split(separator: "\n").count) lines?"; a.informativeText = "This text has line breaks, so your shell may run it right away."; a.addButton(withTitle: "Paste"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { [session] in if $0 == .alertFirstButtonReturn { session.paste(t) } } } else { session.paste(t) }
+  }
+  @objc override func selectAll(_ s: Any?) { session.selectAll() }
+
+  // ---- mouse ----
+
+  private func place(_ e: NSEvent) -> (Int, Int, Float, Float) { let p = convert(e.locationInWindow, from: nil), x = (p.x - Self.pad) * scale, y = (p.y - Self.pad) * scale; return (Int((x / CGFloat(renderer.glyphs.cellW)).rounded(.down)), Int((y / CGFloat(renderer.glyphs.cellH)).rounded(.down)), Float(max(0, x)), Float(max(0, y))) }
+  private func report(_ p: Session.Press, _ b: Session.Button?, _ e: NSEvent) { let (_, _, x, y) = place(e), g = renderer.glyphs; session.mouse(p, b, x: x, y: y, mods: mods(e), pressed: pressed, cell: (UInt32(g.cellW), UInt32(g.cellH)), screen: (UInt32(session.cols) * UInt32(g.cellW), UInt32(session.rowCount) * UInt32(g.cellH))) }
+  private func toProgram(_ e: NSEvent) -> Bool { session.mouseTracking && !e.modifierFlags.contains(.shift) }
+  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self); if toProgram(e) { pressed = true; report(.down, .left, e); return }; dragging = true; let (x, y, _, _) = place(e); unit = e.clickCount == 1 ? .cell : e.clickCount == 2 ? .word : .line; session.beginSelection(x: x, y: y, unit: unit) }
+  override func mouseDragged(with e: NSEvent) { if pressed { report(.move, .left, e); return }; guard dragging else { return }; let (x, y, _, _) = place(e); if y < 0 { session.scroll(-1) } else if y >= Int(session.rowCount) { session.scroll(1) }; session.extendSelection(x: x, y: y, unit: unit, rectangle: e.modifierFlags.contains(.option)) }
+  override func mouseUp(with e: NSEvent) { if pressed { report(.up, .left, e); pressed = false }; dragging = false }
+  override func rightMouseDown(with e: NSEvent) { if toProgram(e) { report(.down, .right, e) } }; override func rightMouseUp(with e: NSEvent) { if toProgram(e) { report(.up, .right, e) } }
+  override func scrollWheel(with e: NSEvent) {
+    wheel += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY * scale / CGFloat(renderer.glyphs.cellH) : e.scrollingDeltaY * 3; let n = Int(wheel.rounded(.towardZero)); guard n != 0 else { return }; wheel -= CGFloat(n); scrollLines(-n, e)
+  }
+  func scrollLines(_ n: Int, _ e: NSEvent?) {
+    if let e, toProgram(e) { for _ in 0..<abs(n) { report(.down, n < 0 ? .up : .down, e) } } else if session.alternateScreen { if session.mode(1007) { for _ in 0..<abs(n) { session.key(n < 0 ? 126 : 125, text: "", unshifted: 0, mods: []) } } } else { session.scroll(n) }
+  }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+}
