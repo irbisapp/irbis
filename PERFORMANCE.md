@@ -67,6 +67,13 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | 4. Tabs, splits, search, links | 39 to 45 MB | 69 to 74 MB (one 40 MB print) | 40 to 45 MB | 1.2 to 2.0 ms, 5 to 6 ms | 0.25 s | 0.06% | 60 MB, 45% CPU |
 | 5. Parallel agents | 42 to 45 MB | 72 to 74 MB (one 40 MB print) | 44 to 47 MB | 0.4 to 2.5 ms, 5 to 9 ms | 0.26 s | 0.04% | 54 MB, 30% CPU |
 | UI refresh | 33 to 34 MB | 72 MB (one 40 MB print) | 36 MB | 1.1 to 1.3 ms, 4 to 10 ms | 0.21 s | 0.04% | 38 MB, 20% CPU |
+| 6. Usage and guardrails | 33 to 34 MB | 72 MB (one 40 MB print) | 36 MB | 0.6 to 1.4 ms, p95 3 to 5 ms | 0.27 s | 0.05% | 37 to 39 MB, 35 to 40% CPU |
+
+Step 6, on battery, with your own Nokto and other apps open:
+
+- Four chatty agents looked slower than the 20% written down for the UI refresh. So `agents.py` ran on both versions in turns, twice each: 36.6% and 36.7% before step 6, 39.6% and 35.5% after. No clear difference. The 20% was a single run on another occasion, so do not compare with it
+- Memory did not grow. Printing: 125 MB/s
+- Measured before the last small fixes (hiding secrets in selected text, the cut in very long output). The window opened in 0.27 s against 0.21 before. That was not compared side by side
 
 UI refresh, same day and Mac, other apps open. One run each, except `agents.py`:
 

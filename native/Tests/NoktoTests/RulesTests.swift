@@ -98,6 +98,10 @@ final class RulesTests: XCTestCase {
     try ask("make test", ["test/a.test.js": "fetch('https://api.example.com')\n"], "The make target \"test\": test/a.test.js uses fetch"); try ask("make test", ["Makefile": "test: db\n\tpytest\n"], "needs other targets"); try ask("npm test", ["config/database.yml": "x"], "sets up a database")
     try ask("npm test", [:], env: ["REDIS_URL": "redis://localhost:6379"], "REDIS_URL points at a service on this Mac"); let d = try project([".env.test": "DATABASE_URL=sqlite:///:memory:\n", ".env.example": "DATABASE_URL=postgres://x/y\n"]); XCTAssertNil(Rerun.risk("npm test", cwd: d, root: d)); XCTAssertFalse((Rerun.setting("DATABASE_URL", "postgres://u:secret@db.example.com/shop") ?? "").contains("secret"))
   }
+  func testAHugeErrorKeepsItsStartItsEndAndTheLogPath() {
+    var i = Item(kind: .error, label: "e", text: "src/a.ts:4:1 Error: boom", path: "src/a.ts"); i.line = 4; i.tail = (0..<300).map { "\($0) " + String(repeating: "x", count: 900) }.joined(separator: "\n") + "\nthe last line"; i.logFile = "/data/output-1.txt"
+    let c = Card(id: "a", project: "/p", kind: .fix, request: "Fix", items: [i], model: Model(tool: "claude", id: "m", name: "M"), requested: "m", createdAt: 1), p = Prompt.build(c, check: nil); for t in ["src/a.ts:4:1 Error: boom", "File: src/a.ts:4", "the last line", "/data/output-1.txt", "[cut, "] { XCTAssertTrue(p.contains(t), t) }; XCTAssertLessThan(p.count, 45_000)
+  }
   func testTrimKeepsWhatMatters() {
     let t = Trim.output((1...900).map { $0 == 300 ? "src/a.ts:4:1 Error: boom" : "noise \($0)" }.joined(separator: "\n")); XCTAssertTrue(t.contains("src/a.ts:4:1 Error: boom")); XCTAssertTrue(t.hasSuffix("noise 900")); XCTAssertLessThan(t.components(separatedBy: "\n").count, 175); XCTAssertEqual(Trim.output("\u{1b}[31mred\u{1b}[0m\na\na\na\n 10%|███████| 1\nb"), "red\na\n[the line above repeated 2 more times]\nb")
   }

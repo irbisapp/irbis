@@ -51,8 +51,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let kind = Suggest.kind(request), id = String(UInt64.random(in: 1 << 40...UInt64.max), radix: 36), dir = store.folder(id)
     let info = try await background { try RepoInfo.read(project) }; if info == nil, kind != .explain { throw Problem("Agents that edit files need a git repository.") }
     let ready = try await background { try items.enumerated().map { n, i in
-      var i = i; guard let l = i.log else { return i }; let f = dir + "/output/output-\(n + 1).txt"; try FileManager.default.createDirectory(atPath: dir + "/output", withIntermediateDirectories: true)
-      try Secrets.redact(l).write(toFile: f, atomically: true, encoding: .utf8); i.log = nil; i.tail = Secrets.redact(Trim.output(l)); i.text = Secrets.redact(i.text); i.logFile = f; return i } }
+      var i = i; i.text = Secrets.redact(i.text); i.tail = Secrets.redact(i.tail); guard let l = i.log.map(Secrets.redact) else { return i }; let f = dir + "/output/output-\(n + 1).txt"; try FileManager.default.createDirectory(atPath: dir + "/output", withIntermediateDirectories: true)
+      try l.write(toFile: f, atomically: true, encoding: .utf8); i.log = nil; i.tail = Trim.output(l); i.logFile = f; return i } }
     let s = store.settings, model = s.saver && Saver.simple(request, kind) ? Saver.lighter(store.tools.filter(\.signedIn).flatMap(\.models), than: model) ?? model : model
     let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: store.worktrees + "/" + id)); a.card.budget = Budget.size(s); agents[id] = a; save(a); pump(); return a.card
   }
@@ -190,7 +190,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   private func rerun(_ a: Agent, _ p: Proof, _ token: Int) async throws -> (RunFacts, String) {
     let cwd = p.folder.isEmpty ? a.own.worktree : a.own.worktree + "/" + p.folder, env = try await environment(a), id = a.card.id, t = now(); try fresh(a, token); log(a, .info, "Nokto is running again: \(p.command)")
     let r = try await background { Shell.run(p.command, cwd: cwd, env: env, owner: id, shell: "/bin/zsh", timeout: 120) }; try fresh(a, token)
-    let o = String(Secrets.redact(Trim.output(r.output, max: 400)).prefix(60_000)); log(a, r.code == 0 ? .output : .error, "\(o)\nExit code \(r.code)"); return (RunFacts(exitCode: r.code, output: o, ms: Int((now() - t) * 1000), timedOut: r.timedOut), r.output) // judged on everything, saved short
+    let o = String(Trim.output(Secrets.redact(r.output), max: 400).prefix(60_000)); log(a, r.code == 0 ? .output : .error, "\(o)\nExit code \(r.code)"); return (RunFacts(exitCode: r.code, output: o, ms: Int((now() - t) * 1000), timedOut: r.timedOut), r.output) // judged on everything, saved short
   }
   private func check(_ a: Agent, _ cwd: String, _ token: Int) async throws {
     let id = a.card.id, own = a.own, diff = store.folder(id) + "/change.diff", files = a.card.files; var c = CheckResult(); c.warnings = try await background { Checks.weakened(Disk.read(diff, max: 20_000_000) ?? "") }; try fresh(a, token)

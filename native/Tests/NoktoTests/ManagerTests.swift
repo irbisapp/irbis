@@ -157,4 +157,10 @@ import XCTest
   func testCompactingKeepsTheResultAndTheState() async throws {
     try open(); let id = try await ask("Go [write a.txt x] [tokens 900 800 1000]"), c = try await until(id, .done); XCTAssertEqual(c.usage?.full, 0.8); try await m.compact(id); let d = m.card(id)!; XCTAssertEqual(d.state, .done); XCTAssertNil(d.usage?.full); XCTAssertEqual(d.files.map(\.path), ["a.txt"]); XCTAssertEqual(d.session, c.session); XCTAssertTrue(prompts.contains("/compact")); let r = try await m.keep(id); XCTAssertNil(r)
   }
+
+  /// Text you select, the end of a full screen program and a typed command have no saved log, but must be cleaned all the same.
+  func testSecretsInSelectedTextNeverReachTheAgentOrTheDisk() async throws {
+    let key = "sk-ant-api03-" + String(repeating: "aB3dE6gH", count: 6); try open(); var i = Item(kind: .text, label: "text", text: "before\nANTHROPIC_API_KEY=\(key)\nafter"); i.tail = "x \(key)"; var j = Item(kind: .text, label: "more", text: "hello"); j.command = "ANTHROPIC_API_KEY=\(key) node app.js"
+    let id = try await ask("Go [write a.txt x]", [i, j]); try await until(id, .done); XCTAssertTrue(prompts.contains("before")); XCTAssertTrue(prompts.contains("node app.js")); XCTAssertFalse(prompts.contains(key)); XCTAssertFalse(m.card(id)!.items.contains { $0.text.contains(key) || $0.tail.contains(key) })
+  }
 }
