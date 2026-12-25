@@ -121,6 +121,28 @@ Step 2 added code that the app does not call yet, and the screen was locked, whi
 
 What changed in step 1: Nokto draws text on the CPU, straight into the window picture, and only the rows that changed. A test showed that macOS keeps about 70 MB for any app that draws with the GPU, and about 110 MB with the usual triangle drawing. A key press also redrew the whole window for no reason, which is fixed.
 
+## End checks, 2026-12-25
+
+On battery, screen on, other apps open.
+
+**30 minutes** (`perf/soak.py`): one terminal printing all the time, four fake agents printing 40 to 60 lines every 2 seconds. Memory was 81.2 MB after 2 minutes and 81.4 MB after 26, highest 81.7 MB. It fell to 45 MB within 20 seconds of the terminal stopping. CPU was 18% of one core. The agents ran out of work after about 27 minutes, so the last 3 had only the busy terminal.
+
+**Against Ghostty 1.4.0** (`perf/compare.py`), in turns, 10 runs each. Median, with lowest and highest:
+
+| | Nokto | Ghostty |
+| --- | --- | --- |
+| Idle | 33 MB (33 to 34) | 212 MB (212 to 212) |
+| Peak during output | 70 MB (70 to 71) | 261 MB (261 to 269) |
+| 10 s later | 34 MB | 216 MB |
+| Window on screen | 0.19 s (0.19 to 0.21) | 0.28 s (0.26 to 0.30) |
+| Prompt ready | 0.16 s (0.15 to 0.17) | 0.20 s (0.18 to 0.22) |
+| CPU time for 5 s of output | 7.2 s (7.0 to 7.3) | 12.6 s (12.4 to 13.0) |
+| Printing speed | 131 MB/s (130 to 132) | 212 MB/s (206 to 214) |
+
+The windows were nearly the same size (1412x850 and 1392x873), but Ghostty's letters were smaller: 173x49 against 140x41, so it had about 1.5 times as many characters to draw. Nokto ran as the test build for the memory and output rows and as the normal app for the start rows. Ghostty's typing delay was not measured.
+
+**Real Claude** (`perf/real.py`, Haiku 5.5): failing test, Fixed, Keep, test passes, Undo Keep, nothing left behind. 22 s in all.
+
 ## Ghostty 1.4.0, first look
 
 Same Mac, same steps, window about the same size. One run each, so only a first look. 10 runs each come at the end.

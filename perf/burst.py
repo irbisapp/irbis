@@ -17,7 +17,7 @@ def one(name):
   if m.running(b): return dict(app=name, skipped='already running, left alone')
   home = os.path.realpath(tempfile.mkdtemp(prefix='nokto-burst-'))
   try:
-    open(home + '/.zshrc', 'w').write(RC)
+    m.prepare(home, name); open(home + '/.zshrc', 'w').write(RC)
     with open(home + '/big', 'w') as f:
       for i in range(120000): f.write(f'\033[3{i % 8}m{i:>8}\033[0m src/part{i % 97}.ts: the quick brown fox jumps over \033[1mthe lazy dog\033[0m {i * 7919 % 100003}\n')
     mb = os.path.getsize(home + '/big') / 1048576; env = m.clean_env(home, name)
@@ -39,4 +39,5 @@ def watch(p, b, home, name, mb):
     n, secs, cols, rows = open(home + '/end').read().split(); w = m.probe('window', p.pid, 1).split()
     return dict(app=name, idle_mb=round(before[-1], 1), peak_mb=round(max(during), 1), typical_during_mb=round(statistics.median(during), 1), after_10s_mb=round(after[-1], 1), mb_per_s=round(int(n) * mb / float(secs)), app_cpu_s=round(cpu, 1), grid=f'{cols}x{rows}', window='x'.join(w[1:]))
 subprocess.run(['swiftc', '-O', m.HERE + '/probe.swift', '-o', m.PROBE], check=True)
-for n in sys.argv[1:]: print(json.dumps(one(n)), flush=True)
+if __name__ == '__main__':
+  for n in sys.argv[1:]: print(json.dumps(one(n)), flush=True)
