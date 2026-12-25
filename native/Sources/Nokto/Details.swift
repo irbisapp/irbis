@@ -40,7 +40,7 @@ final class Head: Pane {
     if let i = T.logo(c.model.maker, 14) { pics.append((i, L + 1, y + 1)) }; let name = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text, line: 16)); if let v = c.model.via { name.append(T.str("  via \(v)", T.ui(11), T.dim, line: 16)) }; text(name, x: L + 24, w: W - 24)
 
     switch c.state {
-    case .queued: small(c.notices.contains("Paused when Nokto closed") ? "Paused when Nokto closed" : "Number \(c.position ?? 1) in the queue" + (c.waitsForMemory == true ? ". Waiting because this Mac is low on memory" : ""))
+    case .queued: small(c.notices.contains("Paused when Nokto closed") ? "Paused when Nokto closed" : c.hold.map(\.why) ?? "Number \(c.position ?? 1) in the queue" + (c.waitsForMemory == true ? ". Waiting because this Mac is low on memory" : ""))
     case .working: if let a = c.action { gap(); parts.append((T.str(a.components(separatedBy: "\n")[0], T.mono(), T.dim), NSRect(x: L, y: y, width: W, height: 20))); y += 20 }
     case .needsMe: if let a = c.ask { ask(a) }
     case .failed: if let f = c.failure { gap(); text(T.str(f.message, T.ui(), T.text, wrap: true)); if let o = f.output, !o.isEmpty { code(o.components(separatedBy: "\n").suffix(10).joined(separator: "\n")) } }
@@ -58,7 +58,11 @@ final class Head: Pane {
       for l in c.leftOut { small("Left out \(l.path) (\(l.why == .secret ? "may hold secrets" : l.why == .large ? "too large" : "separate repo"))"); if l.why == .secret, c.state == .working || c.state == .needsMe { row([Button("Give to agent") { [unowned self] in act { try await m.give(id, l.path) } }]) } }
       for n in c.notices where n != "Paused when Nokto closed" { small(n) }
     }
-    if let u = c.usage, u.output > 0 { small("\((u.input + u.output).formatted(.number.locale(Locale(identifier: "en_US")))) tokens") }; y += 12
+    if let f = c.usage?.full, f >= 0.7, c.session != nil, c.kind != .explain, c.state == .done || c.ask?.paused == true {
+      small("Its memory is \(percent(f)!) full. Before more work, compact it, or start fresh with a short summary.", T.orange); row((c.model.maker == .claude ? [Button("Compact") { [unowned self] in act { try await m.compact(id) } }] : []) + [Button("Start fresh") { [unowned self] in act { try m.freshSession(id) } }]) }
+    if let u = c.usage, u.total > 0 || c.state == .queued || c.state == .working {
+      let b = c.budget ?? 0; small("\(u.total.formatted(.number.locale(Locale(identifier: "en_US")))) tokens" + (b > 0 ? " of \(Budget.name(b))" : ""), c.near == true && !settled ? T.orange : T.dim)
+      if !settled { let v = Button("Budget", .ghost) { [unowned self] in budgets(c) }; v.toolTip = "Change how many tokens this agent may use"; let s = v.wanted; v.frame = NSRect(x: L + W - s.width + 8, y: y - 20, width: s.width, height: 24); v.enabled = !waiting; addSubview(v); kids.append(v) } }; y += 12
 
     func field(_ f: Field) { boxes.append((NSRect(x: L, y: y, width: W, height: 32), T.white(0.07))); f.frame = NSRect(x: L + 8, y: y + 7, width: W - 16, height: 18); if f.superview == nil { addSubview(f) }; y += 32 }
     func proof(_ p: Proof) {
@@ -75,6 +79,8 @@ final class Head: Pane {
       switch a.kind {
       case .permission: if let r = a.reason, !r.isEmpty { gap(); text(T.str(r, T.ui(), T.dim, wrap: true)) }; code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow once", .main, go: decide(.once))] + (a.canAlwaysAllow ? [Button("Allow for this agent", go: decide(.always))] : []) + [Button("Deny", go: decide(.deny))])
       case .rerun: gap(); text(T.str(a.reason ?? "Run this command?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; small("It runs in the agent's copy of your project, not in your folder. A yes also covers later runs of this exact command for this agent."); row([Button("Run it", .main, go: decide(.once)), Button("Do not run it", go: decide(.deny))])
+      case .stuck, .budget: gap(); text(T.str(a.reason ?? "Paused", T.ui(), T.text, wrap: true)); let go = { (n: Manager.Next) in { [unowned self] in self.act { await m.unpause(id, n) } } }
+        row([Button(a.kind == .stuck ? "Try another way" : "Continue", .main, go: go(.go)), Button("Wrap up", go: go(.wrap)), Button("Stop here", go: go(.stop))])
       case .question:
         for q in a.questions { gap(); text(T.str(q.question, T.ui(), T.text, wrap: true)); let f = fields.first { $0.0 == q.question }?.1 ?? { let f = Field("Or write your own", label: "Your answer"); fields.append((q.question, f)); f.typed = { [weak self, weak f] in self?.answers[q.question] = f?.stringValue; self?.ready() }; return f }()
           row(q.options.map { o in let b = Button(o.label) { [unowned self] in answers[q.question] = o.label; f.stringValue = o.label; redo() }; b.on = answers[q.question] == o.label; b.toolTip = o.description; return b }); y += 8; field(f) }
@@ -83,6 +89,8 @@ final class Head: Pane {
     setAccessibilityLabel("\(word): \(c.request)"); needsDisplay = true; return y
   }
   private weak var send: Button?
+  private func budgets(_ c: Card) { let m = NSMenu(); for n in Budget.sizes { let i = NSMenuItem(title: Budget.name(n), action: #selector(chose(_:)), keyEquivalent: ""); i.target = self; i.tag = n; i.state = n == c.budget ?? 0 ? .on : .off; m.addItem(i) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }
+  @objc private func chose(_ i: NSMenuItem) { if let id = c?.id { manager.setBudget(id, i.tag) } }
   private func ready() { send?.enabled = !waiting && (c?.ask?.questions.allSatisfy { !(answers[$0.question] ?? "").trimmingCharacters(in: .whitespaces).isEmpty } ?? false) }
 
   override func draw(_ d: NSRect) {
@@ -259,17 +267,22 @@ final class Details: Pane {
     let m = manager, id = c.id, again = Button("Redirect") { [unowned self] in toggleRedirect() }
     let toss = Button(sure ? "Really toss?" : "Toss") { [unowned self] in if sure { act { [unowned self] in try await m.toss(id); decided(id) } } else { sure = true; layOut(); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if let self, sure { sure = false; layOut() } } } }
     switch c.state {
-    case .queued: return [Button("Start now") { m.startNow(id) }, Button("Remove") { [unowned self] in act { try await m.toss(id) } }]
+    case .queued: return [Button("Start now") { m.startNow(id) }] + other(c, c.hold?.reached == true) + [Button("Remove") { [unowned self] in act { try await m.toss(id) } }]
+    case .needsMe where c.ask?.paused == true: return [toss]
     case .working, .needsMe: return [Button("Stop") { [unowned self] in act { await m.stop(id) } }]
     case .done:
       if c.kind == .explain { return [Button("Done", .main) { [unowned self] in act { [unowned self] in try await m.toss(id); decided(id) } }, again] }
       if c.conflicts != nil { return [Button("Resolve with an agent", .main) { [unowned self] in act { [unowned self] in let n = try await m.resolve(id); go(.agent(n.id)) } }, again, toss] }
       return (c.files.isEmpty ? [] : [Button("Keep", .main) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + [again, toss]
     case .failed: let retry = { (l: Button.Look) in Button("Retry", l) { [unowned self] in act { try await m.retry(id) } } }; let back = (c.failure?.kind == .interrupted || c.failure?.kind == .limit) && c.session != nil
-      return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + [again, toss]
+      return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + other(c, c.failure?.kind == .limit) + [again, toss]
     case .kept: return [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]
     case .tossed: return c.files.isEmpty && c.kind != .explain ? [] : [Button("Bring back") { [unowned self] in act { try await m.bringBack(id) } }] }
   }
+  /// Other models that a Claude limit does not stop. None are offered when none are set up.
+  private func others(_ c: Card) -> [Model] { store.tools.filter(\.signedIn).flatMap(\.models).filter { $0.maker != c.model.maker || $0.via != c.model.via } }
+  private func other(_ c: Card, _ on: Bool) -> [Button] { on && !others(c).isEmpty ? [Button("Other model") { [unowned self] in let m = NSMenu(); for (n, x) in others(c).enumerated() { let i = NSMenuItem(title: x.name, action: #selector(moved(_:)), keyEquivalent: ""); i.target = self; i.tag = n; i.image = T.logo(x.maker); m.addItem(i) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }] : [] }
+  @objc private func moved(_ i: NSMenuItem) { guard let c, others(c).indices.contains(i.tag) else { return }; let to = others(c)[i.tag], m = manager; act { try m.move(c.id, to: to) } }
   private func stopRedirect() { redirect?.removeFromSuperview(); redirect = nil; foot.needsDisplay = true }
   func toggleRedirect() {
     if redirect != nil { stopRedirect(); layOut(); window?.makeFirstResponder(page); return }; guard let id = c?.id else { return }

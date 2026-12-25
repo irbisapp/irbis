@@ -5,12 +5,14 @@ import NoktoCore
 @MainActor final class Shell: Pane {
   let store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
   let deck: Deck, grips = [Grip(), Grip()]; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
-  private(set) var project: Project?, point: Point?, sheet: SettingsSheet?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false
+  private(set) var project: Project?, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; manager = Manager(s); side = Side(manager); details = Details(manager); clip = c; always = a; deck = Deck(s, clip: c, always: a); super.init()
     back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; ground.layer?.cornerRadius = 10; [back, tint, ground, bar, side, deck, details, welcome].forEach(addSubview); grips.forEach(addSubview); details.isHidden = true; glass()
     manager.changed = { [unowned self] c in if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if first { side.show(.agents) } }; count() }
     manager.removed = { [unowned self] id in agents.remove(id); if details.what?.card == id { closeDetails() }; count() }; manager.filesChanged = { [unowned self] in project?.refresh() }
+    manager.limitsChanged = { [unowned self] in bar.meter.limits = store.limits; bar.meter.tick(); panel?.build() }; bar.meter.limits = s.limits; bar.meter.go = { [unowned self] in usage() }
+    manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.note = { [unowned self] n in if NSApp.isActive || always { say("\(n.title). \(n.body)") }; notes.add(n) }
     let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; details.toast = toast; side.toast = toast; deck.toast = toast; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? "Nokto" : t }; deck.point = { [unowned self] in togglePoint($0, at: $1) }
     agents.show = { [unowned self] in open(.agent($0)) }; agents.recheck = { [unowned self] in findTools(force: true) }; side.tree.show = { [unowned self] in open($1 ? .change($0) : .file($0)) }; agents.leave = { [unowned self] in leave() }; side.tree.leave = { [unowned self] in leave() }
     details.close = { [unowned self] in closeDetails() }; details.go = { [unowned self] in open($0) }; details.decided = { [unowned self] id in if details.what == .agent(id) { if let n = upNext { open(.agent(n)) } else { closeDetails() } } }; details.wide = { [unowned self] in if details.bounds.width < 640 { width = 640; place() } }
@@ -19,6 +21,22 @@ import NoktoCore
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(looksChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  // ---- usage and news ----
+
+  private lazy var banner = Banner { [unowned self] in find($0) }
+  #if NOKTO_DRIVER
+  var told: [Note] = [], away = false
+  private lazy var notes = Notifier(settings: { [unowned self] in store.settings }, away: { [unowned self] in away }, show: { [unowned self] in told.append($0) })
+  #else
+  private lazy var notes = Notifier(settings: { [unowned self] in store.settings }, away: { !NSApp.isActive }, show: { [unowned self] in banner.show($0) })
+  #endif
+  /// A notification opens its agent, also when another project is in front.
+  func find(_ id: String) { guard let c = manager.card(id) else { return }; closePoint(); if project?.path != c.project { open(c.project) }; if project?.path == c.project { side.show(.agents); open(.agent(id)) } }
+  func usage() {
+    if let p = panel { p.removeFromSuperview(); panel = nil; focusTerm(); return }; guard project != nil, sheet == nil else { return }; closePoint(); let p = UsagePanel(store) { [unowned self] in project.map { manager.cards($0.path) } ?? [] }
+    p.frame = bounds; p.close = { [unowned self] in usage() }; p.turn = { [unowned self] in manager.setSaver($0) }; panel = p; addSubview(p); p.appear(); window?.makeFirstResponder(p)
+  }
 
   // ---- looks ----
 
@@ -32,7 +50,7 @@ import NoktoCore
     // The terminal stays the largest panel.
     let c = on && details.what != nil ? min(max(280, min(width, (room - g) / 2 - 1)), max(120, room - 160)) : 0
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; details.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: g, y: 40, width: s, height: H) }; if c > 0 { details.frame = NSRect(x: w - g - c, y: 40, width: c, height: H) }
-    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0)), height: H); ground.frame = mid; ground.isHidden = !on; if !live, deck.frame != mid { deck.frame = mid }; deck.isHidden = !on; welcome.isHidden = on; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds
+    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0)), height: H); ground.frame = mid; ground.isHidden = !on; if !live, deck.frame != mid { deck.frame = mid }; deck.isHidden = !on; welcome.isHidden = on; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; panel?.frame = bounds
     grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if point != nil { closePoint() }; place(); lights() }
@@ -79,7 +97,7 @@ import NoktoCore
   }
   private func ready() { agents.missing = store.tools.isEmpty || store.tools.contains(where: \.signedIn) ? nil : store.tools.first }
   func togglePoint(_ again: Item? = nil, at spot: NSRect? = nil) {
-    if point != nil { return closePoint() }; guard project != nil, sheet == nil else { return }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
+    if point != nil { return closePoint() }; guard project != nil, sheet == nil else { return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
     for v in deck.visible { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } }
     if !side.isHidden {
       let l = side.list; for i in l.shown { let r = l.rect(i); guard r.minY >= -1, r.maxY <= l.bounds.height + 1, l.can(i) else { continue }; let at = convert(r.insetBy(dx: 6, dy: 0), from: l)
@@ -105,7 +123,7 @@ import NoktoCore
   /// The keyboard goes to the list, or back to the terminal.
   func toList() { closePoint(); if window?.firstResponder === side.list { return focusTerm() }; if !store.settings.sidebar { toggleSide() }; if !agents.cards.isEmpty { side.show(.agents) }; window?.makeFirstResponder(side.list) }
   func openPanel() { closePoint(); pick() }
-  func settings() { if let s = sheet { s.removeFromSuperview(); sheet = nil; focusTerm(); return }; closePoint(); let s = SettingsSheet(store.settings.see, store.settings.limit); s.frame = bounds; s.agents = { [unowned self] in manager.setLimit($0) }; s.change = { [unowned self] v, end in if end { store.settings.see = v } else { let k = store.settings; var n = k; n.see = v; preview(n.see) }; if end { glass() } }; s.close = { [unowned self] in settings() }; sheet = s; addSubview(s); s.appear(); window?.makeFirstResponder(s) }
+  func settings() { if let s = sheet { s.removeFromSuperview(); sheet = nil; focusTerm(); return }; closePoint(); if panel != nil { usage() }; let s = SettingsSheet(store.settings, saver: { [unowned self] in manager.setSaver($0) }, put: { [unowned self] f in f(&store.settings) }); s.frame = bounds; s.agents = { [unowned self] in manager.setLimit($0) }; s.change = { [unowned self] v, end in if end { store.settings.see = v } else { let k = store.settings; var n = k; n.see = v; preview(n.see) }; if end { glass() } }; s.close = { [unowned self] in settings() }; sheet = s; addSubview(s); s.appear(); window?.makeFirstResponder(s) }
   private func preview(_ v: Int) { let off = T.opaque || v == 0; back.isHidden = off; tint.fill = off ? T.solid : NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1 - CGFloat(v) / 100) }
 }
 /// The gap between two panels. Drag it to change their width.
@@ -126,21 +144,42 @@ final class Welcome: Pane {
   override func draw(_ d: NSRect) { T.wordmark(216)?.at((bounds.width - 216) / 2, mark + 20 - 108); let t = NSMutableAttributedString(attributedString: T.str("Every click is an agent.", T.ui(24, medium: true), T.text, line: 32, center: true)); t.addAttribute(.kern, value: -0.48, range: NSRange(location: 0, length: t.length)); T.draw(t, NSRect(x: 0, y: top, width: bounds.width, height: 32)); for (n, r) in names { T.draw(T.str(n, T.ui(), T.dim), r) } }
 }
 final class SettingsSheet: Pane {
-  private let slider: NSSlider; private var value: Int, limit: Int; var change: (Int, Bool) -> Void = { _, _ in }, agents: (Int) -> Void = { _ in }, close: () -> Void = {}
+  private let slider: NSSlider, saver: (Bool) -> Void, put: ((inout Settings) -> Void) -> Void; private var s: Settings, value: Int; var change: (Int, Bool) -> Void = { _, _ in }, agents: (Int) -> Void = { _ in }, close: () -> Void = {}
   private lazy var less = Button("", picture: T.icon("minus"), label: "Fewer agents at once") { [weak self] in self?.step(-1) }
   private lazy var more = Button("", picture: T.icon("plus"), label: "More agents at once") { [weak self] in self?.step(1) }
-  private var box: NSRect { NSRect(x: (bounds.width - 480) / 2, y: bounds.height * 0.16, width: 480, height: 216) }
-  init(_ v: Int, _ n: Int) { value = v; limit = n; slider = NSSlider(value: Double(v), minValue: 0, maxValue: 90, target: nil, action: nil); super.init(); fill = T.sunk; slider.target = self; slider.action = #selector(moved); slider.trackFillColor = T.text; slider.isEnabled = !T.opaque; slider.setAccessibilityLabel("See-through"); addSubview(slider); addSubview(less); addSubview(more); step(0) }
+  private lazy var smaller = Button("", picture: T.icon("minus"), label: "Smaller budget") { [weak self] in self?.size(-1) }
+  private lazy var larger = Button("", picture: T.icon("plus"), label: "Larger budget") { [weak self] in self?.size(1) }
+  private lazy var saving = Button("") { [weak self] in guard let self else { return }; s.saver.toggle(); saver(s.saver); show() }
+  private lazy var telling = Button("") { [weak self] in guard let self else { return }; s.notify.toggle(); let n = s.notify; put { $0.notify = n }; show() }
+  private lazy var kinds = Note.Kind.allCases.map { k in Button(k.title) { [weak self] in guard let self else { return }; if let i = s.muted.firstIndex(of: k.rawValue) { s.muted.remove(at: i) } else { s.muted.append(k.rawValue) }; let m = s.muted; put { $0.muted = m }; show() } }
+  private var box: NSRect { NSRect(x: (bounds.width - 480) / 2, y: max(48, min(bounds.height * 0.16, bounds.height - 456)), width: 480, height: 440) }
+  init(_ v: Settings, saver f: @escaping (Bool) -> Void, put p: @escaping ((inout Settings) -> Void) -> Void) {
+    s = v; s.agents = min(8, max(1, v.agents)); value = v.see; saver = f; put = p; slider = NSSlider(value: Double(v.see), minValue: 0, maxValue: 90, target: nil, action: nil); super.init(); fill = T.sunk; slider.target = self; slider.action = #selector(moved); slider.trackFillColor = T.text; slider.isEnabled = !T.opaque; slider.setAccessibilityLabel("See-through")
+    ([slider, less, more, smaller, larger, saving, telling] + kinds).forEach(addSubview); show()
+  }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }
-  private func step(_ d: Int) { let n = min(8, max(1, limit + d)); if n != limit { limit = n; agents(n); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: "\(n) agents at once", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }; less.enabled = limit > 1; more.enabled = limit < 8; needsDisplay = true }
+  private func tell(_ t: String) { NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: t, .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
+  private func step(_ d: Int) { let n = min(8, max(1, s.agents + d)); if n != s.agents { s.agents = n; agents(n); tell("\(n) agents at once") }; show() }
+  /// No limit is the last one.
+  private var at: Int { Budget.sizes.firstIndex(of: s.budget) ?? 3 }
+  private func size(_ d: Int) { let i = min(Budget.sizes.count - 1, max(0, at + d)); s.budget = Budget.sizes[i]; let b = s.budget; put { $0.budget = b }; tell(Budget.name(b)); show() }
+  private func show() {
+    less.enabled = s.agents > 1; more.enabled = s.agents < 8; smaller.enabled = at > 0; larger.enabled = at < Budget.sizes.count - 1; saving.title = s.saver ? "On" : "Off"; saving.on = s.saver; saving.setAccessibilityLabel("Saver mode, \(saving.title)"); telling.title = s.notify ? "On" : "Off"; telling.on = s.notify; telling.setAccessibilityLabel("Notifications, \(telling.title)")
+    for (b, k) in zip(kinds, Note.Kind.allCases) { let on = !s.muted.contains(k.rawValue); b.on = on; b.enabled = s.notify; b.color = on ? T.text : T.quiet; b.setAccessibilityLabel("\(k.title) notifications, \(on ? "on" : "off")") }; place()
+  }
   @objc private func moved() { value = Int(slider.doubleValue.rounded()); change(value, ![.leftMouseDown, .leftMouseDragged].contains(NSApp.currentEvent?.type)); needsDisplay = true }
-  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); slider.frame = NSRect(x: box.minX + 140, y: box.minY + 60, width: 260, height: 24); less.frame = NSRect(x: box.minX + 140, y: box.minY + 136, width: 28, height: 28); more.frame = NSRect(x: box.minX + 200, y: box.minY + 136, width: 28, height: 28); needsDisplay = true }
+  private func place() {
+    let x = box.minX + 140, y = box.minY; slider.frame = NSRect(x: x, y: y + 60, width: 260, height: 24); less.frame = NSRect(x: x, y: y + 128, width: 28, height: 28); more.frame = NSRect(x: x + 88, y: y + 128, width: 28, height: 28); smaller.frame = NSRect(x: x, y: y + 200, width: 28, height: 28); larger.frame = NSRect(x: x + 88, y: y + 200, width: 28, height: 28)
+    saving.frame = NSRect(x: x, y: y + 272, width: 48, height: 28); telling.frame = NSRect(x: x, y: y + 344, width: 48, height: 28); var k = box.minX + 20; for b in kinds { let w = b.wanted.width; b.frame = NSRect(x: k, y: y + 384, width: w, height: 28); k += w + 6 }; needsDisplay = true
+  }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place() }
   override func draw(_ d: NSRect) {
-    let b = box, r = b.insetBy(dx: 0.5, dy: 0.5).round(14); T.float.setFill(); r.fill(); T.line.setStroke(); r.stroke(); T.draw(T.str("Settings", T.ui(14, medium: true), T.text), NSRect(x: b.minX + 20, y: b.minY + 16, width: 200, height: 20)); T.draw(T.str("See-through", T.ui(), T.text), NSRect(x: b.minX + 20, y: b.minY + 60, width: 110, height: 20)); T.draw(T.str("\(T.opaque ? 0 : value)%", T.ui(), T.dim), NSRect(x: b.minX + 416, y: b.minY + 60, width: 50, height: 20))
-    T.draw(T.str(T.opaque ? "Solid, because Reduce Transparency is on in macOS." : "Only the background is see-through. Text always stays solid.", T.ui(12), T.dim), NSRect(x: b.minX + 20, y: b.minY + 90, width: 440, height: 20))
-    T.draw(T.str("Agents at once", T.ui(), T.text), NSRect(x: b.minX + 20, y: b.minY + 140, width: 110, height: 20)); T.draw(T.str("\(limit)", T.ui(), T.text, center: true), NSRect(x: b.minX + 168, y: b.minY + 140, width: 32, height: 20))
-    T.draw(T.str("The rest wait in line. Low memory can hold them back too.", T.ui(12), T.dim), NSRect(x: b.minX + 20, y: b.minY + 176, width: 440, height: 20))
+    let b = box, r = b.insetBy(dx: 0.5, dy: 0.5).round(14), L = b.minX + 20; T.float.setFill(); r.fill(); T.line.setStroke(); r.stroke(); T.draw(T.str("Settings", T.ui(14, medium: true), T.text), NSRect(x: L, y: b.minY + 16, width: 200, height: 20)); T.draw(T.str("\(T.opaque ? 0 : value)%", T.ui(), T.dim), NSRect(x: b.minX + 416, y: b.minY + 60, width: 50, height: 20))
+    for (n, t, y) in [("See-through", T.opaque ? "Solid, because Reduce Transparency is on in macOS." : "Only the background is see-through. Text always stays solid.", 60), ("Agents at once", s.saver ? "Saver mode keeps it at 2 or fewer." : "The rest wait in line. Low memory can hold them back too.", 132), ("Budget per agent", s.saver && s.budget > 0 ? "Tokens. Saver mode gives new agents 40% of this." : "Tokens. An agent that reaches it pauses and asks you.", 204), ("Saver mode", "2 agents at once, smaller budgets, a lighter model for simple tasks.", 276), ("Notifications", "", 348)] as [(String, String, CGFloat)] {
+      T.draw(T.str(n, T.ui(), T.text), NSRect(x: L, y: b.minY + y, width: 116, height: 20)); T.draw(T.str(t, T.ui(12), T.dim), NSRect(x: L, y: b.minY + y + 30, width: 440, height: 20)) }
+    T.draw(T.str("Only while Nokto is in the background", T.ui(12), T.dim), NSRect(x: b.minX + 200, y: b.minY + 348, width: 260, height: 20))
+    T.draw(T.str("\(s.agents)", T.ui(), T.text, center: true), NSRect(x: b.minX + 168, y: b.minY + 132, width: 60, height: 20)); T.draw(T.str(Budget.name(s.budget), T.ui(), T.text, center: true), NSRect(x: b.minX + 168, y: b.minY + 204, width: 60, height: 20))
   }
   override func mouseDown(with e: NSEvent) { if !box.contains(convert(e.locationInWindow, from: nil)) { change(value, true); close() } }
   override func keyDown(with e: NSEvent) { if e.keyCode == 53 { change(value, true); close() } }

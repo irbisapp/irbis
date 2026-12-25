@@ -5,6 +5,8 @@ public enum AgentEvent {
   /// Totals so far, for this run or for everything the session ever used.
   case usage(Usage, session: Bool)
   case permission(id: String, command: String, reason: String?), question(id: String, [Question]), done(String), failed(Failure)
+  /// What the tool said about your plan, a finished tool call, and the moment between calls when it can be paused.
+  case limits([String: Any]), step(Step), boundary
 }
 public struct RunOptions { public var owner: String, cwd: String, prompt: String, model: String, readOnly: Bool, resume: String?, folders: [String], env: [String: String] }
 public protocol AgentRun: AnyObject {
@@ -61,6 +63,8 @@ final class Fake: AgentTool {
       case "usage": let u = m["usage"] as? [String: Any] ?? [:]; on(.usage(Usage(input: u["inputTokens"] as? Int ?? 0, output: u["outputTokens"] as? Int ?? 0, context: u["contextTokens"] as? Int, window: u["contextWindow"] as? Int), session: false))
       case "permission": on(.permission(id: s("id"), command: s("command"), reason: nil))
       case "question": on(.question(id: s("id"), (m["questions"] as? [[String: Any]] ?? []).map(Claude.question)))
+      case "limits": on(.limits(m["info"] as? [String: Any] ?? [:])); case "boundary": on(.boundary)
+      case "step": let x = m["step"] as? [String: Any] ?? [:], k = x["key"] as? String ?? ""; on(.step(Step(kind: x["kind"] as? String == "edit" ? .edit : .command, key: k, label: x["label"] as? String ?? k, failed: x["failed"] as? Bool ?? false)))
       case "done": over = true; on(.done(s("summary")))
       default: break }
     }

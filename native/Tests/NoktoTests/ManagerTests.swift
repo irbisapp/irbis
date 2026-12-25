@@ -120,4 +120,41 @@ import XCTest
     XCTAssertGreaterThanOrEqual(try alive(b), 3); try await m.toss(one); XCTAssertEqual(try alive(a), 0); XCTAssertGreaterThanOrEqual(try alive(b), 3, "the other agent goes on"); m.shutdown(); XCTAssertEqual(try alive(b), 0)
   }
   func testFinishingEndsWhatTheAgentLeftRunning() async throws { try open(); let a = "64.\(getpid())\(Int.random(in: 1000...9999))", id = try await ask("Serve [child \(a)] [write a.txt x]"); try await until(id, .done); XCTAssertEqual(try alive(a), 0) }
+
+  // ---- usage and guardrails ----
+
+  func testALoopingAgentIsPausedAndGoesOnDifferently() async throws {
+    try open(); var told: [Manager.Attention] = []; m.attention = { told.append($1) }; let id = try await ask("Go [write a.txt x] [run npm 1] [run npm 1] [run npm 1] [write late.txt x] [sleep 60000]"), c = try await until(id, .needsMe)
+    XCTAssertEqual(c.ask?.kind, .stuck); XCTAssertEqual(c.ask?.reason?.contains("same command 3 times"), true); XCTAssertEqual(told, [.stuck]); XCTAssertEqual(c.files.map(\.path), ["a.txt"], "its work is saved, and the next step never ran")
+    let next = try await ask("Other [sleep 60000]"); XCTAssertEqual(m.card(next)?.state, .working); await m.stop(next); await m.unpause(id, .go); try await wait("it goes on") { prompts.contains("Do not repeat it. Step back") }; let d = try await until(id, .done); XCTAssertEqual(d.files.map(\.path), ["a.txt"])
+  }
+  func testABudgetPausesWithoutLosingWork() async throws {
+    try open(); m.store.settings.budget = 1000; var told: [Manager.Attention] = []; m.attention = { told.append($1) }; let id = try await ask("Go [write a.txt x] [tokens 850] [tokens 1100] [write late.txt x]"), c = try await until(id, .needsMe)
+    XCTAssertEqual(c.ask?.kind, .budget); XCTAssertEqual(c.budget, 1000); XCTAssertEqual(told, [.budget, .needsMe], "80% first, then the limit"); XCTAssertEqual(c.files.map(\.path), ["a.txt"])
+    // It is still there after a restart, and stopping here keeps what it made.
+    m.shutdown(); m = Manager(Store(home + "/data")); await m.restore(); XCTAssertEqual(m.card(id)?.ask?.kind, .budget); await m.unpause(id, .stop); let d = try await until(id, .done); XCTAssertEqual(d.files.map(\.path), ["a.txt"]); XCTAssertEqual(d.summary, "Stopped early. This is what it had so far."); let r = try await m.keep(id); XCTAssertNil(r); XCTAssertEqual(file("a.txt"), "x\n")
+  }
+  func testWrapUpGivesALittleMoreAndABudgetCanChange() async throws {
+    try open(); m.store.settings.budget = 1000; let id = try await ask("Go [tokens 1100] [write late.txt x]"); try await until(id, .needsMe); await m.unpause(id, .wrap); try await wait("asked to wrap up") { prompts.contains("Wrap up now.") }; XCTAssertEqual(m.card(id)?.budget, 1350); try await until(id, .done)
+    let b = try await ask("Go [sleep 700] [tokens 1100] [write b.txt x]"); m.setBudget(b, 0); let c = try await until(b, .done); XCTAssertEqual(c.files.map(\.path), ["b.txt"], "no limit means no pause")
+  }
+  func testAtNinetyPercentOneAtATimeAndNoneAtTheLimit() async throws {
+    try open(); var notes: [Note] = []; m.note = { notes.append($0) }; let a = try await ask("One [limits 0.92 0.3 3600] [sleep 60000]"); try await wait("the number arrives") { m.store.limits != nil }; XCTAssertEqual(notes.map(\.title), ["Claude's 5 hour limit is 92% used"])
+    let b = try await ask("Two [limits 1 0.3 3] [write b.txt x]"); XCTAssertEqual(m.card(b)?.state, .queued); XCTAssertEqual(m.card(b)?.hold?.reached, false); let g = try await m.start(project: dir, request: "Another maker [write g.txt x]", items: [], model: Model(tool: "fake", id: "gpt-test-2", name: "GPT Test 2")).id; try await until(g, .done)
+    await m.stop(a); try await until(b, .done); let c = try await ask("Three [write c.txt x]"); XCTAssertEqual(m.card(c)?.hold?.reached, true); XCTAssertEqual(m.card(c)?.state, .queued); XCTAssertNil(m.card(c)?.startedAt)
+    try await until(c, .done); XCTAssertEqual(notes.last?.title, "Claude's 5 hour limit has reset"); let kept = Store(home + "/data"); m.store.flush(); XCTAssertNotNil(kept.limits ?? Store(home + "/data").limits)
+  }
+  func testWaitingWorkCanMoveToAnotherModelOrStartAnyway() async throws {
+    try open(); m.store.limits = Limits(at: Date().timeIntervalSince1970, five: .init(used: 1, resetsAt: Date().timeIntervalSince1970 + 3600, reached: true), week: nil); let a = try await ask("One [write a.txt x]"), b = try await ask("Two [write b.txt x]"); XCTAssertEqual(states([a, b]), [.queued, .queued])
+    try m.move(a, to: Model(tool: "fake", id: "gpt-test-2", name: "GPT Test 2")); let c = try await until(a, .done); XCTAssertEqual(c.model.id, "gpt-test-2"); XCTAssertEqual(m.card(b)?.state, .queued); m.startNow(b); try await until(b, .done)
+  }
+  func testSaverModeAndAFreshSession() async throws {
+    try open(); m.setSaver(true); m.store.tools = [ToolStatus(id: "fake", name: "Fake", signedIn: true, models: [Model(tool: "fake", id: "claude-test-1", name: "Claude Test 1"), Model(tool: "fake", id: "claude-mini", name: "Claude Mini")])]
+    let a = try await ask("Fix a typo [write a.txt x]"); XCTAssertEqual(m.card(a)?.model.id, "claude-mini"); XCTAssertEqual(m.card(a)?.budget, 800_000); let b = try await ask("Two [sleep 60000]"), c = try await ask("Three [sleep 60000]"), d = try await ask("Four [sleep 60000]"); XCTAssertEqual(m.card(b)?.model.id, "claude-test-1"); try await until(a, .done)
+    try await wait("two at once") { states([b, c, d]) == [.working, .working, .queued] }; m.setSaver(false); try await wait("all") { states([d]) == [.working] }; for x in [b, c, d] { await m.stop(x) }
+    try m.freshSession(a); try m.redirect(a, "And more [write more.txt x]"); try await until(a, .done); XCTAssertTrue(prompts.contains("Earlier request, already worked on in this folder: Fix a typo"))
+  }
+  func testCompactingKeepsTheResultAndTheState() async throws {
+    try open(); let id = try await ask("Go [write a.txt x] [tokens 900 800 1000]"), c = try await until(id, .done); XCTAssertEqual(c.usage?.full, 0.8); try await m.compact(id); let d = m.card(id)!; XCTAssertEqual(d.state, .done); XCTAssertNil(d.usage?.full); XCTAssertEqual(d.files.map(\.path), ["a.txt"]); XCTAssertEqual(d.session, c.session); XCTAssertTrue(prompts.contains("/compact")); let r = try await m.keep(id); XCTAssertNil(r)
+  }
 }

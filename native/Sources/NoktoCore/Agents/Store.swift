@@ -3,21 +3,24 @@ import Foundation
 
 /// What only Nokto needs to know about a card.
 struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage(), queued: Double? = nil }
-public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil; public init() {}
+public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil
+  /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.
+  public var budget = 2_000_000, saver = false, notify = true, muted: [String] = [], windows: [String: Int] = [:]; public init() {}
   /// 1 to 8 agents at once, whatever the file says.
-  public var limit: Int { min(8, max(1, agents)) } }
+  public var limit: Int { min(saver ? 2 : 8, max(1, agents)) } }
 
 /// Plain files in one folder: settings, and one folder per card with its state, change and log.
 public final class Store {
   public let home: String; private let disk = DispatchQueue(label: "nokto.store", qos: .utility)
   struct Saved: Codable { var card: Card, more: Private }
-  public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? [] }
+  public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? []; limits = Self.load(home + "/limits.json") }
   /// Saved values on top of the defaults, so a new setting never loses the old ones.
   private static func settings(_ f: String) -> Settings { let d = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings()))) as? [String: Any] ?? [:], all = d.merging(Disk.json(f) ?? [:]) { $1 }; return (try? JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: all))) ?? Settings() }
   private static func load<T: Decodable>(_ f: String) -> T? { FileManager.default.contents(atPath: f).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
   private func write(_ v: some Encodable, _ f: String) { guard let d = try? JSONEncoder().encode(v) else { return }; disk.async { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f), options: .atomic) } }
   public var settings: Settings { didSet { if settings != oldValue { write(settings, home + "/settings.json") } } }
   public var tools: [ToolStatus] { didSet { write(tools, home + "/tools.json") } }
+  public var limits: Limits? { didSet { if let l = limits, l != oldValue { write(l, home + "/limits.json") } } }
   public func folder(_ id: String) -> String { home + "/cards/" + id }
   var worktrees: String { home + "/worktrees" }
 

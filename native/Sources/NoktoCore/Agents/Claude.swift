@@ -32,7 +32,7 @@ final class Claude: AgentTool {
   }
 
   final class Run: AgentRun {
-    private var t: Tracked!, pending: [String: [String: Any]] = [:], seen: [String: (Int, Int)] = [:], last = "", model = "", errors = "", over = false; private let cwd: String, on: (AgentEvent) -> Void, lock = NSRecursiveLock()
+    private var t: Tracked!, pending: [String: [String: Any]] = [:], seen: [String: (Int, Int)] = [:], calls: [String: Step?] = [:], last = "", model = "", errors = "", over = false; private let cwd: String, on: (AgentEvent) -> Void, lock = NSRecursiveLock()
     init(_ bin: String, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
       cwd = o.cwd; self.on = on; let memory = ["CLAUDE.md", ".claude/CLAUDE.md"].compactMap { Disk.read(o.cwd + "/" + $0).map { String($0.prefix(40_000)) } }.joined(separator: "\n\n")
       var a = Claude.common + ["--tools", o.readOnly ? Claude.readTools : Claude.tools, "--permission-mode", o.readOnly ? "manual" : "acceptEdits", "--disallowedTools", "Bash(git push *)"]
@@ -54,10 +54,13 @@ final class Claude: AgentTool {
         if let i = msg?["id"] as? String, let u = msg?["usage"] as? [String: Any] { let now = Self.tokens(u); seen[i] = now; on(.usage(Usage(input: seen.values.reduce(0) { $0 + $1.0 }, output: seen.values.reduce(0) { $0 + $1.1 }, context: now.0 + now.1), session: false)) }
         for b in msg?["content"] as? [[String: Any]] ?? [] {
           if b["type"] as? String == "text", let s = b["text"] as? String, s.contains(where: { !$0.isWhitespace }) { last = s; on(.text(s)) }
-          if b["type"] as? String == "tool_use" { let d = describe(b["name"] as? String ?? "", b["input"] as? [String: Any] ?? [:]); on(.action(d.0)); on(.log(.tool, d.1)) }
+          if b["type"] as? String == "tool_use" { let d = describe(b["name"] as? String ?? "", b["input"] as? [String: Any] ?? [:]); on(.action(d.0)); on(.log(.tool, d.1)); if let i = b["id"] as? String { calls[i] = .some(Self.step(b["name"] as? String ?? "", b["input"] as? [String: Any] ?? [:], d.1)) } }
         }
       } else if type == "user" {
-        for b in msg?["content"] as? [[String: Any]] ?? [] where b["type"] as? String == "tool_result" { let s = b["content"] as? String ?? (b["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n"); if s.contains(where: { !$0.isWhitespace }) { on(.log(b["is_error"] as? Bool == true ? .error : .output, String(Secrets.redact(s).prefix(8000)))) } }
+        for b in msg?["content"] as? [[String: Any]] ?? [] where b["type"] as? String == "tool_result" { let s = b["content"] as? String ?? (b["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n"); if s.contains(where: { !$0.isWhitespace }) { on(.log(b["is_error"] as? Bool == true ? .error : .output, String(Secrets.redact(s).prefix(8000)))) }
+          if let i = b["tool_use_id"] as? String, let c = calls.removeValue(forKey: i), var c { c.failed = b["is_error"] as? Bool == true; on(.step(c)) } }
+        if m["parent_tool_use_id"] as? String == nil, calls.isEmpty { on(.boundary) }
+      } else if type == "rate_limit_event" { if let i = m["rate_limit_info"] as? [String: Any] { on(.limits(i)) }
       } else if type == "control_request", let r = m["request"] as? [String: Any], r["subtype"] as? String == "can_use_tool", let i = m["request_id"] as? String {
         pending[i] = r; let tool = r["tool_name"] as? String ?? "", input = r["input"] as? [String: Any] ?? [:]
         if tool == "AskUserQuestion" { on(.question(id: i, (input["questions"] as? [[String: Any]] ?? []).map(Claude.question))) } else { on(.permission(id: i, command: tool == "Bash" ? input["command"] as? String ?? "" : describe(tool, input).1, reason: r["description"] as? String ?? input["description"] as? String)) }
@@ -76,6 +79,11 @@ final class Claude: AgentTool {
     func answer(_ id: String, _ a: [String: String]) { locked { s in if let r = s.pending[id] { var i = r["input"] as? [String: Any] ?? [:]; i["answers"] = a; s.reply(id, ["behavior": "allow", "updatedInput": i]) } } }
     func stop() { locked { $0.over = true }; t.stop() }
 
+    /// What counts as doing the same thing again.
+    private static func step(_ tool: String, _ i: [String: Any], _ label: String) -> Step? {
+      switch tool { case "Bash": return Step(kind: .command, key: (i["command"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), label: shorten(i["command"] as? String ?? "", 120), failed: false)
+      case "Edit", "Write", "NotebookEdit": return Step(kind: .edit, key: tool + String(decoding: (try? JSONSerialization.data(withJSONObject: i, options: .sortedKeys)) ?? Data(), as: UTF8.self), label: label, failed: false); default: return nil }
+    }
     /// What the card shows, and what the log says.
     private func describe(_ tool: String, _ i: [String: Any]) -> (String, String) {
       let s = { (k: String) in i[k] as? String ?? "" }, p = i["file_path"] as? String ?? i["notebook_path"] as? String ?? s("path"), f = Disk.relative(p, to: cwd) ?? p

@@ -75,27 +75,26 @@ final class Side: Pane {
 /// Name and branch, the panel buttons, and room on the right for the usage meter. Also the handle that moves the window.
 final class TopBar: Pane {
   private let name: Button; var openProject: () -> Void = {}, left: () -> Void = {}, right: () -> Void = {}; private var branch = "", counts = "", inset: CGFloat = 88, calls = false
-  /// Kept free for the usage meter.
-  static let usage: CGFloat = 160
+  let meter = Meter(); static let usage: CGFloat = 212
   private lazy var l = Button("", .ghost, picture: T.icon("panel-left", T.dim), label: "Agents and files") { [weak self] in self?.left() }
   private lazy var r = Button("", .ghost, picture: T.icon("panel-right", T.dim), label: "Agent details") { [weak self] in self?.right() }
-  override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; name.toolTip = "Open a project  ⌘O"; l.toolTip = "Agents and files  ⌘B"; r.toolTip = "Agent details  ⌘I"; [name, l, r].forEach { addSubview($0); $0.isHidden = true } }
+  override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; name.toolTip = "Open a project  ⌘O"; l.toolTip = "Agents and files  ⌘B"; r.toolTip = "Agent details  ⌘I"; [name, l, r, meter].forEach { addSubview($0); $0.isHidden = true } }
   required init?(coder: NSCoder) { fatalError() }
   func panels(_ a: Bool, _ b: Bool, any: Bool) { if l.on != a { l.on = a; needsDisplay = true }; if r.on != b { r.on = b }; if r.enabled != (any || b) { r.enabled = any || b } }
   func show(_ p: Project?, _ cards: [Card], full: Bool) {
     let n = { (s: [Card.State]) in cards.filter { s.contains($0.state) }.count }, me = n([.needsMe]), was = (branch, inset, calls, name.title, name.isHidden); inset = full ? 12 : 84; calls = me > 0
     counts = [(n([.working]), "working"), (me, me == 1 ? "needs you" : "need you"), (n([.queued]), "queued"), (n([.done, .failed]), "to review")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
     branch = ""; if let g = p?.git { branch = g.detached ? "detached at \(g.branch ?? "a commit")" : g.branch ?? ""; if let o = g.operation { branch += ", \(o) in progress" } }
-    name.title = p?.name ?? ""; guard was != (branch, inset, calls, name.title, p == nil) else { return }; [name, l, r].forEach { $0.isHidden = p == nil }; place(); needsDisplay = true
+    name.title = p?.name ?? ""; guard was != (branch, inset, calls, name.title, p == nil) else { return }; [name, l, r, meter].forEach { $0.isHidden = p == nil }; place(); needsDisplay = true
   }
   func inset(_ full: Bool) { inset = full ? 12 : 84; place(); needsDisplay = true }
   private static let mark: CGFloat = 60
-  private func place() { let s = name.wanted, w = bounds.width; name.frame = NSRect(x: inset + Self.mark + 16, y: 8, width: min(s.width, 260), height: 24); r.frame = NSRect(x: w - 36, y: 7, width: 26, height: 26); l.frame = NSRect(x: w - 64, y: 7, width: 26, height: 26) }
+  private func place() { let s = name.wanted, w = bounds.width; name.frame = NSRect(x: inset + Self.mark + 16, y: 8, width: min(s.width, 260), height: 24); r.frame = NSRect(x: w - 36, y: 7, width: 26, height: 26); l.frame = NSRect(x: w - 64, y: 7, width: 26, height: 26); meter.frame = NSRect(x: l.frame.minX - Self.usage, y: 7, width: Self.usage - 20, height: 26) }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place(); needsDisplay = true }
   override func draw(_ d: NSRect) {
     // The welcome screen has its own, larger wordmark.
     guard !name.isHidden else { return }; let x = name.frame.maxX + 6; T.wordmark(Self.mark)?.at(inset + 8, 20 - Self.mark / 2)
-    if !branch.isEmpty { T.icon("git-branch", T.quiet)?.at(x, 12); T.draw(T.str(branch, T.ui(), T.dim), NSRect(x: x + 22, y: 10, width: max(0, l.frame.minX - Self.usage - x - 30), height: 20)) }
+    if !branch.isEmpty { T.icon("git-branch", T.quiet)?.at(x, 12); T.draw(T.str(branch, T.ui(), T.dim), NSRect(x: x + 22, y: 10, width: max(0, l.frame.minX - Self.usage - x - 38), height: 20)) }
     if calls, !l.on { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: l.frame.minX - 8, y: 17, width: 6, height: 6)).fill() }
   }
   override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) } }

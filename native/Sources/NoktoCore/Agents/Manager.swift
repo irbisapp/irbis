@@ -8,15 +8,15 @@ private func now() -> Double { Date().timeIntervalSince1970 }
 
 /// Every card and the agent behind it. State lives on the main thread, slow work does not.
 @MainActor public final class Manager {
-  final class Agent { var card: Card, own: Private, run: AgentRun?, asks: [Ask] = [], busy = false, token = 0, poll: Timer?, gate: ((Bool) -> Void)?, keys: [String: String] = [:]; init(_ c: Card, _ p: Private) { card = c; own = p } }
-  public enum Attention { case done, failed, needsMe }
+  final class Agent { var card: Card, own: Private, run: AgentRun?, asks: [Ask] = [], busy = false, token = 0, poll: Timer?, gate: ((Bool) -> Void)?, keys: [String: String] = [:], loop = Loop(), pause: Ask?, force = false; init(_ c: Card, _ p: Private) { card = c; own = p } }
+  public enum Attention { case done, failed, needsMe, stuck, budget }
   public let store: Store
-  public var changed: ((Card) -> Void)?, removed: ((String) -> Void)?, attention: ((Card, Attention) -> Void)?, filesChanged: (() -> Void)?
+  public var changed: ((Card) -> Void)?, removed: ((String) -> Void)?, attention: ((Card, Attention) -> Void)?, filesChanged: (() -> Void)?, limitsChanged: (() -> Void)?, note: ((Note) -> Void)?
   private var agents: [String: Agent] = [:], closing = false, baselines: [String: Int32] = [:]
   /// True when macOS is short of memory. Tests replace it.
   var short: () -> Bool = Memory.short
   private var retry: Timer?
-  public init(_ s: Store) { store = s }
+  public init(_ s: Store) { store = s; watchReset() }
 
   /// Brings every card back. A Keep that was cut off is finished or undone first, and work that was cut off is marked.
   public func restore() async {
@@ -27,7 +27,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       let kept = Disk.exists(dir + "/keep.json"); if a.card.state == .done, kept { a.card.state = .kept } else if a.card.state == .kept, !kept { a.card.state = .done }
       if let r = recovered, !kept { a.card.notices.append(r.isEmpty ? "Nokto closed during Keep, so nothing was kept. Your files are as they were" : "Nokto closed during Keep. You edited \(r.joined(separator: ", ")) since, so Nokto left that alone") }
       if a.card.state == .kept, now() - (a.card.decidedAt ?? now()) > 7 * 86400 { let r = a.own.root; try? await background { Worktree.dropRefs(r, id: id); if Disk.exists(dir + "/change.patch") { try bin.toss(id) } }; continue }
-      if a.card.state == .working || a.card.state == .needsMe { try? await background { Tracked.stop(owner: id) }; a.card.state = .failed; a.card.ask = nil; a.card.action = nil; a.card.doneAt = now(); a.card.failure = Failure(kind: .interrupted, message: "Nokto closed while this was running.") }
+      if a.card.state == .working || (a.card.state == .needsMe && a.card.ask?.paused != true) { try? await background { Tracked.stop(owner: id) }; a.card.state = .failed; a.card.ask = nil; a.card.action = nil; a.card.doneAt = now(); a.card.failure = Failure(kind: .interrupted, message: "Nokto closed while this was running.") }
       if a.card.state == .queued { a.own.paused = true; if !a.card.notices.contains(Self.paused) { a.card.notices.append(Self.paused) } }
       if let p = a.card.proof, [.waiting, .before, .after].contains(p.state) { a.card.proof!.state = .unproven; a.card.proof!.note = "Nokto closed before the rerun finished" }
       if a.card.checks.status == .running { a.card.checks = CheckResult(); a.card.checks.note = "Nokto closed before the check finished" }
@@ -53,30 +53,38 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let ready = try await background { try items.enumerated().map { n, i in
       var i = i; guard let l = i.log else { return i }; let f = dir + "/output/output-\(n + 1).txt"; try FileManager.default.createDirectory(atPath: dir + "/output", withIntermediateDirectories: true)
       try Secrets.redact(l).write(toFile: f, atomically: true, encoding: .utf8); i.log = nil; i.tail = Secrets.redact(Trim.output(l)); i.text = Secrets.redact(i.text); i.logFile = f; return i } }
-    let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: store.worktrees + "/" + id)); agents[id] = a; save(a); pump(); return a.card
+    let s = store.settings, model = s.saver && Saver.simple(request, kind) ? Saver.lighter(store.tools.filter(\.signedIn).flatMap(\.models), than: model) ?? model : model
+    let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: store.worktrees + "/" + id)); a.card.budget = Budget.size(s); agents[id] = a; save(a); pump(); return a.card
   }
   func pump() {
     guard !closing else { return }; retry?.invalidate(); retry = nil; let waiting = agents.values.filter { $0.card.state == .queued && !$0.own.paused }.sorted { ($0.own.queued ?? $0.card.createdAt) < ($1.own.queued ?? $1.card.createdAt) }; var held = false
     // One agent may always run, so low memory slows the queue down but never stops it.
-    for a in waiting where running < store.settings.limit { if running > 0, short() { held = true; break }; launch(a) }
-    for (i, a) in waiting.filter({ $0.card.state == .queued }).enumerated() { set(a) { $0.position = i + 1; $0.waitsForMemory = held } }
+    for a in waiting {
+      let others = agents.values.filter { holds($0) && Self.onPlan($0.card) }.count, h = Self.onPlan(a.card) && !a.force ? store.limits?.hold(now(), others: others) : nil; set(a) { $0.hold = h }
+      if h == nil, !held, running < store.settings.limit { if running > 0, short() { held = true } else { launch(a) } }
+    }
+    for (i, a) in waiting.filter({ $0.card.state == .queued }).enumerated() { set(a) { $0.position = i + 1; $0.waitsForMemory = held && $0.hold == nil } }
     if held { retry = Timer.scheduledTimer(withTimeInterval: Self.again, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.pump() } }; retry?.tolerance = 1 }
   }
   static var again = 5.0
   /// Agents that hold a place. One that waits for your answer still does.
-  private var running: Int { agents.values.filter { $0.card.state == .working || $0.card.state == .needsMe }.count }
+  private var running: Int { agents.values.filter(holds).count }
+  /// A paused one runs nothing, so it gives its place up.
+  private func holds(_ a: Agent) -> Bool { a.card.state == .working || (a.card.state == .needsMe && a.card.ask?.paused != true) }
+  /// Claude's limits say nothing about other makers' models, or about Claude through another provider.
+  private static func onPlan(_ c: Card) -> Bool { c.model.maker == .claude && c.model.via == nil }
   /// More places start waiting agents at once. Fewer never stop one that runs.
   public func setLimit(_ n: Int) { store.settings.agents = n; pump() }
   private func queue(_ a: Agent) { a.own.queued = now(); set(a) { $0.state = .queued } }
-  public func startNow(_ id: String) { if let a = agents[id], a.card.state == .queued { a.own.paused = false; launch(a) } }
+  public func startNow(_ id: String) { if let a = agents[id], a.card.state == .queued { a.own.paused = false; a.force = true; launch(a) } }
 
   private struct Stale: Error {}
   private func fresh(_ a: Agent, _ token: Int) throws { if a.token != token || closing { throw Stale() } }
   private func launch(_ a: Agent) {
-    a.token += 1; let token = a.token, message = a.own.message, resume = a.own.resume; a.own.message = nil; a.own.resume = nil; a.own.paused = false; a.busy = true; a.asks = []; a.keys = [:]
+    a.token += 1; let token = a.token, message = a.own.message, resume = a.own.resume; a.own.message = nil; a.own.resume = nil; a.own.paused = false; a.busy = true; a.asks = []; a.keys = [:]; a.loop = Loop(); a.pause = nil; a.force = false
     // A resumed session keeps counting. A new one starts from zero on top of what earlier ones used.
     if resume == nil { a.own.past = a.card.usage ?? Usage(); a.own.spent = Usage() }; before[a.card.id] = a.own.spent
-    set(a) { $0.state = .working; $0.action = "Copying your files"; $0.position = nil; $0.waitsForMemory = nil; $0.startedAt = now(); $0.doneAt = nil; $0.failure = nil; $0.conflicts = nil; $0.ask = nil; $0.notices.removeAll { $0 == Self.paused } }
+    set(a) { $0.state = .working; $0.action = "Copying your files"; $0.position = nil; $0.waitsForMemory = nil; $0.hold = nil; $0.startedAt = now(); $0.doneAt = nil; $0.failure = nil; $0.conflicts = nil; $0.ask = nil; $0.notices.removeAll { $0 == Self.paused } }
     Task { do { try await work(a, token, message, resume) } catch is Stale {} catch { if a.token == token { fail(a, Failure(kind: .git, message: "\(error)")) } } }
   }
   private var before: [String: Usage] = [:]
@@ -214,7 +222,10 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     case .text(let t): log(a, .text, t); case .log(let k, let t): log(a, k, t)
     case .usage(let u, let session):
       let b = before[a.card.id] ?? Usage(), s = session ? u : Usage(input: b.input + u.input, output: b.output + u.output, cost: b.cost), p = a.own.past; a.own.spent = s
-      set(a) { let w = $0.usage; $0.usage = Usage(input: max(w?.input ?? 0, p.input + s.input), output: max(w?.output ?? 0, p.output + s.output), cost: s.cost.map { $0 + (p.cost ?? 0) } ?? w?.cost, context: u.context ?? w?.context, window: u.window ?? w?.window) }
+      set(a) { let w = $0.usage; $0.usage = Usage(input: max(w?.input ?? 0, p.input + s.input), output: max(w?.output ?? 0, p.output + s.output), cost: s.cost.map { $0 + (p.cost ?? 0) } ?? w?.cost, context: u.context ?? w?.context, window: u.window ?? w?.window ?? store.settings.windows[$0.model.id]) }; if let w = u.window, store.settings.windows[a.card.model.id] != w { store.settings.windows[a.card.model.id] = w }; spend(a)
+    case .limits(let i): got(i)
+    case .step(let s): if a.pause == nil, let why = a.loop.see(s) { a.pause = Ask(id: "pause-\(token)", kind: .stuck, reason: Secrets.redact(why)) }
+    case .boundary: if a.pause != nil, a.asks.isEmpty, a.run != nil { Task { await pause(a) } }
     case .permission(let id, let command, let reason):
       let v = Policy.judge(command, worktree: a.own.worktree), bare = command.replacingOccurrences(of: "cd \(cwd) && ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
       if v.blocked { log(a, .error, "Blocked: \(command)\n\(v.reason ?? "")"); set(a) { let n = "Blocked \(bare.prefix(80))"; if !$0.notices.contains(n) { $0.notices.append(n) } }; return reply(a, id, false, v.reason) }
@@ -231,6 +242,73 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     case .done(let s): Task { do { try await finish(a, s, cwd, token) } catch is Stale {} catch { if a.token == token { fail(a, Failure(kind: .git, message: "\(error)")) } } }
     }
   }
+  // ---- guardrails ----
+
+  private func got(_ info: [String: Any]) {
+    let was = store.limits; guard let l = Limits.read(info, at: now(), before: was), l != was else { return }; store.limits = l; limitsChanged?(); watchReset()
+    for c in Limits.crossed(was, l) { note?(Note(.limits, "Claude's \(c.name) is \(c.now)", c.at == 75 && !store.settings.saver ? "Saver mode can make it last longer." : "New Claude agents start one at a time.")) }; pump()
+  }
+  private var reset: Timer?
+  /// The next moment a limit starts over. Looks again every 10 minutes, because a Mac that slept wakes up late.
+  private func watchReset() {
+    reset?.invalidate(); reset = nil; let t = now(), rows = store.limits?.rows(t).filter { !$0.over && $0.resetsAt != nil } ?? []; guard let next = rows.min(by: { $0.resetsAt! < $1.resetsAt! }), !closing else { return }
+    reset = Timer.scheduledTimer(withTimeInterval: min(600, next.resetsAt! - t + 1), repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; if now() >= next.resetsAt! { self.limitsChanged?(); if next.tone >= .warn { self.note?(Note(.limits, "Claude's \(next.long.lowercased()) has reset", "Waiting agents can start again.")) }; self.pump() }; self.watchReset() } }; reset?.tolerance = 1
+  }
+  private func spend(_ a: Agent) {
+    guard let b = a.card.budget, a.run != nil else { return }; let s = Budget.step(a.card.usage?.total ?? 0, b); guard s != .ok else { return }
+    if a.card.near != true { set(a) { $0.near = true }; if s == .near { attention?(a.card, .budget) } }
+    if s == .over, a.pause == nil { a.pause = Ask(id: "pause-\(a.token)", kind: .budget, reason: "It used its budget of \(Budget.name(b)) tokens. Its work so far is safe.") }
+  }
+  /// Stops between tool calls. Files and the session stay, so it can pick up again.
+  private func pause(_ a: Agent) async {
+    guard let p = a.pause, let r = a.run else { return }; a.pause = nil; a.token += 1; let token = a.token, id = a.card.id; a.run = nil; a.poll?.invalidate(); a.poll = nil; set(a) { $0.action = "Pausing" }
+    try? await background { r.stop(); Tracked.stop(owner: id) }; try? await take(a, token); guard a.token == token, !closing else { return }
+    settle(a); log(a, .info, "Paused. \(p.reason ?? "")"); set(a) { $0.state = .needsMe; $0.action = nil; $0.doneAt = now(); $0.ask = p }; overlaps(a); attention?(a.card, p.kind == .stuck ? .stuck : .needsMe); pump()
+  }
+  public enum Next { case go, wrap, stop }
+  /// What you chose for a paused agent.
+  public func unpause(_ id: String, _ n: Next) async {
+    guard let a = agents[id], !a.busy, let p = a.card.ask, p.paused else { return }
+    if n == .stop {
+      a.busy = true; a.token += 1; let t = a.token; set(a) { $0.state = .working; $0.action = "Finishing up"; $0.ask = nil }
+      do { try await finish(a, "Stopped early. This is what it had so far.", a.own.base == nil ? a.own.project : folder(a), t) } catch is Stale {} catch { if a.token == t { fail(a, Failure(kind: .git, message: "\(error)")) } }; return
+    }
+    if p.kind == .budget { more(a, wrap: n == .wrap) }; a.own.resume = a.card.session
+    a.own.message = n == .wrap ? "Wrap up now. Do not start anything new. Leave the files in a working state, then reply with one short sentence on what is done and what is left." : p.kind == .stuck ? "I paused you because you were repeating the same step. Do not repeat it. Step back and try a different approach, or say plainly what is blocking you." : "Continue the task from where you stopped."
+    set(a) { $0.ask = nil }; queue(a); pump()
+  }
+  /// A fresh budget on top of what was used.
+  private func more(_ a: Agent, wrap: Bool = false) { let n = Budget.size(store.settings), used = a.card.usage?.total ?? 0; a.card.near = nil; if a.card.budget != 0 { a.card.budget = n == 0 ? 0 : used + (wrap ? n / 4 : n) } }
+  public func setBudget(_ id: String, _ n: Int) { guard let a = agents[id] else { return }; set(a) { $0.budget = n; $0.near = Budget.step($0.usage?.total ?? 0, n) == .ok ? nil : true }; if a.pause?.kind == .budget { a.pause = nil }; spend(a) }
+  public func setSaver(_ on: Bool) { store.settings.saver = on; pump() }
+  /// Moves waiting or failed work to another model. Files so far stay.
+  public func move(_ id: String, to m: Model) throws {
+    let a = try must(id); guard !a.busy, a.card.state == .queued || a.card.state == .failed else { throw Problem("Only waiting or failed work can change models.") }
+    if a.card.session != nil || a.card.state == .failed { a.own.message = a.own.message ?? "Continue the task. Another model started it, and its files are already here." }; a.own.resume = nil
+    set(a) { $0.model = m; $0.requested = m.id; $0.reported = false; $0.session = nil; $0.failure = nil; $0.hold = nil }; if a.card.state != .queued { queue(a) }; pump()
+  }
+  /// The next message starts a new session that is told the request and what was done, not the whole history.
+  public func freshSession(_ id: String) throws { let a = try must(id); guard !a.busy else { return }; a.own.resume = nil; set(a) { $0.session = nil; $0.usage?.context = nil } }
+  /// Asks the tool to shorten its own memory of the session. Only when you ask for it.
+  public func compact(_ id: String) async throws {
+    let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .needsMe, let s = a.card.session, a.card.model.maker == .claude, let tool = Tools.find(a.card.model.tool) else { throw Problem("This agent cannot be compacted right now.") }
+    let was = a.card; a.token += 1; let token = a.token; a.busy = true; before[id] = a.own.spent; set(a) { $0.state = .working; $0.action = "Compacting"; $0.ask = nil }
+    func back() { set(a) { $0.state = was.state; $0.action = was.action; $0.ask = was.ask; $0.doneAt = was.doneAt } }
+    do {
+      let own = a.own, info = try await background { try RepoInfo.read(own.project) }, cwd = info == nil || a.card.kind == .explain ? own.project : try await prepare(a, info, token), env = try await environment(a); try fresh(a, token)
+      let o = RunOptions(owner: id, cwd: cwd, prompt: "/compact", model: a.card.requested, readOnly: true, resume: s, folders: [], env: env)
+      try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+        var open = true; func end(_ e: Error?) { guard open else { return }; open = false; if let e { c.resume(throwing: e) } else { c.resume() } }
+        a.gate = { _ in end(Stale()) }; DispatchQueue.main.asyncAfter(deadline: .now() + 180) { end(Problem("Compacting took too long.")) }
+        DispatchQueue.global(qos: .userInitiated).async {
+          let r = Result { try tool.start(o) { e in DispatchQueue.main.async { MainActor.assumeIsolated { guard a.token == token else { return }; switch e { case .usage: self.handle(a, e, cwd, token); case .limits(let i): self.got(i); case .permission(let q, _, _): self.reply(a, q, false); case .done: end(nil); case .failed(let f): end(Problem(f.message)); default: break } } } } }
+          DispatchQueue.main.async { MainActor.assumeIsolated { switch r { case .success(let v): if a.token == token, open { a.run = v } else { DispatchQueue.global().async { v.stop() } }; case .failure(let e): end(e) } } }
+        }
+      }
+      a.gate = nil; let r = a.run; a.run = nil; try? await background { r?.stop() }; try fresh(a, token); a.busy = false; a.card.usage?.context = nil; log(a, .info, "Compacted the session"); back(); pump()
+    } catch { a.gate = nil; let r = a.run; a.run = nil; try? await background { r?.stop() }; if a.token == token { a.busy = false; back(); pump() }; if !(error is Stale) { throw error } }
+  }
+
   private func show(_ a: Agent) { let first = a.card.ask == nil && !a.asks.isEmpty; set(a) { if let q = a.asks.first { $0.state = .needsMe; $0.ask = q } else { $0.state = .working; $0.ask = nil; $0.action = "Working" } }; if first { attention?(a.card, .needsMe) } }
   public enum Decision { case once, always, deny }
   public func decide(_ id: String, _ ask: String, _ d: Decision) {
@@ -261,7 +339,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   private func fail(_ a: Agent, _ f: Failure) { settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.failure = f }; overlaps(a); attention?(a.card, .failed); pump() }
 
   public func stop(_ id: String) async {
-    guard let a = agents[id], a.busy else { return }; a.token += 1; let token = a.token, r = a.run; a.run = nil; set(a) { $0.action = "Stopping" }
+    guard let a = agents[id], a.busy else { return }; if a.card.action == "Compacting" { a.gate?(false); return }; a.token += 1; let token = a.token, r = a.run; a.run = nil; set(a) { $0.action = "Stopping" }
     try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token); guard a.token == token else { return }; if a.card.proof.map({ [.waiting, .before, .after].contains($0.state) }) == true { a.card.proof = nil }
     settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.checks = CheckResult(); $0.failure = Failure(kind: .stopped, message: "You stopped this.") }; overlaps(a); pump()
   }
@@ -326,7 +404,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   }
   public func redirect(_ id: String, _ message: String) throws {
     let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .failed else { throw Problem("Wait for this agent to finish first.") }
-    a.own.message = message; a.own.resume = a.card.session; set(a) { $0.redirects.append(Secrets.redact(message)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
+    a.own.message = message; a.own.resume = a.card.session; more(a); set(a) { $0.redirects.append(Secrets.redact(message)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
   }
   public func resume(_ id: String) throws { let a = try must(id); guard !a.busy, let s = a.card.session else { return }; a.own.message = "You were interrupted. Continue the task from where you stopped."; a.own.resume = s; queue(a); pump() }
   /// Starts over from your current files.
@@ -334,7 +412,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let a = try must(id), own = a.own, home = store.worktrees, dir = store.folder(id); guard !a.busy, a.card.state == .failed else { return }; a.busy = true
     // Cleared before the queue moves on. Clearing it on the way out would mark the new run as not running.
     do { try await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); for f in ["change.patch", "change.diff"] where Disk.exists(dir + "/" + f) { try FileManager.default.removeItem(atPath: dir + "/" + f) } } } catch { a.busy = false; throw error }
-    a.busy = false; a.own.base = nil; a.own.result = nil; a.own.message = nil; a.own.resume = nil; set(a) { $0.files = []; $0.proof = nil; $0.session = nil; $0.checks = CheckResult(); $0.summary = nil }; queue(a); pump()
+    a.busy = false; a.own.base = nil; a.own.result = nil; a.own.message = nil; a.own.resume = nil; more(a); set(a) { $0.files = []; $0.proof = nil; $0.session = nil; $0.checks = CheckResult(); $0.summary = nil }; queue(a); pump()
   }
   /// A second agent fits the change onto the files as they are now.
   public func resolve(_ id: String) async throws -> Card {

@@ -83,6 +83,8 @@ import NoktoCore
     case "model": if app.shell.point?.choose(str) != true { say(["failed": "no model \(str)"]); return app.quit(nil) }; after(30)
     case "shell": DispatchQueue.global().async { let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", str]; p.standardOutput = o; try? p.run(); let d = o.fileHandleForReading.readDataToEndOfFile(); DispatchQueue.main.async { self.say(["shell": String(decoding: d, as: UTF8.self)]); self.after(0) } }
     case "write": try? s[2].self is String ? (s[2] as! String).write(toFile: str, atomically: true, encoding: .utf8) : (); after(0)
+    case "away": app.shell.away = n[0] > 0; after(0)
+    case "usage": let sh = app.shell!; say(["panel": sh.panel?.text ?? "", "meter": sh.bar.meter.accessibilityLabel() ?? "", "told": sh.told.map { [$0.kind.rawValue, $0.title, $0.body] }, "saver": sh.store.settings.saver, "budget": sh.store.settings.budget, "muted": sh.store.settings.muted, "ask": sh.details.c?.ask?.kind.rawValue ?? ""]); after(0)
     case "quit": app.quit(nil)
     default: say(["failed": "unknown step \(a)"]); app.quit(nil)
     }

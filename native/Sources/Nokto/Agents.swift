@@ -3,7 +3,7 @@ import NoktoCore
 
 extension Card {
   var look: (NSColor, String) {
-    switch state { case .needsMe: return (T.yellow, "Needs you"); case .failed: return (T.red, failure?.kind == .stopped ? "Stopped" : "Failed"); case .working: return (T.blue, "Working"); case .queued: return (T.gray, "Queued"); case .kept: return (T.gray, "Kept"); case .tossed: return (T.gray, kind == .explain ? "Read" : "Tossed"); case .done: break }
+    switch state { case .needsMe: return (T.yellow, ask?.kind == .stuck ? "May be stuck" : ask?.kind == .budget ? "Budget used" : "Needs you"); case .failed: return (T.red, failure?.kind == .stopped ? "Stopped" : "Failed"); case .working: return (T.blue, "Working"); case .queued: return (T.gray, "Queued"); case .kept: return (T.gray, "Kept"); case .tossed: return (T.gray, kind == .explain ? "Read" : "Tossed"); case .done: break }
     if conflicts != nil { return (T.orange, "Conflict") }; if kind == .explain { return (T.gray, "Answered") }; if proof?.state == .broken { return (T.red, "Still broken") }; if proof?.state == .partly { return (T.orange, "Partly fixed") }
     if checks.status == .failed { return (T.red, "Check failed") }; if proof?.state == .fixed { return (T.green, "Fixed") }; return checks.status == .passed ? (T.green, "Done") : (T.gray, "Done, not verified")
   }
@@ -40,7 +40,7 @@ final class AgentList: Rows {
     if a { arriving = c.id }; let old = cards[c.id]; cards[c.id] = c
     if old?.group == c.group, old?.state == c.state, old?.position == c.position, let i = cells.firstIndex(of: .card(c.id)) {
       // Agents talk many times a second. The row is drawn again only when something it shows is different.
-      if let o = old, o.files.count == c.files.count, o.overlaps.isEmpty == c.overlaps.isEmpty, o.name == c.name, o.look == c.look, o.model == c.model, o.doneAt == c.doneAt, o.startedAt == c.startedAt { return }; setNeedsDisplay(rect(i)); put() } else { build() }
+      if let o = old, o.files.count == c.files.count, o.overlaps.isEmpty == c.overlaps.isEmpty, o.name == c.name, o.look == c.look, o.hold == c.hold, o.model == c.model, o.doneAt == c.doneAt, o.startedAt == c.startedAt { return }; setNeedsDisplay(rect(i)); put() } else { build() }
   }
   func remove(_ id: String) { cards[id] = nil; build() }
   /// All cards of a group in the order they are listed.
@@ -112,7 +112,7 @@ final class AgentList: Rows {
       guard let c = cards[id], id != arriving else { return }; let set = c.group == .settled, y = r.minY + 6; if c.state != .working { c.look.0.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
       let hint = (i == over || i == cursor && window?.firstResponder === self) ? listed.firstIndex(of: id).flatMap { $0 < 9 ? "⌘\($0 + 1)" : nil } : nil; T.draw(T.str(c.name, T.ui(), set && id != chosen && i != over ? T.dim : T.text), NSRect(x: 34, y: y, width: w - 34 - (hint == nil ? 16 : 44), height: 20)); if let hint { T.draw(T.str(hint, T.ui(12), T.dim), NSRect(x: w - 38, y: y, width: 26, height: 20)) }
       T.logo(c.model.maker, 14)?.at(34, y + 22); var x: CGFloat = 56; func word(_ s: String, _ col: NSColor = T.dim) { let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; if x < w - 20 { T.draw(t, NSRect(x: x, y: y + 19, width: min(tw, w - x - 12), height: 20)) }; x += tw + 10 }
-      word(c.state == .queued ? c.position.map { "Number \($0) in line" } ?? "Queued" : c.time); if !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }
+      word(c.state == .queued ? c.hold?.reached == true ? "Waits for the limit" : c.position.map { "Number \($0) in line" } ?? "Queued" : c.time); if !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }
     }
   }
   override func draw(_ d: NSRect) {

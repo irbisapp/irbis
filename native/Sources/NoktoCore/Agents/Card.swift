@@ -19,8 +19,12 @@ public struct Item: Codable, Equatable {
 public struct CheckResult: Codable, Equatable { public enum Status: String, Codable { case none, running, passed, failed }; public var status = Status.none, command: String?, exitCode: Int32?, output: String?, failedBefore = false, warnings: [String] = [], note: String?; public init() {} }
 public struct Question: Codable, Equatable { public struct Option: Codable, Equatable { public var label: String, description: String? = nil }; public var question: String, options: [Option] }
 /// Something only you can decide.
-public struct Ask: Codable, Equatable { public enum Kind: String, Codable { case permission, rerun, question }; public var id: String, kind: Kind, command = "", reason: String? = nil, risk: String? = nil, canAlwaysAllow = false, questions: [Question] = [] }
-public struct Usage: Codable, Equatable { public var input = 0, output = 0, cost: Double? = nil, context: Int? = nil, window: Int? = nil }
+public struct Ask: Codable, Equatable { public enum Kind: String, Codable { case permission, rerun, question, stuck, budget }; public var id: String, kind: Kind, command = "", reason: String? = nil, risk: String? = nil, canAlwaysAllow = false, questions: [Question] = []
+  /// Nokto stopped the agent between two steps. Nothing runs until you choose.
+  public var paused: Bool { kind == .stuck || kind == .budget } }
+public struct Usage: Codable, Equatable { public var input = 0, output = 0, cost: Double? = nil, context: Int? = nil, window: Int? = nil; public var total: Int { input + output }
+  /// How full the agent's memory is, when both numbers are known.
+  public var full: Double? { guard let c = context, let w = window, w > 0 else { return nil }; return Double(c) / Double(w) } }
 public struct Failure: Codable, Equatable { public enum Kind: String, Codable { case crash, auth, limit, network, interrupted, stopped, git }; public var kind: Kind, message: String, output: String? = nil }
 public struct LogLine: Codable, Equatable { public enum Kind: String, Codable { case info, text, tool, output, error, you }; public var at: Double, kind: Kind, text: String }
 
@@ -29,5 +33,7 @@ public struct Card: Codable, Equatable {
   public var id: String, project: String, state = State.queued, kind: TaskKind, request: String, items: [Item], model: Model
   /// The model the tool reported. Until then the card shows the one you asked for.
   public var reported = false, requested: String, action: String? = nil, files: [FileChange] = [], overlaps: [String] = [], leftOut: [LeftOut] = [], notices: [String] = [], summary: String? = nil, answer: String? = nil, usage: Usage? = nil, checks = CheckResult(), proof: Proof? = nil, ask: Ask? = nil, failure: Failure? = nil, conflicts: [String]? = nil, position: Int? = nil, waitsForMemory: Bool? = nil
+  /// Tokens this task may use, whether 80% was announced, and the plan limit it waits for.
+  public var budget: Int? = nil, near: Bool? = nil, hold: Hold? = nil
   public var session: String? = nil, port: Int? = nil, createdAt: Double, startedAt: Double? = nil, doneAt: Double? = nil, decidedAt: Double? = nil, redirects: [String] = []
 }
