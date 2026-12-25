@@ -70,6 +70,14 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | 6. Usage and guardrails | 33 to 34 MB | 72 MB (one 40 MB print) | 36 MB | 0.6 to 1.4 ms, p95 3 to 5 ms | 0.27 s | 0.05% | 37 to 39 MB, 35 to 40% CPU |
 | 7. Settings, palette, VoiceOver, disk image | 33 MB | 57 MB (one 40 MB print) | 35 MB | 1.3 ms and 5.0 ms in two scripts, p95 5 to 6 ms | 0.21 s | 0.05% | 36 MB, 30% CPU |
 
+Step 8, on battery, with the Mac locked and its screen off, so not comparable with the rows above:
+
+- Step 7 and step 8 measured one after the other that way: 32.5 and 33.3 MB idle, window in 0.21 and 0.20 s, idle CPU 0.08 and 0.11%. So having a browser costs under 1 MB until you open it
+- Four agents: 36.4 MB
+- An open small page adds 2 MB to Nokto and uses 35 MB in WebKit's own processes (page 19, drawing 11, network 5). Large pages use more. Closing it ends the page and network processes. macOS keeps the drawing one (11 MB) for a while. Nokto itself read 44 MB four seconds later. The console shows the page's own memory (`WebMemoryTests`)
+- Typing delay and printing speed need a lit screen and were not measured
+- The app is 6.5 MB on disk
+
 Step 7, on battery, one run each: nothing grew. Printing 131 MB/s. The app is 6.0 MB on disk and the disk image 3.4 MB.
 
 Step 6, on battery, with your own Nokto and other apps open:

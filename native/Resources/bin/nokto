@@ -2,8 +2,19 @@
 # Opens a folder in Nokto. This file lives inside the app: Nokto.app/Contents/Resources/bin/nokto
 me="$0"; while [ -L "$me" ]; do to=$(readlink "$me"); case "$to" in /*) me="$to";; *) me="$(dirname "$me")/$to";; esac; done
 app=$(cd "$(dirname "$me")/../../.." && pwd -P)
+[ "$1" = browser ] && exec "$app/Contents/MacOS/Nokto" "$@"
+# A web server for a folder of plain files. Python's own one asks the network for this Mac's name first, which can take very long.
+if [ "$1" = serve ]; then exec python3 -u -c 'import sys, http.server as h, socketserver as s
+class Files(h.SimpleHTTPRequestHandler):
+  def end_headers(z): z.send_header("Cache-Control", "no-store"); super().end_headers()
+class Server(s.ThreadingTCPServer): allow_reuse_address = True; daemon_threads = True
+try: server = Server(("127.0.0.1", int(sys.argv[1])), Files)
+except OSError as e: sys.exit(f"nokto serve: {e.strerror}")
+print(f"Serving this folder on http://localhost:{sys.argv[1]}/")
+try: server.serve_forever()
+except KeyboardInterrupt: pass' "${2:-8000}"; fi
 case "$1" in
-  -h|--help) echo "nokto [folder]    open a folder in Nokto, this one if you name none"; echo "nokto --version"; exit 0;;
+  -h|--help) echo "nokto [folder]    open a folder in Nokto, this one if you name none"; echo "nokto serve [port]  a web server for the files in this folder"; echo "nokto --version"; exit 0;;
   -v|--version) echo "Nokto $(/usr/bin/plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"; exit 0;;
   -*) echo "nokto: unknown option $1. Try nokto --help" >&2; exit 2;;
 esac

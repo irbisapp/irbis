@@ -16,6 +16,13 @@ final class Head: Pane {
   init(_ m: Manager) { manager = m; super.init(); setAccessibilityElement(true); setAccessibilityRole(.group) }
   required init?(coder: NSCoder) { fatalError() }
 
+  private(set) var shots: [(NSImage, NSRect, String)] = []; private static let album = { let c = NSCache<NSString, NSImage>(); c.countLimit = 6; return c }()
+  /// Read once, and at the size it is shown, so large pictures do not stay in memory.
+  private func picture(_ f: String) -> NSImage? {
+    let at = ((try? FileManager.default.attributesOfItem(atPath: f))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0, k = "\(f) \(at)" as NSString; if let i = Self.album.object(forKey: k) { return i }
+    guard let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: f) as CFURL, nil), let g = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 900] as CFDictionary), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double else { return nil }
+    let i = NSImage(cgImage: g, size: NSSize(width: w / 2, height: h / 2)); Self.album.setObject(i, forKey: k); return i
+  }
   private static let bits = Rx(#"`([^`\n]+)`|\*\*([^*\n]+)\*\*"#)
   /// Backticks and bold from an answer.
   private func rich(_ s: String, _ color: NSColor = T.text) -> NSAttributedString {
@@ -26,7 +33,7 @@ final class Head: Pane {
   /// Lays everything out and returns the height. Text you are typing survives.
   func build(_ n: Card, _ w: CGFloat) -> CGFloat {
     if n.id != c?.id || n.ask?.id != c?.ask?.id { answers = [:]; fields.forEach { $0.1.removeFromSuperview() }; fields = [] }; c = n; let c = n
-    parts = []; boxes = []; dots = []; pics = []; links = []; over = nil; kids.forEach { $0.removeFromSuperview() }; kids = []; let m = manager, id = c.id, L: CGFloat = 16, W = w - 32; var y: CGFloat = 4; let (_, word) = c.look, settled = c.group == .settled
+    parts = []; shots = []; boxes = []; dots = []; pics = []; links = []; over = nil; kids.forEach { $0.removeFromSuperview() }; kids = []; let m = manager, id = c.id, L: CGFloat = 16, W = w - 32; var y: CGFloat = 4; let (_, word) = c.look, settled = c.group == .settled
     func gap() { y += 8 }
     func text(_ s: NSAttributedString, max: CGFloat = 1e4, x: CGFloat = 16, w: CGFloat? = nil) { let v = w ?? W, h = min(max, T.size(s, v).height); parts.append((s, NSRect(x: x, y: y, width: v, height: h))); y += h }
     func small(_ s: String, _ col: NSColor = T.dim) { gap(); text(T.str(s, T.ui(12), col, line: 16, wrap: true)) }
@@ -49,6 +56,7 @@ final class Head: Pane {
     if !c.overlaps.isEmpty { let n = c.overlaps.count; small("Another agent also edits " + c.overlaps.prefix(3).joined(separator: ", ") + (n > 3 ? " and \(n - 3) more" : ""), T.orange) }
 
     if let p = c.proof, p.state != .waiting, c.state != .queued { title("Proof"); proof(p) }
+    if let v = c.visual, c.state != .queued { title("On the page"); visual(v) }
     if [.done, .kept, .tossed].contains(c.state), c.kind != .explain { let k = c.checks; if c.proof == nil || k.status != .none { title("Check"); y += 4; let top = y, x = dot(k.status == .passed ? T.green : k.status == .failed ? T.red : T.gray, k.status == .none ? "Not verified" : "Exit \(k.exitCode ?? 0)", L) + 8; let t = k.command.map { T.str($0, T.mono(11), T.dim, line: 20, wrap: true) } ?? T.str(k.note ?? "", T.ui(12), T.dim, line: 20, wrap: true); text(t, x: x, w: L + W - x); y = max(y, top + 20); if k.failedBefore { text(T.str("Also failed before this change", T.ui(12), T.dim, line: 16)) }; if k.command != nil { links.append((NSRect(x: L, y: top, width: W, height: y - top), .check(id))) } } }
     if let s = c.summary, c.state != .working, c.state != .needsMe { title("Summary"); y += 4; text(rich(s), max: 1200) }
     if let a = c.answer { title("Answer"); y += 4; let r = rich(a), h = T.size(r, W).height; text(r, max: 2400); if h > 2400 { small("The log below has the rest.") } }
@@ -74,10 +82,18 @@ final class Head: Pane {
       if let n = p.note { y += 4; let t = T.str(p.state == .notReproduced ? "Couldn't reproduce. \(n)" : n, T.ui(12), p.state == .notReproduced ? T.orange : T.dim, line: 16, wrap: true); text(t, x: L + 12, w: W - 24) }
       y += 8; let r = NSRect(x: L, y: top, width: W, height: y - top); boxes.append((r, T.white(0.05))); if p.before != nil { links.append((r, .proof(id))) }
     }
+    /// The two pictures side by side. A click opens one in its full size.
+    func visual(_ v: Visual) {
+      y += 6; let top = y, half = (W - 24 - 8) / 2; y += 8; var x = L + 12, tall: CGFloat = 0
+      for (n, f) in [("Before", v.before), ("After", v.after)] { guard let f else { continue }; parts.append((T.str(n, T.ui(12), T.dim), NSRect(x: x, y: y, width: half, height: 20))); if let i = picture(f) { let k = min(1, half / i.size.width, 220 / i.size.height), r = NSRect(x: x, y: y + 22, width: (i.size.width * k).rounded(), height: (i.size.height * k).rounded()); shots.append((i, r, f)); tall = max(tall, r.height) }; x += half + 8 }
+      if x > L + 12 { y += 22 + tall + 6 }; let tone = v.state == .fixed ? T.green : v.state == .broken ? T.red : v.state == .changed || v.state == .unproven ? T.orange : T.gray, t = T.str(v.word, T.ui(12), tone, line: 16, wrap: true); dots.append((tone, L + 12, y + 5)); text(t, x: L + 24, w: W - 36)
+      if let n = v.note { y += 4; text(T.str(n, T.ui(12), T.dim, line: 16, wrap: true), x: L + 12, w: W - 24) }; y += 8; boxes.append((NSRect(x: L, y: top, width: W, height: y - top), T.white(0.05)))
+    }
     func ask(_ a: Ask) {
       let decide = { (d: Manager.Decision) in { m.decide(id, a.id, d) } }
       switch a.kind {
       case .permission: if let r = a.reason, !r.isEmpty { gap(); text(T.str(r, T.ui(), T.dim, wrap: true)) }; code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow once", .main, go: decide(.once))] + (a.canAlwaysAllow ? [Button("Allow for this agent", go: decide(.always))] : []) + [Button("Deny", go: decide(.deny))])
+      case .site: gap(); text(T.str(a.reason ?? "Open this site?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow", .main, go: decide(.once)), Button("Do not allow", go: decide(.deny))])
       case .rerun: gap(); text(T.str(a.reason ?? "Run this command?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; small("It runs in the agent's copy of your project, not in your folder. A yes also covers later runs of this exact command for this agent."); row([Button("Run it", .main, go: decide(.once)), Button("Do not run it", go: decide(.deny))])
       case .stuck, .budget: gap(); text(T.str(a.reason ?? "Paused", T.ui(), T.text, wrap: true)); let go = { (n: Manager.Next) in { [unowned self] in self.act { await m.unpause(id, n) } } }
         row([Button(a.kind == .stuck ? "Try another way" : "Continue", .main, go: go(.go)), Button("Wrap up", go: go(.wrap)), Button("Stop here", go: go(.stop))])
@@ -95,17 +111,20 @@ final class Head: Pane {
 
   override func draw(_ d: NSRect) {
     for (r, f) in boxes { f.setFill(); r.round(6).fill() }; if let o = over, o < links.count { T.white(0.05).setFill(); links[o].0.round(6).fill() }
-    for (col, x, y) in dots { col.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 6, height: 6)).fill() }; for (i, x, y) in pics { i.at(x, y) }; for (s, r) in parts { T.draw(s, r) }
+    for (col, x, y) in dots { col.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 6, height: 6)).fill() }; for (i, x, y) in pics { i.at(x, y) }; for (i, r, _) in shots { i.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)]) }; for (s, r) in parts { T.draw(s, r) }
   }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return links.firstIndex { $0.0.contains(p) } }
   override func mouseMoved(with e: NSEvent) { let n = at(e); if n != over { over = n; needsDisplay = true } }; override func mouseExited(with e: NSEvent) { if over != nil { over = nil; needsDisplay = true } }
-  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(superview) }; override func mouseUp(with e: NSEvent) { if let i = at(e) { open(links[i].1) } }
+  override func resetCursorRects() { for s in shots { addCursorRect(s.1, cursor: .pointingHand) } }
+  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(superview) }; override func mouseUp(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); if let s = shots.first(where: { $0.1.contains(p) }) { show(s.2) } else if let i = at(e) { open(links[i].1) } }
+  private func show(_ f: String) { NSWorkspace.shared.open(URL(fileURLWithPath: f)) }
   override func accessibilityChildren() -> [Any]? {
     let f = { (r: NSRect) in NSRect(x: r.minX, y: self.bounds.height - r.maxY, width: r.width, height: r.height) }
     let words: [Any] = parts.map { (s: NSAttributedString, r: NSRect) -> Any in let e = NSAccessibilityElement(); e.setAccessibilityRole(.staticText); e.setAccessibilityValue(s.string); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(f(r)); return e }
     let go: [Any] = links.map { (r: NSRect, w: Details.What) -> Any in let e = Rows.RowElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(f(r)); if case .check = w { e.setAccessibilityLabel("Show the check output") } else { e.setAccessibilityLabel("Show the proof") }; e.go = { [weak self] in self?.open(w) }; return e }
-    return words + go + kids as [Any] + fields.map(\.1)
+    let seen: [Any] = shots.enumerated().map { n, s -> Any in let e = Rows.RowElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityLabel("Open the picture from \(s.2.hasSuffix("before.png") ? "before" : "after")"); e.setAccessibilityFrameInParentSpace(f(s.1)); e.go = { [weak self] in self?.show(s.2) }; return e }
+    return words + go + seen + kids as [Any] + fields.map(\.1)
   }
 }
 
@@ -183,9 +202,9 @@ final class Page: Rows {
 /// The right panel: one agent, or one file. The decision buttons stay at the bottom.
 final class Details: Pane {
   enum What: Equatable { case agent(String), file(String), change(String), check(String), proof(String); var card: String? { switch self { case .agent(let c), .check(let c), .proof(let c): return c; default: return nil } }; var path: String? { switch self { case .file(let p), .change(let p): return p; default: return nil } } }
-  private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page; private let store: Store, head: Head, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
+  private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page, head: Head; private let store: Store, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
   private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], logs: [Page.Line] = [], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
-  var close: () -> Void = {}, toast: (String, Bool) -> Void = { _, _ in }, go: (What) -> Void = { _ in }, decided: (String) -> Void = { _ in }, wide: () -> Void = {}
+  var close: () -> Void = {}, toast: (String, Bool) -> Void = { _, _ in }, go: (What) -> Void = { _ in }, decided: (String) -> Void = { _ in }, tryIt: (String, Bool) -> Void = { _, _ in }, wide: () -> Void = {}
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close details") { [weak self] in self?.close() }
   private lazy var back = Button("", .ghost, picture: T.icon("chevron-left", T.dim), label: "Back to the agent") { [weak self] in self?.leave() }
   private lazy var view = Button("", .ghost) { [weak self] in self?.flip() }
@@ -263,6 +282,8 @@ final class Details: Pane {
   // ---- deciding ----
 
   private func act(_ f: @escaping @MainActor () async throws -> Void) { waiting = true; layOut(); Task { @MainActor in do { try await f() } catch { toast("\(error)", true) }; waiting = false; layOut() } }
+  /// Only for projects with a web server.
+  private func seeing(_ c: Card) -> [Button] { guard let s = manager.canTry(c) else { return [] }; let a = Button("Try it") { [unowned self] in tryIt(c.id, false) }, b = Button("Compare") { [unowned self] in tryIt(c.id, true) }; a.toolTip = "Opens this agent's version in Nokto. Runs: \(s)"; b.toolTip = "Shows it next to yours. Runs: \(s)"; return [a, b] }
   private func actions(_ c: Card) -> [Button] {
     let m = manager, id = c.id, again = Button("Redirect") { [unowned self] in toggleRedirect() }
     let toss = Button(sure ? "Really toss?" : "Toss") { [unowned self] in if sure { act { [unowned self] in try await m.toss(id); decided(id) } } else { sure = true; layOut(); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if let self, sure { sure = false; layOut() } } } }
@@ -273,7 +294,7 @@ final class Details: Pane {
     case .done:
       if c.kind == .explain { return [Button("Done", .main) { [unowned self] in act { [unowned self] in try await m.toss(id); decided(id) } }, again] }
       if c.conflicts != nil { return [Button("Resolve with an agent", .main) { [unowned self] in act { [unowned self] in let n = try await m.resolve(id); go(.agent(n.id)) } }, again, toss] }
-      return (c.files.isEmpty ? [] : [Button("Keep", .main) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + [again, toss]
+      return (c.files.isEmpty ? [] : [Button("Keep", .main) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty ? [] : seeing(c)) + [again, toss]
     case .failed: let retry = { (l: Button.Look) in Button("Retry", l) { [unowned self] in act { try await m.retry(id) } } }; let back = (c.failure?.kind == .interrupted || c.failure?.kind == .limit) && c.session != nil
       return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + other(c, c.failure?.kind == .limit) + [again, toss]
     case .kept: return [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]

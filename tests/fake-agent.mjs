@@ -1,5 +1,5 @@
 // Scripted agent for repeatable tests. Directives live in the request, e.g. [write a.txt hello] [sleep 500].
-import fs from 'node:fs'; import path from 'node:path'; import readline from 'node:readline'; import { spawn } from 'node:child_process'
+import fs from 'node:fs'; import path from 'node:path'; import readline from 'node:readline'; import { spawn, execFile } from 'node:child_process'
 const [, , model, resume, mode] = process.argv, out = m => process.stdout.write(JSON.stringify(m) + '\n')
 const rl = readline.createInterface({ input: process.stdin }), waiting = new Map(); let first; const prompt = new Promise(r => first = r)
 rl.on('line', l => { const m = JSON.parse(l); if (m.prompt !== undefined) first(m.prompt); else waiting.get(m.id)?.(m) })
@@ -20,6 +20,7 @@ for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   if (d === 'sleep') await new Promise(r => setTimeout(r, +f))
   if (d === 'ask') { const r = await ask({ type: 'permission', id: `p${++n}`, command: a }); if (r.decision === 'allow') { fs.writeFileSync('ran.txt', a + '\n') } else summary = 'That was denied, so I skipped it' }
   if (d === 'question') { const r = await ask({ type: 'question', id: `q${++n}`, questions: [{ question: a, multi: false, options: [{ label: 'Red' }, { label: 'Blue' }] }] }); fs.writeFileSync('answer.txt', Object.values(r.answers)[0] + '\n') }
+  if (d === 'browse') { const c = `nokto browser ${a.replace(/http:..<(\d+)>(\S*)/, "'http://[::ffff:7f00:1]:$1$2'")}`, r = await ask({ type: 'permission', id: `b${++n}`, command: c }), o = r.decision === 'allow' ? await new Promise(z => execFile('/bin/sh', ['-c', c], (e, out, err) => z(`${e ? `exit ${e.code}: ` : ''}${out}${err}`))) : 'denied\n'; fs.appendFileSync(path.join(process.env.NOKTO_FAKE_DIR ?? '/tmp', 'browse.log'), `$ ${c}\n${o}\n`) }
   if (d === 'child') { spawn('/bin/sh', ['-c', `sleep ${f} & sleep ${f}`], { detached: true, stdio: 'ignore' }).unref() }
   if (d === 'say') { summary = a; out({ type: 'text', text: a }) }
   if (d === 'halves') { const l = JSON.stringify({ type: 'log', kind: 'output', text: a }) + '\n', cut = l.indexOf('hunter') + 4; process.stdout.write(l.slice(0, cut)); await new Promise(r => setTimeout(r, 200)); process.stdout.write(l.slice(cut)) }

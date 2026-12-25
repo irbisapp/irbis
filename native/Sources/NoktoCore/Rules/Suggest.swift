@@ -9,6 +9,8 @@ public enum Suggest {
     switch f.kind {
     case .error: return ["Fix this error", "Fix it and add a test", "Explain why this happens"]
     case .text: return ["Fix what this shows", "Turn this into a test", "Explain this"]
+    case .element: return ["Fix how this looks", "Make this work on a phone", "Explain where this comes from"]
+    case .console: return ["Fix this error", "Fix it and add a test", "Explain why this happens"]
     case .card: return ["Build on this result", "Review this change for bugs", "Explain this change"]
     case .path:
       if f.dir { return ["Add tests for this folder", "Find bugs in this folder", "Explain how this folder works"] }; let p = f.path ?? ""

@@ -12,6 +12,12 @@ final class TermView: NSView, NSTextInputClient {
   static let pad: CGFloat = 12
   /// Errors on screen, told only when what is on screen may hold other ones.
   var looked: (([Session.Spot]) -> Void)?; private var glancing = false, glanced: [Int] = []
+  /// Web servers a program says it started. Read from the screen at most once a second, and only while a command runs.
+  var served: ([URL]) -> Void = { _ in }; private var seeking = false, servers: [URL] = []
+  private func seek() {
+    guard !seeking else { return }; let l = session.lastCommand; guard l != nil, l!.exit == nil else { servers = []; return }; seeking = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in guard let self else { return }; self.seeking = false; let l = Address.servers(self.session.screen.rows.joined(separator: "\n")); if l != self.servers { self.servers = l; if !l.isEmpty { self.served(l) } } }
+  }
   private func glance() {
     guard looked != nil, !glancing else { return }; glancing = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in guard let self else { return }; self.glancing = false; let k = self.session.errorView + [self.session.alternateScreen ? 1 : 0]; if k != self.glanced { self.glanced = k; self.looked?(self.session.spots().filter { $0.item.kind == .error }) } }
@@ -73,7 +79,7 @@ final class TermView: NSView, NSTextInputClient {
   /// Any thread. Many calls before the next frame cost one hop to the main thread.
   private func poke() { flag.lock(); let had = queued; queued = true; flag.unlock(); if !had { DispatchQueue.main.asyncAfter(deadline: .now() + (asleep ? 2 : 0)) { [weak self] in self?.wake() } } }
   private func wake() {
-    flag.lock(); queued = false; flag.unlock(); dirty = true; quietFrames = 0; renderer.off = false; if under != nil { hover(nil, draw: false); forceNext = true }
+    flag.lock(); queued = false; flag.unlock(); seek(); dirty = true; quietFrames = 0; renderer.off = false; if under != nil { hover(nil, draw: false); forceNext = true }
     guard visible else { return pack() }
     if frames == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); frames = l; l.isPaused = true }
     // The first change after a pause is drawn right away. What follows is paced by the screen.

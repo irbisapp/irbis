@@ -32,6 +32,13 @@ npm start
 4. The agent works in its own copy of your files. Its card shows progress and asks before risky commands.
 5. Nokto runs your project's check itself and shows the real exit code. Then Keep, Redirect or Toss.
 
+## Web pages
+
+- Start your web server in the terminal and Nokto offers to open it beside it. ⌘L opens the browser at any time. ⌘K works on the page: pick a button or a console error.
+- After a change the card shows the same element before and after. **Try it** opens the agent's version, **Compare** puts it next to yours. Nokto calls something fixed only when a check it can repeat passes.
+- Only pages on this Mac open without asking. The browser shares nothing with your real one.
+- Agents have a page of their own, through `nokto browser`. They cannot reach yours, and Nokto asks before they open another site or send anything to one.
+
 ⌘/ shows every shortcut. ⌘P finds every command, file, agent and setting.
 
 ## Keep and Toss

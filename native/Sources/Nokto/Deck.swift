@@ -38,7 +38,7 @@ import NoktoCore
     let set = store.settings, s = Session(cols: 80, rows: 24, theme: .named(set.colors), scrollbackBytes: set.scrollbackBytes); s.apply(set); let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
     let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
     v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } }
-    v.gotFocus = { [weak self] in self?.focused(id) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
+    v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
     v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
     s.bell = { [weak self] in self?.rang() }
     s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in self?.told(id) }
@@ -115,7 +115,9 @@ import NoktoCore
   // ---- links ----
 
   /// Only web addresses are ever opened, whatever a program prints.
-  private func follow(_ s: String) { guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }; if always { opened.append(s) } else { NSWorkspace.shared.open(u) } }
+  private func follow(_ s: String) { guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }; if Address.local(u) { return local(u) }; outside(s) }
+  var served: ([URL]) -> Void = { _ in }, local: (URL) -> Void = { _ in }
+  func outside(_ s: String) { guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }; if always { opened.append(s) } else { NSWorkspace.shared.open(u) } }
   /// Shows where a link goes when its text does not say.
   private func show(_ u: String?, _ v: TermView) { address.isHidden = u == nil; if let u { address.text = u.replacingOccurrences(of: "**", with: "* *"); let s = address.wanted, f = v.frame; address.frame = NSRect(x: f.minX + 12, y: f.maxY - 48, width: min(s.width, f.width - 24), height: 36) } }
 

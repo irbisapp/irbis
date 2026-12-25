@@ -4,7 +4,19 @@ import NoktoCore
 /// Point at something, say what you want. Lies over the window while it is open. Outlines are shapes, so nothing the size of the window is ever drawn.
 final class Point: Pane {
   struct Target { var item: Item, rect: NSRect }
-  private let targets: [Target]; private(set) var hot = -1, picks: [Int] = []; private let shade = CAShapeLayer(), marked = CAShapeLayer(), brackets = CAShapeLayer(), hint = Hint(); private var say: Say?
+  /// A web page under the overlay. What lies beneath the pointer is asked for, not known beforehand.
+  struct Page { let rect: NSRect, probe: (NSPoint) async -> Target? }
+  var pages: [Page] = [] { didSet { setFrameSize(frame.size); if !pages.isEmpty, targets.isEmpty { hint.text = Self.help; setFrameSize(frame.size) } } }
+  private static let help = "**Click** or **Enter** to pick. **Shift** adds more. **Esc** leaves."; private var live: Int?, probing = false, next: NSPoint?
+  /// Things on a page, found a moment after the overlay opened.
+  func add(_ t: [Target]) { targets += t; if hot < 0, picks.isEmpty, !t.isEmpty, targets.count == t.count { hot = 0; mark() } }
+  /// The target for what a page shows at this point.
+  private func aim(_ p: NSPoint) async -> Int? {
+    guard let g = pages.first(where: { $0.rect.contains(p) }), let t = await g.probe(p) else { return nil }; if let i = targets.firstIndex(where: { $0.item.kind == .element && $0.item.selector == t.item.selector && $0.item.url == t.item.url }) { targets[i] = t; return i }
+    if let l = live, !picks.contains(l) { targets[l] = t; return l }; targets.append(t); live = targets.count - 1; return live
+  }
+  private func track(_ p: NSPoint) { next = p; guard !probing else { return }; probing = true; Task { while let q = next { next = nil; if let i = await aim(q), picks.isEmpty || say != nil { hot = i; mark() } }; probing = false } }
+  private var targets: [Target]; private(set) var hot = -1, picks: [Int] = []; private let shade = CAShapeLayer(), marked = CAShapeLayer(), brackets = CAShapeLayer(), hint = Hint(); private var say: Say?
   var close: () -> Void = {}, start: (String, [Item], Model, NSRect) -> Void = { _, _, _, _ in }; private let models: [Model], recents: [String], wanted: String?, none: String?
   static func path(_ r: NSRect) -> CGPath {
     let p = CGMutablePath(), k = min(10, r.height * 0.4), q = r.insetBy(dx: 0.75, dy: 0.75)
@@ -13,16 +25,18 @@ final class Point: Pane {
   init(_ t: [Target], models m: [Model], recents r: [String], wanted w: String?, none n: String?) {
     targets = t; models = m; recents = r; wanted = w; none = n; super.init()
     for (l, c, w) in [(shade, NSColor.clear, 0), (marked, NSColor.clear, 0), (brackets, T.text, 1.5)] as [(CAShapeLayer, NSColor, CGFloat)] { l.fillColor = nil; l.strokeColor = c.cgColor; l.lineWidth = w; l.lineJoin = .miter; l.actions = ["path": NSNull(), "bounds": NSNull(), "position": NSNull()]; layer?.addSublayer(l) }; marked.fillColor = T.white(0.07).cgColor; shade.fillColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.36).cgColor; shade.fillRule = .evenOdd
-    addSubview(hint); hint.text = t.isEmpty ? "Nothing to point at here. Select text in the terminal first, or open the left panel." : "**Click** or **Enter** to pick. **Shift** adds more. **Esc** leaves."
+    addSubview(hint); hint.text = t.isEmpty ? "Nothing to point at here. Select text in the terminal first, or open the left panel." : Self.help
     if t.first?.item.kind == .text { hot = 0; picks = [0] } else if let f = t.first, f.item.kind != .path { hot = 0 }
     setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Point mode")
   }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }; override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   func begin() { window?.makeFirstResponder(self); mark() }
-  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); let d = CGMutablePath(); d.addRect(bounds); for r in Self.apart(targets.map(\.rect)) { d.addRect(r) }; shade.path = d; let s = hint.wanted; hint.frame = NSRect(x: (n.width - s.width) / 2, y: n.height - s.height - 24, width: s.width, height: s.height) }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); let d = CGMutablePath(); d.addRect(bounds); for r in Self.apart(targets.filter { $0.item.kind != .element }.map(\.rect) + pages.map(\.rect)) { d.addRect(r) }; shade.path = d; let s = hint.wanted; hint.frame = NSRect(x: (n.width - s.width) / 2, y: n.height - s.height - 24, width: s.width, height: s.height) }
   private func mark() {
     let p = CGMutablePath(), b = CGMutablePath(); for (i, t) in targets.enumerated() { if i == hot { b.addPath(Self.path(t.rect)) }; if i == hot || picks.contains(i) { p.addRect(t.rect) } }
+    // White would be lost on a page, which is mostly white itself.
+    let page = hot >= 0 && targets[hot].item.kind == .element; brackets.strokeColor = (page ? T.blue : T.text).cgColor; brackets.lineWidth = page ? 2 : 1.5; marked.fillColor = (page ? T.blue.withAlphaComponent(0.16) : T.white(0.07)).cgColor
     marked.path = p; brackets.path = b; hint.isHidden = !picks.isEmpty
     if hot >= 0 { NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: "\(targets[hot].item.kind.rawValue): \(targets[hot].item.label)", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
     if picks.isEmpty { if say != nil { say!.removeFromSuperview(); say = nil; window?.makeFirstResponder(self) } }
@@ -45,10 +59,10 @@ final class Point: Pane {
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 53: close(); case 123...126: step(e.keyCode); case 48: if !targets.isEmpty { hot = (hot + (e.modifierFlags.contains(.shift) ? -1 : 1) + targets.count) % targets.count; mark() }; case 36, 76: if hot >= 0 { pick(hot, e.modifierFlags.contains(.shift)) }; default: break }
   }
-  private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return targets.indices.filter { targets[$0].rect.contains(p) }.min { targets[$0].rect.width * targets[$0].rect.height < targets[$1].rect.width * targets[$1].rect.height } }
+  private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return targets.indices.filter { targets[$0].item.kind != .element && targets[$0].rect.contains(p) }.min { targets[$0].rect.width * targets[$0].rect.height < targets[$1].rect.width * targets[$1].rect.height } }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  override func mouseMoved(with e: NSEvent) { if say?.frame.contains(convert(e.locationInWindow, from: nil)) != true, let i = at(e), i != hot { hot = i; mark() } }
-  override func mouseDown(with e: NSEvent) { if let i = at(e) { pick(i, e.modifierFlags.contains(.shift)) } else if !picks.isEmpty { close() } }
+  override func mouseMoved(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); if say?.frame.contains(p) != true, at(e) == nil, pages.contains(where: { $0.rect.contains(p) }) { return track(p) }; if say?.frame.contains(convert(e.locationInWindow, from: nil)) != true, let i = at(e), i != hot { hot = i; mark() } }
+  override func mouseDown(with e: NSEvent) { if let i = at(e) { pick(i, e.modifierFlags.contains(.shift)) } else if case let p = convert(e.locationInWindow, from: nil), pages.contains(where: { $0.rect.contains(p) }) { let more = e.modifierFlags.contains(.shift); Task { if let i = await aim(p), window != nil { pick(i, more) } } } else if !picks.isEmpty { close() } }
   override func mouseUp(with e: NSEvent) {}; override func mouseDragged(with e: NSEvent) {}; override func scrollWheel(with e: NSEvent) {}
   override func resetCursorRects() { addCursorRect(bounds, cursor: picks.isEmpty ? .crosshair : .arrow) }
 

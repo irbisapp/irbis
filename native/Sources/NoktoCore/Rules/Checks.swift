@@ -2,7 +2,7 @@ import Foundation
 
 public enum Checks {
   static func scripts(_ d: String) -> [String: String] { (Disk.json(d + "/package.json")?["scripts"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String } }
-  private static func manager(_ d: String) -> String { let h = { Disk.has(d + "/" + $0) }; return h("pnpm-lock.yaml") ? "pnpm" : h("yarn.lock") ? "yarn" : h("bun.lockb") || h("bun.lock") ? "bun" : "npm" }
+  static func manager(_ d: String) -> String { let h = { Disk.has(d + "/" + $0) }; return h("pnpm-lock.yaml") ? "pnpm" : h("yarn.lock") ? "yarn" : h("bun.lockb") || h("bun.lock") ? "bun" : "npm" }
   private static let noTest = Rx("no test specified"), pyTool = Rx(#"\[tool\.pytest"#), pyIni = Rx(#"\[(tool:)?pytest\]"#), makeTest = Rx(#"^test\s*:"#, .anchorsMatchLines), makeCheck = Rx(#"^check\s*:"#, .anchorsMatchLines)
   /// The project's own check command.
   public static func detect(_ d: String) -> String? {

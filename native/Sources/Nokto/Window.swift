@@ -4,17 +4,18 @@ import NoktoCore
 /// Everything in the window, and what the shortcuts do. Three panels on a see-through ground: left, terminal, details.
 @MainActor final class Shell: Pane {
   let store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
-  let deck: Deck, grips = [Grip(), Grip()]; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
+  let deck: Deck, grips = [Grip(), Grip(), Grip()]; private(set) var browser: Browser?, offer: Offer?; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
   private(set) var project: Project?, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var palette: Palette?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false, gitless = false
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; manager = Manager(s); side = Side(manager); details = Details(manager); clip = c; always = a; deck = Deck(s, clip: c, always: a); super.init(); restyle()
     back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; ground.layer?.cornerRadius = 10; [back, tint, ground, bar, side, deck, details, welcome].forEach(addSubview); grips.forEach(addSubview); details.isHidden = true; glass()
-    manager.changed = { [unowned self] c in if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if first { side.show(.agents) } }; count() }
+    manager.changed = { [unowned self] c in if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; count() }
     manager.removed = { [unowned self] id in agents.remove(id); if details.what?.card == id { closeDetails() }; count() }; manager.filesChanged = { [unowned self] in project?.refresh() }
     manager.limitsChanged = { [unowned self] in bar.meter.limits = store.limits; bar.meter.tick(); panel?.build() }; bar.meter.limits = s.limits; bar.meter.go = { [unowned self] in usage() }
     watch = Watch(line.limits) { [unowned self] d, at in manager.terminal(d, at: at) }
     manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.note = { [unowned self] n in if NSApp.isActive || always { say("\(n.title). \(n.body)") }; notes.add(n) }
-    let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; details.toast = toast; side.toast = toast; deck.toast = toast; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? "Nokto" : t }; deck.point = { [unowned self] in togglePoint($0, at: $1) }
+    let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; details.toast = toast; side.toast = toast; deck.toast = toast; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? "Nokto" : t }; deck.point = { [unowned self] in togglePoint($0, at: $1) }; deck.served = { [unowned self] in heard($0) }; deck.local = { [unowned self] in openBrowser($0) }
+    if let r = Bundle.main.resourceURL { manager.bin = r.path + "/bin"; manager.makePage = { Site(mine: false) } }; details.tryIt = { [unowned self] in tryIt($0, compare: $1) }; grips[2].moved = { [unowned self] x, end in store.settings.browserWidth = Double(max(280, (browser?.frame.maxX ?? 0) - x)); place(live: !end) }
     agents.show = { [unowned self] in open(.agent($0)) }; agents.recheck = { [unowned self] in findTools(force: true) }; side.tree.show = { [unowned self] in open($1 ? .change($0) : .file($0)) }; agents.leave = { [unowned self] in leave() }; side.tree.leave = { [unowned self] in leave() }
     details.close = { [unowned self] in closeDetails() }; details.go = { [unowned self] in open($0) }; details.decided = { [unowned self] id in if details.what == .agent(id) { if let n = upNext { open(.agent(n)) } else { closeDetails() } } }; details.wide = { [unowned self] in if details.bounds.width < 640 { width = 640; place() } }
     bar.openProject = { [unowned self] in pick() }; bar.left = { [unowned self] in toggleSide() }; bar.right = { [unowned self] in toggleDetails() }; welcome.open = { [unowned self] in if let p = $0 { open(p) } else { pick() } }
@@ -67,10 +68,12 @@ import NoktoCore
   func place(live: Bool = false) {
     let g = Self.gap, w = bounds.width, on = project != nil, H = max(0, bounds.height - 40 - g), s = on && store.settings.sidebar ? min(CGFloat(store.settings.sidebarWidth), max(220, w * 0.3)) : 0, x = g + (s > 0 ? s + g : 0), room = w - x - g
     // The terminal stays the largest panel.
-    let c = on && details.what != nil ? min(max(280, min(width, (room - g) / 2 - 1)), max(120, room - 160)) : 0
+    var c = on && details.what != nil ? min(max(280, min(width, (room - g) / 2 - 1)), max(120, room - 160)) : 0, b: CGFloat = 0
+    // The browser stands between them. Without room for all three it waits until the details close.
+    if on, let v = browser { if c > 0 { c = min(c, max(280, (room - 2 * g) * 0.32)) }; b = min(max(280, CGFloat(store.settings.browserWidth)), room - (c > 0 ? c + g : 0) - g - 280); if b < 280 { b = 0 }; v.isHidden = b == 0; if b > 0 { v.frame = NSRect(x: w - g - (c > 0 ? c + g : 0) - b, y: 40, width: b, height: H) } }
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; details.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: g, y: 40, width: s, height: H) }; if c > 0 { details.frame = NSRect(x: w - g - c, y: 40, width: c, height: H) }
-    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0)), height: H); ground.frame = mid; ground.isHidden = !on; if !live, deck.frame != mid { deck.frame = mid }; deck.isHidden = !on; welcome.isHidden = on; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; panel?.frame = bounds; palette?.frame = bounds
-    grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
+    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = !on; if !live, deck.frame != mid { deck.frame = mid }; deck.isHidden = !on; welcome.isHidden = on; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; panel?.frame = bounds; palette?.frame = bounds
+    grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[2].isHidden = b == 0; grips[2].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: w - g - c - g, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if point != nil { closePoint() }; place(); lights() }
   /// The three window buttons sit in the middle of the 40 point bar.
@@ -80,7 +83,7 @@ import NoktoCore
   }
   /// Short news, in the top bar so it never covers the terminal.
   func say(_ t: String, bad: Bool = false) { toastEnd?.cancel(); toastView?.removeFromSuperview(); let v = Hint(); v.color = bad ? T.red : T.text; v.text = t; addSubview(v); toastView = v; putToast(); v.appear(); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: t, .priority: NSAccessibilityPriorityLevel.high.rawValue]); let i = DispatchWorkItem { [weak self] in self?.toastView?.removeFromSuperview(); self?.toastView = nil }; toastEnd = i; DispatchQueue.main.asyncAfter(deadline: .now() + (bad ? 7 : 4), execute: i) }
-  private func putToast() { if let v = toastView { let s = v.wanted; v.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) } }
+  private func putToast() { if let v = toastView { let s = v.wanted; v.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) }; if let o = offer { let s = o.wanted; o.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) } }
   func count() { let all = project.map { manager.cards($0.path) } ?? []; bar.show(project, all, full: window?.styleMask.contains(.fullScreen) == true); side.calls = all.contains { $0.state == .needsMe }; bar.panels(!side.isHidden, !details.isHidden, any: !agents.cards.isEmpty) }
 
   // ---- project and terminal ----
@@ -90,10 +93,43 @@ import NoktoCore
   /// Files until the first agent exists, then agents.
   private func fill(_ p: Project) { agents.reset(manager.cards(p.path)); side.show(agents.cards.isEmpty ? .files : .agents) }
   func open(_ path: String) {
-    do { let p = try Project(path); project = p; closeDetails(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in guard let self else { return }; side.refresh(); count(); if case .change? = details.what { details.show(details.what!, project) } }; side.open(p); fill(p); place(); deck.open(p.path); count(); p.refresh() }
+    do { let p = try Project(path); project = p; closeBrowser(); hideOffer(); closeDetails(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in guard let self else { return }; side.refresh(); count(); if case .change? = details.what { details.show(details.what!, project) } }; side.open(p); fill(p); place(); deck.open(p.path); count(); p.refresh() }
     catch { store.settings.projects.removeAll { $0 == path }; welcome.recents = store.settings.projects; say("\(error)", bad: true) }
   }
   func focusTerm() { deck.focus() }
+
+  // ---- browser ----
+
+  private var served: [URL] = [], refusals: Set<String> = []
+  /// A server started in the terminal. Offered once, and only when it really answers.
+  private func heard(_ l: [URL]) {
+    guard let u = l.last, let p = u.port else { return }; served.removeAll { Address.place($0) == Address.place(u) }; served.append(u); let at = Address.place(u); guard !refusals.contains(at), browser?.sights.contains(where: { $0.site.address.map(Address.place) == at }) != true else { return }; refusals.insert(at)
+    DispatchQueue.global(qos: .utility).async { var up = false; for _ in 0..<20 { if Address.answers(p) { up = true; break }; usleep(250_000) }; DispatchQueue.main.async { [weak self] in guard let self else { return }; guard up else { refusals.remove(at); return }; hideOffer(); if let b = browser, b.empty { return b.go(u) }; let o = Offer("\(at) is running", open: { [weak self] in self?.openBrowser(u) }, no: { [weak self] in self?.hideOffer() }); offer = o; addSubview(o); putToast(); o.appear(); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: "\(at) is running. Command L opens it."]); DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self, weak o] in if let self, offer === o { hideOffer() } } } }
+  }
+  func hideOffer() { offer?.removeFromSuperview(); offer = nil }
+  @discardableResult private func makeBrowser() -> Browser {
+    if let b = browser { return b }; let b = Browser(); browser = b; addSubview(b, positioned: .below, relativeTo: grips[0]); b.close = { [unowned self] in closeBrowser() }; b.point = { [unowned self] in togglePoint($0) }; b.outside = { [unowned self] in deck.outside($0.absoluteString) }
+    b.visited = { [unowned self] u in if let p = project?.path, store.settings.pages[p] != u.absoluteString { store.settings.pages[p] = u.absoluteString } }; b.ended = { [unowned self] s in if let id = s.card { Task { await manager.endTry(id) } } }
+    place(); if b.isHidden { closeDetails() }; b.appear(); return b
+  }
+  private func own(_ b: Browser) -> Browser.Sight { let s = Browser.Sight(Site(mine: true, store: Site.memory(project?.path ?? "")), card: nil, name: "Your version"); b.put(s); return s }
+  /// Without an address: the server you started last, or the page you had open last.
+  func openBrowser(_ u: URL? = nil) {
+    guard let p = project else { return }; closePoint(); if sheet != nil { settings() }; if panel != nil { usage() }; hideOffer(); let b = makeBrowser(); if b.sight == nil { _ = own(b) }; if b.isHidden { closeDetails() }
+    if let u { if b.sight?.card != nil { _ = own(b) }; b.go(u); b.focusPage() } else if b.sight?.site.address == nil, let last = served.last ?? store.settings.pages[p.path].flatMap(URL.init(string:)), let port = last.port { DispatchQueue.global(qos: .userInitiated).async { let up = Address.answers(port); DispatchQueue.main.async { if up { b.go(last) }; b.typeAddress() } } } else { b.typeAddress() }
+  }
+  func closeBrowser() { guard let b = browser else { return }; let inside = (window?.firstResponder as? NSView)?.isDescendant(of: b) ?? false; closePoint(); browser = nil; b.stop(); b.removeFromSuperview(); place(); if inside { focusTerm() } }
+  /// Shows an agent's version, alone or next to yours or another agent's.
+  func tryIt(_ id: String, compare: Bool) {
+    guard let c = manager.card(id), let p = project?.path else { return }; say("Starting this agent's version")
+    Task { do {
+      if let b = browser, let s = b.sights.first(where: { $0.card == id }) { b.drop(s); await manager.endTry(id) }; let u = try await manager.tryIt(id); guard project?.path == p else { return await manager.endTry(id) }
+      if compare, browser?.sight?.site.address == nil || browser?.sights.first?.site.problem != nil {
+        guard let last = served.last ?? store.settings.pages[p].flatMap(URL.init(string:)), let port = last.port, await Task.detached(operation: { Address.answers(port) }).value, var l = URLComponents(url: last, resolvingAgainstBaseURL: false) else { await manager.endTry(id); throw Problem("Start your own web server first. Compare then shows both.") }
+        l.path = u.path; l.query = u.query; l.fragment = u.fragment; let s = own(makeBrowser()); s.site.load(l.url ?? last) }
+      let b = makeBrowser(), s = Browser.Sight(Site(mine: true), card: id, name: "Agent: \(c.name)"); b.put(s, beside: compare); s.site.load(u); if b.isHidden { closeDetails() }
+    } catch { say("\(error)", bad: true) } }
+  }
 
   // ---- details ----
 
@@ -124,19 +160,25 @@ import NoktoCore
   func togglePoint(_ again: Item? = nil, at spot: NSRect? = nil) {
     if point != nil { return closePoint() }; closePalette(); guard project != nil, sheet == nil else { return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
     for v in deck.visible { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } }
+    let web = browser.flatMap { $0.isHidden ? nil : $0 }; if let web { t += web.errorRows().map { .init(item: $0.0, rect: convert($0.1, from: web)) } }
     if !side.isHidden {
       let l = side.list; for i in l.shown { let r = l.rect(i); guard r.minY >= -1, r.maxY <= l.bounds.height + 1, l.can(i) else { continue }; let at = convert(r.insetBy(dx: 6, dy: 0), from: l)
         if side.view == .files { let f = side.tree.rows[i]; if case .hidden = f.kind { continue }; t.append(.init(item: Item(kind: .path, label: f.entry.path, path: f.entry.path, dir: f.entry.dir), rect: at)) }
         else if case .card(let id) = agents.cells[i], let c = agents.cards[id], [.done, .kept].contains(c.state) { var i = Item(kind: .card, label: c.request, text: (try? String(contentsOfFile: store.folder(id) + "/change.diff", encoding: .utf8)).map { String($0.prefix(200_000)) } ?? c.answer ?? ""); i.card = id; i.request = c.request; t.append(.init(item: i, rect: at)) } } }
     let m = store.tools.filter(\.signedIn).flatMap(\.models), v = Point(t, models: m, recents: store.settings.recents, wanted: store.settings.defaultModel ?? store.settings.model, none: finding || store.tools.isEmpty ? nil : store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready"); v.frame = bounds; v.close = { [unowned self] in closePoint() }
-    v.start = { [unowned self] text, items, model, from in Task { await launch(text, items, model, from) } }; point = v; addSubview(v); v.begin(); if !store.settings.pointed { store.settings.pointed = true; deck.pointed() }
+    v.start = { [unowned self] text, items, model, from in Task { await launch(text, items, model, from) } }; point = v; addSubview(v)
+    if let web { let l = web.sights.filter { !$0.site.view.isHidden && $0.site.address != nil }; v.pages = l.map { s in let r = convert(s.site.view.bounds, from: s.site.view); return Point.Page(rect: r) { [weak self, weak s] p in guard let self, let s, let (i, at) = await s.site.at(s.site.view.convert(p, from: self)) else { return nil }; return .init(item: i, rect: self.convert(at, from: s.site.view)) } }; Task { [weak v] in for s in l { let f = await s.site.all(); v?.add(f.map { .init(item: $0.0, rect: self.convert($0.1, from: s.site.view)) }) } } }
+    v.begin(); if !store.settings.pointed { store.settings.pointed = true; deck.pointed() }
     // A very tall error leaves no free place. The left panel makes one.
     if side.isHidden { v.noRoom = { [unowned self] i in closePoint(); toggleSide(); togglePoint(i) } }; if let again { v.pick(like: again, at: spot.map { convert($0, from: nil) }) }
   }
   func closePalette() { guard let p = palette else { return }; palette = nil; p.removeFromSuperview(); focusTerm() }
   func closePoint() { closePalette(); guard let p = point else { return }; point = nil; p.removeFromSuperview(); focusTerm() }
   private func launch(_ text: String, _ items: [Item], _ model: Model, _ from: NSRect) async {
-    guard let p = project else { return }; do {
+    guard let p = project else { return }; var items = items; let sites = browser?.sights ?? []; for (n, i) in items.enumerated() where [.element, .console].contains(i.kind) { if let s = sites.first(where: { $0.site.address?.absoluteString == i.url }) { items[n] = await s.site.finish(i) } }
+    // Pointing at an agent's own version tells that agent. A new one would not have its changes.
+    if let u = items.first?.url.flatMap(URL.init(string:)), let c = manager.owner(of: u) { closePoint(); do { if let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; await manager.endTry(c.id); try await manager.redirect(c.id, text, items); say("Sent to the agent that made this version"); open(.agent(c.id)) } catch { say("\(error)", bad: true) }; return }
+    do {
       let c = try await manager.start(project: p.path, request: text, items: items, model: model); store.settings.recents = Array(([text] + store.settings.recents.filter { $0 != text }).prefix(30)); store.settings.model = model.key; closePoint(); allowNews()
       agents.put(manager.card(c.id) ?? c, arriving: true); let to = side.isHidden ? nil : agents.place(c.id); if let to { Point.fly(from: from, to: convert(to, from: nil), over: self) { [weak self] in self?.agents.landed() } } else { agents.landed() }; count()
     } catch { say("\(error)", bad: true); point?.failed() }
@@ -161,6 +203,16 @@ import NoktoCore
   func restyle() { let s = store.settings; TermView.prefs = s; Glyphs.style = (Glyphs.has(s.font) ? s.font : Settings.ownFont, s.safeSize, s.safeLine); deck.restyle() }
   func zoom(_ d: Int) { change { $0.fontSize = d == 0 ? 13 : min(32, max(8, $0.safeSize.rounded() + Double(d))) }; sheet?.build() }
   func preview(_ v: Int) { let off = T.opaque || v == 0; back.isHidden = off; tint.fill = off ? T.solid : NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1 - CGFloat(v) / 100) }
+}
+/// News with something to press: a web server is running.
+final class Offer: Pane {
+  private let text: String, yes: Button, no: Button
+  init(_ t: String, open: @escaping () -> Void, no n: @escaping () -> Void) { text = t; yes = Button("Open", go: open); no = Button("", .ghost, picture: T.icon("x", T.dim), label: "Not now", go: n); super.init(); fill = T.float; layer?.cornerRadius = 10; yes.on = true; yes.setAccessibilityLabel("Open \(t)"); addSubview(yes); addSubview(no) }
+  required init?(coder: NSCoder) { fatalError() }
+  private var words: NSAttributedString { T.str(text, T.ui(), T.text) }
+  var wanted: NSSize { NSSize(width: words.size().width.rounded(.up) + 16 + 12 + yes.wanted.width + 4 + 26 + 6, height: 36) }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); let y = yes.wanted.width; no.frame = NSRect(x: n.width - 32, y: 6, width: 26, height: 24); yes.frame = NSRect(x: n.width - 36 - y, y: 5, width: y, height: 26) }
+  override func draw(_ d: NSRect) { T.draw(words, NSRect(x: 16, y: 8, width: yes.frame.minX - 20, height: 20)) }
 }
 /// The gap between two panels. Drag it to change their width.
 final class Grip: Pane {
