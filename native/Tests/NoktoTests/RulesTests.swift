@@ -121,4 +121,25 @@ final class RulesTests: XCTestCase {
       XCTAssertFalse(a.contains { $0.contains("danger") || $0.contains("bypass") }); XCTAssertEqual(a.last, "-")
     }
   }
+  func testTypedAgentsKeepTheirQuestions() throws {
+    let a = try Added.typed("my-agent acp --name 'two words'"); XCTAssertEqual(a.command, ["my-agent", "acp", "--name", "two words"]); XCTAssertEqual(a.name, "My-agent"); XCTAssertTrue(a.tool.hasPrefix("acp:own-"))
+    for bad in ["x --yolo", "x --dangerously-skip-permissions", "x acp --allow-all-tools", "x --mode=bypassPermissions", "x --accept-hooks", "x 'open", "  "] { XCTAssertThrowsError(try Added.typed(bad), bad) }
+  }
+  func testAcpModes() {
+    let s = { (now: String, l: [String]) -> [String: Any] in ["modes": ["currentModeId": now, "availableModes": l.map { ["id": $0, "name": $0] }]] }
+    XCTAssertEqual(Acp.mode(s("default", ["default", "yolo"]), readOnly: false), .keep); XCTAssertEqual(Acp.mode(s("yolo", ["yolo", "default"]), readOnly: false), .set("default")); XCTAssertEqual(Acp.mode(s("yolo", ["yolo"]), readOnly: false), .unsafe); XCTAssertEqual(Acp.mode(s("default", ["default", "plan"]), readOnly: true), .set("plan")); XCTAssertEqual(Acp.mode([:], readOnly: true), .keep)
+    XCTAssertEqual(Acp.mode(["configOptions": [["id": "edits", "category": "mode", "currentValue": "session", "options": [["name": "Default", "value": "ask"], ["name": "Don't Ask", "value": "session"]]]]], readOnly: false), .set("ask"))
+  }
+  func testAcpModelsInGroups() {
+    let s: [String: Any] = ["configOptions": [["id": "model", "category": "model", "currentValue": "b:two", "options": [["name": "A", "options": [["name": "A / one", "value": "a:one"], ["name": "A / two", "value": "a:two"]]], ["name": "B / two", "value": "b:two"]]]]], a = Added(id: "x", name: "X", command: ["x"])
+    let m = Acp.models(s, a); XCTAssertEqual(m.map(\.id), ["b:two", "a:one", "a:two"]); XCTAssertEqual(m.map(\.name), ["B / two", "one", "A / two"]); XCTAssertEqual(m[0].via, "X"); XCTAssertEqual(Acp.models([:], a).map(\.name), ["X"])
+  }
+  func testAcpPathsStayInTheCopy() throws {
+    let d = NSTemporaryDirectory() + UUID().uuidString, r = d + "/copy"; defer { try? FileManager.default.removeItem(atPath: d) }; try FileManager.default.createDirectory(atPath: r + "/src", withIntermediateDirectories: true); try FileManager.default.createSymbolicLink(atPath: r + "/out", withDestinationPath: d)
+    for p in ["src/a.js", r + "/new/b.js", "../copy/c"] { XCTAssertTrue(Acp.inside(p, cwd: r, root: r), p) }; for p in ["../x", "/etc/hosts", "out/x", r + "-2/x", ".git/config", "src/../.git"] { XCTAssertFalse(Acp.inside(p, cwd: r, root: r), p) }
+  }
+  func testTheOfficialList() {
+    let d = Data(#"{"agents":[{"id":"zed","name":"Zed","distribution":{"npx":{"package":"@z/zed@1.2.3","args":["--acp"]}}},{"id":"bad","name":"Bad","distribution":{"npx":{"package":"x; rm -rf ~"}}},{"id":"../up","name":"Up","distribution":{}},{"id":"claude-acp","name":"C","distribution":{}},{"id":"goose","name":"goose","website":"https://g","distribution":{"binary":{"darwin-aarch64":{"cmd":"./goose","args":["acp"]}}}},{"id":"py","name":"Py","distribution":{"uvx":{"package":"py-acp==1.0"}}}]}"#.utf8)
+    let l = Listed.read(d, path: [], which: { $0 == "goose" ? "/bin/goose" : nil }); XCTAssertEqual(l.map(\.id), ["goose", "bad", "py", "zed"]); XCTAssertEqual(l[0].command, ["/bin/goose", "acp"]); XCTAssertNil(l[1].install); XCTAssertEqual(l[2].install, "uv tool install py-acp"); XCTAssertEqual(l[3].install, "npm install -g @z/zed"); XCTAssertNil(l[3].added); XCTAssertTrue(Listed.read(Data("no".utf8), path: [], which: { _ in nil }).isEmpty)
+  }
 }

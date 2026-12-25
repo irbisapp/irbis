@@ -111,7 +111,7 @@ final class AgentList: Rows {
     case .card(let id):
       guard let c = cards[id], id != arriving else { return }; let set = c.group == .settled, y = r.minY + 6; if c.state != .working { c.look.0.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
       let hint = (i == over || i == cursor && window?.firstResponder === self) ? listed.firstIndex(of: id).flatMap { $0 < 9 ? "⌘\($0 + 1)" : nil } : nil; T.draw(T.str(c.name, T.ui(), set && id != chosen && i != over ? T.dim : T.text), NSRect(x: 34, y: y, width: w - 34 - (hint == nil ? 16 : 44), height: 20)); if let hint { T.draw(T.str(hint, T.ui(12), T.dim), NSRect(x: w - 38, y: y, width: 26, height: 20)) }
-      T.logo(c.model.maker, 14)?.at(34, y + 22); var x: CGFloat = 56; func word(_ s: String, _ col: NSColor = T.dim) { let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; if x < w - 20 { T.draw(t, NSRect(x: x, y: y + 19, width: min(tw, w - x - 12), height: 20)) }; x += tw + 10 }
+      T.logo(c.model, 14)?.at(34, y + 22); var x: CGFloat = 56; func word(_ s: String, _ col: NSColor = T.dim) { let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; if x < w - 20 { T.draw(t, NSRect(x: x, y: y + 19, width: min(tw, w - x - 12), height: 20)) }; x += tw + 10 }
       word(c.state == .queued ? c.hold?.reached == true ? "Waits for the limit" : c.position.map { "Number \($0) in line" } ?? "Queued" : c.time); if !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }
     }
   }

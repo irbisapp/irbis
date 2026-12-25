@@ -44,7 +44,7 @@ final class Head: Pane {
 
     if let i = T.icon(c.kind.icon, T.dim) { pics.append((i, L, y + 2)) }; text(T.str(c.redirects.last ?? c.request, T.ui(14), T.text, wrap: true), max: 200, x: L + 24, w: W - 24)
     if !c.redirects.isEmpty { y += 2; text(T.str("First asked: \(c.request)", T.ui(12), T.dim, line: 16, wrap: true), max: 48, x: L + 24, w: W - 24) }; gap()
-    if let i = T.logo(c.model.maker, 14) { pics.append((i, L + 1, y + 1)) }; let name = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text, line: 16)); if let v = c.model.via { name.append(T.str("  via \(v)", T.ui(11), T.dim, line: 16)) }; text(name, x: L + 24, w: W - 24)
+    if let i = T.logo(c.model, 14) { pics.append((i, L + 1, y + 1)) }; let name = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text, line: 16)); if let v = c.model.via { name.append(T.str("  via \(v)\(m.store.settings.experimental(c.model.tool) ? ", experimental" : "")", T.ui(11), T.dim, line: 16)) }; text(name, x: L + 24, w: W - 24)
 
     switch c.state {
     case .queued: small(c.notices.contains("Paused when Nokto closed") ? "Paused when Nokto closed" : c.hold.map(\.why) ?? "Number \(c.position ?? 1) in the queue" + (c.waitsForMemory == true ? ". Waiting because this Mac is low on memory" : ""))
@@ -302,7 +302,7 @@ final class Details: Pane {
   }
   /// Other models that a Claude limit does not stop. None are offered when none are set up.
   private func others(_ c: Card) -> [Model] { store.tools.filter(\.signedIn).flatMap(\.models).filter { $0.maker != c.model.maker || $0.via != c.model.via } }
-  private func other(_ c: Card, _ on: Bool) -> [Button] { on && !others(c).isEmpty ? [Button("Other model") { [unowned self] in let m = NSMenu(); for (n, x) in others(c).enumerated() { let i = NSMenuItem(title: x.name, action: #selector(moved(_:)), keyEquivalent: ""); i.target = self; i.tag = n; i.image = T.logo(x.maker); m.addItem(i) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }] : [] }
+  private func other(_ c: Card, _ on: Bool) -> [Button] { on && !others(c).isEmpty ? [Button("Other model") { [unowned self] in let m = NSMenu(); for (n, x) in others(c).enumerated() { let i = NSMenuItem(title: x.name, action: #selector(moved(_:)), keyEquivalent: ""); i.target = self; i.tag = n; i.image = T.logo(x); m.addItem(i) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }] : [] }
   @objc private func moved(_ i: NSMenuItem) { guard let c, others(c).indices.contains(i.tag) else { return }; let to = others(c)[i.tag], m = manager; act { try m.move(c.id, to: to) } }
   private func stopRedirect() { redirect?.removeFromSuperview(); redirect = nil; foot.needsDisplay = true }
   func toggleRedirect() {

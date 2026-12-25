@@ -42,6 +42,12 @@ enum T {
   /// "NOKTO", w points wide, in the middle of a square w points high. The drawing is one file: Resources/brand/wordmark.svg.
   static func wordmark(_ w: CGFloat) -> NSImage? { bake("wordmark", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) } } }
   /// Company logos as they come, next to a model's name. Only file icons are tinted.
+  /// Where the logos of agents you added are.
+  static var logos = ""
+  /// An added agent shows its own logo. The others show who made the model.
+  static func logo(_ m: Model, _ w: CGFloat = 16) -> NSImage? { m.tool.hasPrefix(Added.mark) ? mark(logos + "/" + m.tool.dropFirst(Added.mark.count) + ".svg", w) ?? logo(m.maker, w) : logo(m.maker, w) }
+  /// The registry's logos have one color, which is left open.
+  static func mark(_ f: String, _ w: CGFloat = 16) -> NSImage? { bake("mark \(f)", w) { (try? String(contentsOfFile: f, encoding: .utf8)).flatMap { $0.count < 200_000 ? NSImage(data: Data($0.replacingOccurrences(of: "currentColor", with: "#EDEDED").utf8)) : nil } } }
   static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? {
     guard m != .other else { return icon("bot", dim, w) }; let zoom: CGFloat = m == .openai ? 1.75 : 1
     return bake("logo \(m.rawValue)", w) { guard let u = Bundle.main.resourceURL, let i = NSImage(contentsOf: u.appendingPathComponent("logos/\(m.rawValue)." + (m == .deepseek ? "png" : "svg"))) else { return nil }; if zoom == 1 { return i }

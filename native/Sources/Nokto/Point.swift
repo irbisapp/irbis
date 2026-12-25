@@ -33,6 +33,7 @@ final class Point: Pane {
   override var acceptsFirstResponder: Bool { true }; override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   func begin() { window?.makeFirstResponder(self); mark() }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); line(); let d = CGMutablePath(); d.addRect(bounds); for r in Self.apart(targets.filter { $0.item.kind != .element }.map(\.rect) + pages.map(\.rect)) { d.addRect(r) }; shade.path = d; let s = hint.wanted; hint.frame = NSRect(x: (n.width - s.width) / 2, y: n.height - s.height - 24, width: s.width, height: s.height) }
+  var experimental: (String) -> Bool = { _ in false }
   private func mark() {
     let p = CGMutablePath(), b = CGMutablePath(); for (i, t) in targets.enumerated() { if i == hot { b.addPath(Self.path(t.rect)) }; if i == hot || picks.contains(i) { p.addRect(t.rect) } }
     // White would be lost on a page, which is mostly white itself.
@@ -40,7 +41,7 @@ final class Point: Pane {
     marked.path = p; brackets.path = b; hint.isHidden = !picks.isEmpty
     if hot >= 0 { NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: "\(targets[hot].item.kind.rawValue): \(targets[hot].item.label)", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
     if picks.isEmpty { if say != nil { say!.removeFromSuperview(); say = nil; window?.makeFirstResponder(self) } }
-    else { let items = picks.map { targets[$0].item }, r = targets[picks[0]].rect; if say == nil { let s = Say(models: models, recents: recents, wanted: wanted, none: none); say = s; addSubview(s); s.appear(); s.go = { [unowned self] t, m in sent = true; start(t, picks.map { targets[$0].item }, m, targets[picks[0]].rect) }; s.leave = { [unowned self] in close() }; s.move = { [unowned self] in step($0) }; s.add = { [unowned self] in if hot >= 0 { pick(hot, true) } } }; if !say!.show(items, near: r, avoid: picks.map { targets[$0].rect }, in: bounds.size), let noRoom { self.noRoom = nil; return noRoom(targets[picks[0]].item) }; say!.focus() }
+    else { let items = picks.map { targets[$0].item }, r = targets[picks[0]].rect; if say == nil { let s = Say(models: models, recents: recents, wanted: wanted, none: none); s.experimental = experimental; say = s; addSubview(s); s.appear(); s.go = { [unowned self] t, m in sent = true; start(t, picks.map { targets[$0].item }, m, targets[picks[0]].rect) }; s.leave = { [unowned self] in close() }; s.move = { [unowned self] in step($0) }; s.add = { [unowned self] in if hot >= 0 { pick(hot, true) } } }; if !say!.show(items, near: r, avoid: picks.map { targets[$0].rect }, in: bounds.size), let noRoom { self.noRoom = nil; return noRoom(targets[picks[0]].item) }; say!.focus() }
   }
   /// Called when the request box would have to cover what was picked.
   var noRoom: ((Item) -> Void)?
@@ -95,7 +96,7 @@ final class Hint: Pane {
 final class Say: Pane {
   private let input = Field("What should happen?", size: 15, label: "Request"), models: [Model], recents: [String], none: String?; private var ideas: [Button] = [], names: [String] = [], n = 0, idea = 0, recent = -1, context = ""
   private lazy var who = Button("", .ghost) { [weak self] in self?.menuUp() }; private lazy var enter = Button("", .ghost, picture: T.icon("corner-down-left", T.dim), label: "Start") { [weak self] in self?.send() }
-  var go: (String, Model) -> Void = { _, _ in }, leave: () -> Void = {}, move: (UInt16) -> Void = { _ in }, add: () -> Void = {}
+  var experimental: (String) -> Bool = { _ in false }, go: (String, Model) -> Void = { _, _ in }, leave: () -> Void = {}, move: (UInt16) -> Void = { _ in }, add: () -> Void = {}
   init(models m: [Model], recents r: [String], wanted: String?, none x: String?) {
     models = m; recents = r; none = x; super.init(); fill = T.float; layer?.cornerRadius = 10; layer?.shadowOpacity = 0.5; layer?.shadowRadius = 18; layer?.shadowOffset = CGSize(width: 0, height: 6); n = m.firstIndex { $0.key == wanted } ?? 0; [input, who, enter].forEach(addSubview); who.isHidden = m.isEmpty; model()
     input.typed = { [unowned self] in recent = -1; light(typing ? -1 : 0) }
@@ -103,7 +104,7 @@ final class Say: Pane {
       let shift = f.contains(.shift)
       switch s { case #selector(insertNewline(_:)): if shift { add() } else { send() }; return true
       case #selector(cancelOperation(_:)): leave(); return true
-      case #selector(insertTab(_:)): if !models.isEmpty { n = (n + 1) % models.count; model() }; return true
+      case #selector(insertTab(_:)): if !models.isEmpty { next() }; return true
       case #selector(moveDown(_:)): if recent > 0 { recent -= 1; put(recents[recent]) } else if recent == 0 { recent = -1; put(""); light(0) } else { light(min(idea + 1, names.count - 1)) }; return true
       case #selector(moveUp(_:)): if idea > 0 { light(idea - 1) } else if idea == 0, typing { light(-1) } else if !recents.isEmpty, recent >= 0 || !typing { recent = min(recent + 1, recents.count - 1); put(recents[recent]); light(-1) }; return true
       case #selector(moveDownAndModifySelection(_:)): move(125); return true; case #selector(moveUpAndModifySelection(_:)): move(126); return true
@@ -115,14 +116,25 @@ final class Say: Pane {
   private var words: String { input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }; private var typing: Bool { !words.isEmpty }
   private func light(_ i: Int) { idea = i; for (k, b) in ideas.enumerated() { b.on = k == i }; if names.indices.contains(i), window != nil { NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: names[i], .priority: NSAccessibilityPriorityLevel.medium.rawValue]) } }
   private func put(_ s: String) { input.stringValue = s; input.currentEditor()?.selectedRange = NSRange(location: s.utf16.count, length: 0) }
-  private func model() { guard models.indices.contains(n) else { return }; who.picture = T.logo(models[n].maker); who.toolTip = "Tab picks the next model"; who.setAccessibilityLabel("Model: \(models[n].name)"); place() }
+  private func model() { guard models.indices.contains(n) else { return }; who.picture = T.logo(models[n]); who.toolTip = "Tab picks the next model"; who.setAccessibilityLabel("Model: \(models[n].name)"); place() }
   /// The highlighted idea, or else what you typed.
   private func send() { let t = names.indices.contains(idea) ? names[idea] : words; if !models.isEmpty, !t.isEmpty, enter.enabled { enter.enabled = false; go(t, models[n]) } }
   func choose(_ name: String) -> Bool { guard let i = models.firstIndex(where: { $0.name == name }) else { return false }; n = i; model(); return true }
   func failed() { enter.enabled = true; focus() }
   func focus() { if input.currentEditor() == nil { input.focus() } }
   @objc private func chose(_ i: NSMenuItem) { n = i.tag; model(); focus() }
-  private func menuUp() { let m = NSMenu(); for (i, x) in models.enumerated() { let it = NSMenuItem(title: x.name, action: #selector(chose(_:)), keyEquivalent: ""); it.target = self; it.tag = i; it.image = T.logo(x.maker); it.state = i == n ? .on : .off; let pays = x.billing == .subscription ? "Your plan" : x.billing == .perUse ? "Billed per use" : "Billing: check provider"; if #available(macOS 14.4, *) { it.subtitle = pays } else { it.toolTip = pays }; m.addItem(it) }; m.popUp(positioning: nil, at: NSPoint(x: who.frame.minX, y: who.frame.maxY + 6), in: self) }
+  /// Tools by name, when there is more than one. A long list of an added agent gets a menu of its own.
+  private func menuUp() {
+    let m = NSMenu(), tools = models.reduce(into: [String]()) { if !$0.contains($1.tool) { $0.append($1.tool) } }; m.autoenablesItems = false
+    for t in tools {
+      let l = models.enumerated().filter { $0.element.tool == t }, title = (Tools.find(t)?.name ?? t) + (experimental(t) ? ", experimental" : ""); var to = m
+      if tools.count > 1 { if t != tools[0] { m.addItem(.separator()) }; let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); m.addItem(h); if t.hasPrefix(Added.mark), l.count > 6 { to = NSMenu(); to.autoenablesItems = false; h.submenu = to; h.image = T.logo(l[0].element); h.state = models[n].tool == t ? .on : .off } else { h.isEnabled = false } }
+      for (i, x) in l { let it = NSMenuItem(title: x.name, action: #selector(chose(_:)), keyEquivalent: ""); it.target = self; it.tag = i; it.image = T.logo(x); it.state = i == n ? .on : .off; let pays = x.billing == .subscription ? "Your plan" : x.billing == .perUse ? "Billed per use" : "Billing: check provider"; if #available(macOS 14.4, *) { it.subtitle = pays } else { it.toolTip = pays }; to.addItem(it) }
+    }
+    m.popUp(positioning: nil, at: NSPoint(x: who.frame.minX, y: who.frame.maxY + 6), in: self)
+  }
+  /// Tab goes through your models. An added agent may have hundreds, so only its own first choice takes part.
+  private func next() { let l = models.indices.filter { i in !models[i].tool.hasPrefix(Added.mark) || i == n || models.firstIndex { $0.tool == models[i].tool } == i }; n = l[((l.firstIndex(of: n) ?? -1) + 1) % l.count]; model() }
   /// Below what you picked, or above it, or beside it. False when every place would cover it.
   func show(_ items: [Item], near r: NSRect, avoid: [NSRect], in s: NSSize) -> Bool {
     context = (items.count > 1 ? "\(items.count) items: " : "") + items.map(\.label).joined(separator: ", "); let now = Suggest.ideas(items); if now != names { names = now; ideas.forEach { $0.removeFromSuperview() }; ideas = names.enumerated().map { i, t in let b = Button(t, .row) { [unowned self] in light(i); send() }; b.hover = { [unowned self] in light(i) }; return b }; ideas.forEach(addSubview); light(typing ? -1 : 0) }

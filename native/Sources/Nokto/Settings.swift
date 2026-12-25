@@ -64,13 +64,13 @@ final class Sample: Pane {
 final class SettingsSheet: Pane {
   enum Page: String, CaseIterable { case look = "Appearance", terminal = "Terminal", keys = "Shortcuts", agents = "Agents", web = "Browser", usage = "Usage", news = "Notifications", data = "Privacy and data"
     var icon: String { switch self { case .look: return "type"; case .terminal: return "square-terminal"; case .keys: return "keyboard"; case .agents: return "bot"; case .web: return "globe"; case .usage: return "gauge"; case .news: return "bell"; case .data: return "database" } } }
-  private struct Row { var name: String, note = "", views: [NSView] = [], below: NSView? = nil, head = false }
+  private struct Row { var name: String, note = "", views: [NSView] = [], below: NSView? = nil, head = false, logo: NSImage? = nil }
   private static var last = Page.look
   private unowned let shell: Shell; private(set) var page: Page; private var rows: [(Row, CGFloat)] = [], nav: [Button] = [], blocked = false, seen: NSObjectProtocol?
   private let scroll = NSScrollView(), body = Body()
   /// The words of the page, drawn in one layer under its controls.
-  private final class Body: Pane { var lines: [(NSAttributedString, NSRect)] = [], rules: [CGFloat] = []
-    override func draw(_ d: NSRect) { T.border.setFill(); for y in rules { NSRect(x: 0, y: y, width: bounds.width, height: 1).fill() }; for (s, r) in lines where r.intersects(d) { T.draw(s, r) } }
+  private final class Body: Pane { var pics: [(NSImage, NSRect)] = [], lines: [(NSAttributedString, NSRect)] = [], rules: [CGFloat] = []
+    override func draw(_ d: NSRect) { T.border.setFill(); for y in rules { NSRect(x: 0, y: y, width: bounds.width, height: 1).fill() }; for (s, r) in lines where r.intersects(d) { T.draw(s, r) }; for (i, r) in pics where r.intersects(d) { i.at(r.minX, r.minY) } }
     override func isAccessibilityElement() -> Bool { false }
     override func accessibilityChildren() -> [Any]? { lines.map { (s: NSAttributedString, r: NSRect) -> Any in let e = NSAccessibilityElement(); e.setAccessibilityRole(.staticText); e.setAccessibilityValue(s.string); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)); return e } + subviews } }
   init(_ s: Shell, _ p: Page?) {
@@ -81,7 +81,7 @@ final class SettingsSheet: Pane {
   override var acceptsFirstResponder: Bool { true }
   override func accessibilityChildren() -> [Any]? { nav + [scroll] }
   private var box: NSRect { let w = min(860, bounds.width - 48), h = min(620, bounds.height - 80); return NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(48, ((bounds.height - h) / 2).rounded()), width: w, height: h) }
-  func open(_ p: Page) { page = p; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
+  func open(_ p: Page) { page = p; adding = false; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
   /// The driver reads these.
   var words: [String] { body.lines.map(\.0.string) }
 
@@ -112,12 +112,17 @@ final class SettingsSheet: Pane {
         flip("Ask before pasting several lines", "A shell may run them right away.", \.pasteWarning), flip("Ask before closing a running command", "", \.closeWarning)]
     case .keys: return Self.shortcuts().flatMap { t, l in [Row(name: t, head: true)] + l.map { Row(name: $0.0, views: [Keys($0.1)]) } }
     case .agents:
+      if adding { return addPage() }
       let at = Budget.sizes.firstIndex(of: s.budget) ?? 3, models = shell.store.tools.filter(\.signedIn).flatMap(\.models), name = { (k: String) in k.isEmpty ? "The last one you used" : models.first { $0.key == k }?.name ?? "Not available now" }
       var r = [Row(name: "Model", note: "What a new request starts with. Tab still switches it.", views: [Pick("Model", s.defaultModel ?? "", { [""] + models.map(\.key) }, shown: name) { [weak self] v in self?.put { $0.defaultModel = v.isEmpty ? nil : v } }]),
         steps("Agents at once", s.saver ? "Saver mode keeps it at 2 or fewer." : "The rest wait in line. Low memory can hold them back too.", "\(min(8, max(1, s.agents)))", "Fewer agents at once", "More agents at once", less: s.agents > 1, more: s.agents < 8) { $0.agents = min(8, max(1, $0.agents + $1)) },
         steps("Budget per agent", s.saver && s.budget > 0 ? "Tokens. Saver mode gives new agents 40% of this." : "Tokens. An agent that reaches it pauses and asks you.", Budget.name(s.budget), "Smaller budget", "Larger budget", less: at > 0, more: at < Budget.sizes.count - 1) { x, d in x.budget = Budget.sizes[min(Budget.sizes.count - 1, max(0, (Budget.sizes.firstIndex(of: x.budget) ?? 3) + d))] }]
       if let p = shell.project { let found = Checks.detect(p.path); r.append(Row(name: "Check command", note: "Runs after each change in \(p.name). Empty means Nokto finds it.", views: [Box(s.checks[p.path] ?? "", hint: found ?? "None found", label: "Check command") { [weak self] v in let v = v.trimmingCharacters(in: .whitespaces); self?.shell.change { $0.checks[p.path] = v.isEmpty ? nil : v } }])) }
-      r.append(Row(name: "Tools", head: true)); for t in shell.store.tools { r.append(Row(name: t.name, note: t.signedIn ? "Ready, \(t.models.count) model\(t.models.count == 1 ? "" : "s")" : [t.hint, t.fix.map { "Run: \($0)" }].compactMap { $0 }.joined(separator: ". "), views: t.id == shell.store.tools.last?.id ? [act("Check again") { [weak self] in self?.shell.findTools(force: true) }] : [])) }
+      r.append(Row(name: "Tools", head: true)); for t in shell.store.tools {
+        let mine = t.id.hasPrefix(Added.mark), logo = mine ? T.logo(Model(tool: t.id, id: "", name: ""), 18) : T.logo(t.id == "claude" ? .claude : t.id == "codex" ? .openai : .other, 18)
+        r.append(Row(name: t.name, note: (t.signedIn ? "Ready, \(t.models.count) model\(t.models.count == 1 ? "" : "s")" : [t.hint, t.fix.map { "Run: \($0)" }].compactMap { $0 }.joined(separator: ". ")) + (s.experimental(t.id) ? ". Experimental until it proves a fix here" : ""), views: mine ? [act("Remove", label: "Remove \(t.name)") { [weak self] in self?.shell.drop(t.id) }] : [], logo: logo))
+      }
+      r.append(Row(name: "More agents", note: "Anything that speaks the Agent Client Protocol.", views: [act("Check again") { [weak self] in self?.shell.findTools(force: true) }, act("Add an agent") { [weak self] in guard let self else { return }; adding = true; scroll.contentView.scroll(to: .zero); if listed == nil { fetch() } else { build() } }]))
       return r
     case .web:
       let l = shell.link; var r: [Row] = []
@@ -137,13 +142,39 @@ final class SettingsSheet: Pane {
       return [flip("Notifications", blocked ? "macOS is blocking them. Allow Nokto in System Settings." : "Only while Nokto is in the background.", \.notify), Row(name: "Try it", note: "", views: [act(blocked ? "Open System Settings" : "Send a test", s.notify) { [weak self] in guard let self else { return }; if blocked { Banner.settings() } else { shell.testNews(); look(4) } }]), Row(name: "Tell me when", head: true)]
         + Note.Kind.allCases.map { k in let w = Switch(k.long, !s.muted.contains(k.rawValue)) { [weak self] on in self?.put { x in x.muted.removeAll { $0 == k.rawValue }; if !on { x.muted.append(k.rawValue) } } }; w.enabled = s.notify; return Row(name: k.long, views: [w]) }
     case .data:
-      return [Row(name: "Data folder", note: (shell.store.home as NSString).abbreviatingWithTildeInPath + ". Nothing is sent anywhere by Nokto itself.", views: [act("Show in Finder") { [weak self] in if let h = self?.shell.store.home { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: h) } }]),
+      return [Row(name: "Data folder", note: (shell.store.home as NSString).abbreviatingWithTildeInPath + ". Nokto sends nothing anywhere. It only fetches the public list of agents when you add one.", views: [act("Show in Finder") { [weak self] in if let h = self?.shell.store.home { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: h) } }]),
         flip("Remember commands", "For the run dots under the terminal. Keys and passwords are hidden first.", \.history), Row(name: "Clear", head: true),
         Row(name: "Command history", note: "What you ran and if it worked. Your shell's own history stays.", views: [act("Clear", label: "Clear command history") { [weak self] in self?.sure("Clear Nokto's command history?", "The run dots start over.", "Clear") { sh in sh.deck.clearHistory(); sh.say("History cleared") } }]),
         Row(name: "Agents", note: "All agents, their copies and changes you did not keep. Your projects stay as they are.", views: [act("Clear", label: "Clear all agents") { [weak self] in self?.sure("Clear all agents?", "Changes you did not keep go to the Trash with them. What you kept stays in your projects.", "Clear") { sh in Task { do { try await sh.manager.clear(SettingsSheet.away); sh.count(); sh.say("Agents cleared") } catch { sh.say("\(error)", bad: true) } } } }]),
-        Row(name: "Settings", note: "Back to how Nokto came. Your projects and agents stay.", views: [act("Reset", label: "Reset settings") { [weak self] in self?.sure("Reset all settings?", "Fonts, colors and everything else on these pages go back to normal.", "Reset") { sh in sh.change { x in let o = x; x = Settings(); x.projects = o.projects; x.recents = o.recents; x.frame = o.frame; x.pointed = o.pointed; x.windows = o.windows; x.sidebar = o.sidebar; x.sidebarWidth = o.sidebarWidth; x.detailsWidth = o.detailsWidth }; sh.sheet?.build() } }])]
+        Row(name: "Settings", note: "Back to how Nokto came. Your projects and agents stay.", views: [act("Reset", label: "Reset settings") { [weak self] in self?.sure("Reset all settings?", "Fonts, colors and everything else on these pages go back to normal.", "Reset") { sh in sh.change { x in let o = x; x = Settings(); x.projects = o.projects; x.recents = o.recents; x.added = o.added; x.passed = o.passed; x.frame = o.frame; x.pointed = o.pointed; x.windows = o.windows; x.sidebar = o.sidebar; x.sidebarWidth = o.sidebarWidth; x.detailsWidth = o.detailsWidth }; sh.sheet?.build() } }])]
     }
   }
+  /// Agents to add: one you type, then the official list.
+  private var adding = false, listed: [Listed]?, noList: String?, typed = ""
+  private func addPage() -> [Row] {
+    let own = Box(typed, hint: "my-agent acp", label: "Agent command") { [weak self] v in self?.typed = v }, has = Set(s.added.map(\.id))
+    var r = [Row(name: "Your own command", note: "Any command that speaks the Agent Client Protocol.", views: [own, act("Add", label: "Add this command") { [weak self] in guard let self else { return }; do { let a = try Added.typed(typed); typed = ""; adding = false; shell.add(a) } catch { shell.say("\(error)", bad: true) } }]), Row(name: "", views: [act("Back") { [weak self] in self?.adding = false; self?.build() }]), Row(name: "Official list. Nokto never installs anything for you", head: true)]
+    guard let l = listed else { return r + [Row(name: noList == nil ? "Loading the list" : "The list could not be loaded", note: noList ?? "", views: noList == nil ? [] : [act("Try again") { [weak self] in self?.fetch() }])] }
+    for x in l {
+      let there = x.added != nil, get: Button? = x.install.map { c in act("Copy", label: "Copy the install command for \(x.name)") { [weak self] in NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c, forType: .string); self?.shell.say("Copied. Run it in a terminal.") } } ?? x.site.flatMap(URL.init(string:)).flatMap { u in ["https", "http"].contains(u.scheme ?? "") ? act("Website", label: "Website of \(x.name)") { NSWorkspace.shared.open(u) } : nil }
+      r.append(Row(name: x.name, note: [x.about, there ? "Installed." : "Not installed. " + (x.install.map { "Run: \($0)" } ?? "Its website shows how to get it.")].filter { !$0.isEmpty }.joined(separator: "\n"), views: has.contains(x.id) ? [act("Added", false, label: "\(x.name) is added") {}] : there ? [act("Add", label: "Add \(x.name)") { [weak self] in guard let self, let a = x.added else { return }; adding = false; shell.add(a, icon: x.icon) }] : get.map { [$0] } ?? [], logo: T.mark(shell.store.home + "/logos/list/\(x.id).svg", 18) ?? T.icon("bot", T.dim, 18)))
+    }
+    return r
+  }
+  /// The public list and its logos. Nothing about you goes with the request.
+  private func fetch() {
+    noList = nil; build(); let dir = shell.store.home + "/logos/list"
+    Task.detached { [weak self] in
+      let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 15; c.httpAdditionalHeaders = ["User-Agent": "Nokto"]; let net = URLSession(configuration: c); defer { net.finishTasksAndInvalidate() }
+      do {
+        let (d, a) = try await net.data(from: Listed.address); guard (a as? HTTPURLResponse)?.statusCode == 200 else { throw Problem("The server did not answer as expected.") }; let l = Listed.read(d); guard !l.isEmpty else { throw Problem("The list was empty.") }; await self?.got(l)
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        await withTaskGroup(of: Void.self) { g in for x in l where !FileManager.default.fileExists(atPath: "\(dir)/\(x.id).svg") { guard let u = x.icon.flatMap(URL.init(string:)), u.scheme == "https", u.host == Listed.address.host else { continue }; g.addTask { if let (d, a) = try? await net.data(from: u), (a as? HTTPURLResponse)?.statusCode == 200, d.count < 200_000 { try? d.write(to: URL(fileURLWithPath: "\(dir)/\(x.id).svg"), options: .atomic) } } } }; await self?.got(l)
+      } catch { await self?.lost((error as? Problem)?.description ?? error.localizedDescription) }
+    }
+  }
+  private func got(_ l: [Listed]) { listed = l; if adding { build() } }
+  private func lost(_ s: String) { noList = s; if adding { build() } }
   private func join() { do { try shell.link.begin() } catch { shell.say("\(error)", bad: true) } }
   private func act(_ t: String, _ on: Bool = true, label: String? = nil, _ f: @escaping () -> Void) -> Button { let b = Button(t, go: f); if let label { b.setAccessibilityLabel(label) }; b.on = true; b.enabled = on; return b }
   #if NOKTO_DRIVER
@@ -174,14 +205,14 @@ final class SettingsSheet: Pane {
 
   func build() {
     // The control you just used keeps the keyboard, though it is a new one.
-    let held = (window?.firstResponder as? NSView).flatMap { v in v.isDescendant(of: body) ? v.accessibilityLabel() : nil }; body.subviews.forEach { $0.removeFromSuperview() }; body.lines = []; body.rules = []
+    let held = (window?.firstResponder as? NSView).flatMap { v in v.isDescendant(of: body) ? v.accessibilityLabel() : nil }; body.subviews.forEach { $0.removeFromSuperview() }; body.lines = []; body.rules = []; body.pics = []
     for (b, p) in zip(nav, Page.allCases) { b.on = p == page }; let w = max(100, box.width - 200 - 48); var y: CGFloat = 4
     for (n, r) in content().enumerated() {
       if r.head { y += n == 0 ? 0 : 20; body.lines.append((T.str(r.name, T.ui(12), T.dim), NSRect(x: 0, y: y, width: w, height: 20))); y += 26; continue }
       if let b = r.below { b.frame = NSRect(x: 0, y: y, width: w, height: b.frame.height); body.addSubview(b); y += b.frame.height + 12; continue }
       var x = w; for v in r.views.reversed() { let s = (v as? Button)?.wanted ?? v.frame.size; x -= s.width; v.frame = NSRect(x: x, y: 0, width: s.width, height: s.height); x -= 8 }
-      let note = r.note.isEmpty ? nil : T.str(r.note, T.ui(12), T.dim, line: 17, wrap: true), room = x - 12, nh = note.map { T.size($0, room).height } ?? 0, slim = page == .keys, h = max(slim ? 34 : 48, 20 + nh + (note == nil ? 0 : 2) + 22), top = y + (h - 20 - nh - (note == nil ? 0 : 2)) / 2
-      body.lines.append((T.str(r.name, T.ui(), T.text), NSRect(x: 0, y: top, width: room, height: 20))); if let note { body.lines.append((note, NSRect(x: 0, y: top + 22, width: room, height: nh))) }
+      let note = r.note.isEmpty ? nil : T.str(r.note, T.ui(12), T.dim, line: 17, wrap: true), left: CGFloat = r.logo == nil ? 0 : 32, room = x - 12 - left, nh = note.map { T.size($0, room).height } ?? 0, slim = page == .keys, h = max(slim ? 34 : 48, 20 + nh + (note == nil ? 0 : 2) + 22), top = y + (h - 20 - nh - (note == nil ? 0 : 2)) / 2
+      body.lines.append((T.str(r.name, T.ui(), T.text), NSRect(x: left, y: top, width: room, height: 20))); if let i = r.logo { body.pics.append((i, NSRect(x: 2, y: top + 1, width: 18, height: 18))) }; if let note { body.lines.append((note, NSRect(x: left, y: top + 22, width: room, height: nh))) }
       for v in r.views { v.setFrameOrigin(NSPoint(x: v.frame.minX, y: (y + (h - v.frame.height) / 2).rounded())); body.addSubview(v) }; y += h; body.rules.append(y - 1)
     }
     if !body.rules.isEmpty { body.rules.removeLast() }; body.frame = NSRect(x: 0, y: 0, width: w, height: y + 24); body.needsDisplay = true; needsDisplay = true

@@ -160,8 +160,19 @@ import NoktoCore
   func findTools(force: Bool = false) {
     let known = store.tools, new = Date().timeIntervalSince1970 - 86400; ready(); guard force || known.isEmpty || !known.contains(where: \.signedIn) || known.contains(where: { $0.at < new }) || Set(known.map(\.id)) != Set(Tools.all.map(\.id)), !finding else { return }; finding = true; agents.again.enabled = false
     DispatchQueue.global(qos: .userInitiated).async { let git = Git.ready; DispatchQueue.main.async { self.needGit(!git) } }
-    DispatchQueue.global(qos: .userInitiated).async { let f = Tools.all.map { $0.detect() }; DispatchQueue.main.async { self.finding = false; self.agents.again.enabled = true; self.store.tools = f; self.ready(); self.sheet?.build() } }
+    DispatchQueue.global(qos: .userInitiated).async { let l = Tools.all, f = Self.askAll(l); DispatchQueue.main.async { self.finding = false; self.agents.again.enabled = true; self.store.tools = f; self.ready(); self.sheet?.build(); if l.map(\.id) != Tools.all.map(\.id) { self.findTools(force: true) } } }
   }
+  /// All at once, because one that does not answer takes its time.
+  nonisolated private static func askAll(_ l: [AgentTool]) -> [ToolStatus] { let lock = NSLock(); nonisolated(unsafe) var out = [Int: ToolStatus](); DispatchQueue.concurrentPerform(iterations: l.count) { i in let s = l[i].detect(); lock.lock(); out[i] = s; lock.unlock() }; return l.indices.compactMap { out[$0] } }
+  /// Adds an agent and asks only that one what it can do.
+  func add(_ a: Added, icon: String? = nil) {
+    guard !store.settings.added.contains(where: { $0.id == a.id }) else { return say("\(a.name) is already added", bad: true) }; change { $0.added.append(a) }; store.tools.append(ToolStatus(id: a.tool, name: a.name, waiting: "Asking it which models it has")); sheet?.build(); let logos = T.logos
+    DispatchQueue.global(qos: .userInitiated).async {
+      if let icon, let u = URL(string: icon), u.scheme == "https", u.host == Listed.address.host, let d = try? Data(contentsOf: u), d.count < 200_000 { try? FileManager.default.createDirectory(atPath: logos, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: "\(logos)/\(a.id).svg"), options: .atomic) }
+      guard let s = Tools.find(a.tool)?.detect() else { return }; DispatchQueue.main.async { if let i = self.store.tools.firstIndex(where: { $0.id == a.tool }) { self.store.tools[i] = s }; self.ready(); self.sheet?.build() }
+    }
+  }
+  func drop(_ id: String) { change { $0.added.removeAll { $0.tool == id }; $0.passed.removeAll { $0 == id } }; store.tools.removeAll { $0.id == id }; ready(); sheet?.build() }
   /// A new Mac has no git until Apple's command line tools are there.
   private func needGit(_ no: Bool) {
     guard no else { if gitless { gitless = false; welcome.need = nil; project?.refresh() }; return }; gitless = true
@@ -176,7 +187,7 @@ import NoktoCore
       let l = side.list; for i in l.shown { let r = l.rect(i); guard r.minY >= -1, r.maxY <= l.bounds.height + 1, l.can(i) else { continue }; let at = convert(r.insetBy(dx: 6, dy: 0), from: l)
         if side.view == .files { let f = side.tree.rows[i]; if case .hidden = f.kind { continue }; t.append(.init(item: Item(kind: .path, label: f.entry.path, path: f.entry.path, dir: f.entry.dir), rect: at)) }
         else if case .card(let id) = agents.cells[i], let c = agents.cards[id], [.done, .kept].contains(c.state) { var i = Item(kind: .card, label: c.request, text: (try? String(contentsOfFile: store.folder(id) + "/change.diff", encoding: .utf8)).map { String($0.prefix(200_000)) } ?? c.answer ?? ""); i.card = id; i.request = c.request; t.append(.init(item: i, rect: at)) } } }
-    let m = store.tools.filter(\.signedIn).flatMap(\.models), v = Point(t, models: m, recents: store.settings.recents, wanted: store.settings.defaultModel ?? store.settings.model, none: finding || store.tools.isEmpty ? nil : store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready"); v.frame = bounds; v.close = { [unowned self] in closePoint() }
+    let m = store.tools.filter(\.signedIn).flatMap(\.models), v = Point(t, models: m, recents: store.settings.recents, wanted: store.settings.defaultModel ?? store.settings.model, none: finding || store.tools.isEmpty ? nil : store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready"); v.experimental = { [unowned self] in store.settings.experimental($0) }; v.frame = bounds; v.close = { [unowned self] in closePoint() }
     v.start = { [unowned self] text, items, model, from in Task { await launch(text, items, model, from) } }; point = v; addSubview(v)
     if let web { let l = web.sights.filter { !$0.site.view.isHidden && $0.site.address != nil }; v.pages = l.map { s in let r = convert(s.site.view.bounds, from: s.site.view); return Point.Page(rect: r) { [weak self, weak s] p in guard let self, let s, let (i, at) = await s.site.at(s.site.view.convert(p, from: self)) else { return nil }; return .init(item: i, rect: self.convert(at, from: s.site.view)) } }; Task { [weak v] in for s in l { let f = await s.site.all(); v?.add(f.map { .init(item: $0.0, rect: self.convert($0.1, from: s.site.view)) }) } } }
     v.begin(); if !store.settings.pointed { store.settings.pointed = true; deck.pointed() }

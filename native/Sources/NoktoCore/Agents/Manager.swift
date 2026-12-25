@@ -100,7 +100,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   }
   private var before: [String: Usage] = [:]
   private func work(_ a: Agent, _ token: Int, _ message: String?, _ resume: String?) async throws {
-    await endWeb(a); let own = a.own, info = try await background { try RepoInfo.read(own.project) }; try fresh(a, token); let cwd = info == nil ? own.project : try await prepare(a, info, token)
+    await endWeb(a); let own = a.own, info = try await background { try RepoInfo.read(own.project) }; try fresh(a, token); if info == nil, Tools.find(a.card.model.tool)?.needsCopy == true { throw Problem("\(a.card.model.via ?? a.card.model.name) works only in a git project, where it gets its own copy.") }; let cwd = info == nil ? own.project : try await prepare(a, info, token)
     if a.card.kind != .explain, info != nil { let m = try await background { Checks.needsModules(cwd) && !Disk.exists(cwd + "/node_modules") }; try fresh(a, token); if m { set(a) { $0.action = "Copying dependencies" }; _ = try await background { try Clone.modules(from: own.root, to: own.worktree) }; try fresh(a, token) } }
     let moved = try await reservePort(a, token)
     if info != nil, a.card.proof == nil, a.card.files.isEmpty { try await proveBefore(a, token) }
@@ -386,6 +386,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     try await proveAfter(a, token); try await lookAfter(a, token); try await check(a, cwd, token)
     // What those runs wrote is not the agent's work, so a later Redirect must not pick it up.
     if a.card.proof?.after != nil || a.card.visual?.after != nil || a.card.checks.command != nil, let res = a.own.result { let keep = a.card.leftOut.map(\.path); try? await background { try Self.reset(own.worktree, to: res, keep: keep) }; try fresh(a, token) }
+    if a.card.proof?.state == .fixed, store.settings.experimental(a.card.model.tool) { store.settings.passed.append(a.card.model.tool) }
     a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.doneAt = now() }; overlaps(a); attention?(a.card, .done); pump()
   }
   private static let lead = Rx(#"^[#>*\-\s]+|\*\*|`"#)

@@ -16,24 +16,31 @@ public protocol AgentRun: AnyObject {
   func stop()
 }
 public struct ToolStatus: Codable, Equatable { public var id: String, name: String, signedIn = false, hint: String? = nil, fix: String? = nil, models: [Model] = [], at: Double = 0, installed: Bool? = nil }
+public extension ToolStatus { init(id: String, name: String, waiting: String) { self.init(id: id, name: name, hint: waiting, at: Date().timeIntervalSince1970) } }
 /// Adding another agent means adding one type like this. Events may arrive on any thread, one at a time.
 public protocol AgentTool {
   /// Whether it can ask you before a command, and whether it can use `nokto browser`.
   var asks: Bool { get }; var browser: Bool { get }
-  var id: String { get }; var name: String { get }; func detect() -> ToolStatus; func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun }
-
-public extension AgentTool { var asks: Bool { true }; var browser: Bool { true } }
+  /// Whether it may only ever work in a copy, because nothing else holds it back.
+  var needsCopy: Bool { get }
+  var id: String { get }; var name: String { get }; func detect() -> ToolStatus; func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun
+}
+public extension AgentTool { var asks: Bool { true }; var browser: Bool { true }; var needsCopy: Bool { false } }
 
 public enum Tools {
   #if NOKTO_DRIVER
   /// A scripted agent, only in the test build and only when NOKTO_FAKE_AGENT points at its script.
-  public static let all: [AgentTool] = ProcessInfo.processInfo.environment["NOKTO_FAKE_AGENT"].map { [Fake(script: $0)] } ?? real
+  private static let own: [AgentTool] = ProcessInfo.processInfo.environment["NOKTO_FAKE_AGENT"].map { [Fake(script: $0)] } ?? real
   #else
-  public static let all: [AgentTool] = real
+  private static let own: [AgentTool] = real
   #endif
   private static let real: [AgentTool] = [Claude(), Codex()]
   /// Worked in a full run with the real tool: fix, proof, Keep, Undo, Stop. Everything else says Experimental until a real run of yours passes.
-  public static let tested: Set<String> = ["claude", "codex", "fake"]
+  public static let tested: Set<String> = ["claude", "codex"]
+  private static let lock = NSLock(); nonisolated(unsafe) private static var more: [AgentTool] = []
+  /// The ones that come with Nokto, then the ones you added.
+  public static var all: [AgentTool] { lock.lock(); defer { lock.unlock() }; return own + more }
+  static func use(_ l: [Added]) { lock.lock(); more = l.map(Acp.init); lock.unlock() }
   public static func find(_ id: String) -> AgentTool? { all.first { $0.id == id } }
 }
 
