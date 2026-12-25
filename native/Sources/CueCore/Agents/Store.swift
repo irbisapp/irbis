@@ -3,7 +3,7 @@ import Foundation
 
 /// What only Cue needs to know about a card.
 struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage(), queued: Double? = nil }
-public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, cards = true, cardsWidth = 360.0, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil; public init() {}
+public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil; public init() {}
   /// 1 to 8 agents at once, whatever the file says.
   public var limit: Int { min(8, max(1, agents)) } }
 
@@ -25,8 +25,9 @@ public final class Store {
   /// Written a moment later, so many small changes cost one write.
   func save(_ c: Card, _ p: Private) { let first = waiting.isEmpty; waiting[c.id] = Saved(card: c, more: p); if first { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.push() } } }
   private func push() { let w = waiting; waiting = [:]; for (id, s) in w { write(s, folder(id) + "/card.json") } }
-  func forget(_ id: String) { waiting[id] = nil }
   public func flush() { push(); disk.sync { writeLines() } }
+  /// Tossed in the last 7 days, and once started. They can still come back.
+  func tossed() -> [Saved] { TossBin(home: home + "/cards").tossed().compactMap { t in guard var s: Saved = Self.load(folder(t.id) + "/card.json"), s.card.startedAt != nil else { return nil }; s.card.state = .tossed; s.card.decidedAt = t.at.timeIntervalSince1970; return s } }
   func cards() -> [Saved] { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/cards")) ?? []).filter { !Disk.exists(folder($0) + "/tossed") }.compactMap { Self.load(folder($0) + "/card.json") }.sorted { $0.card.createdAt < $1.card.createdAt } }
 
   // ---- terminal tabs, one file per project ----

@@ -10,6 +10,12 @@ final class TermView: NSView, NSTextInputClient {
   var closed: () -> Bool = { false }
   var gotFocus: () -> Void = {}, link: (String) -> Void = { _ in }, hovered: (String?) -> Void = { _ in }, title = ""
   static let pad: CGFloat = 12
+  /// Errors on screen, told only when what is on screen may hold other ones.
+  var looked: (([Session.Spot]) -> Void)?; private var glancing = false, glanced: [Int] = []
+  private func glance() {
+    guard looked != nil, !glancing else { return }; glancing = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in guard let self else { return }; self.glancing = false; let k = self.session.errorView + [self.session.alternateScreen ? 1 : 0]; if k != self.glanced { self.glanced = k; self.looked?(self.session.spots().filter { $0.item.kind == .error }) } }
+  }
   private var scale: CGFloat { window?.backingScaleFactor ?? 2 }
 
   init(session: Session, renderer: Renderer, board: NSPasteboard, frame: NSRect) {
@@ -40,7 +46,7 @@ final class TermView: NSView, NSTextInputClient {
   @objc private func tick() { if dirty { drawNow(); quietFrames = 0 } else { quietFrames += 1; if quietFrames > 2 { frames?.isPaused = true; rest() } } }
   private func drawNow(force: Bool = false) {
     guard let layer, window != nil, !isHiddenOrHasHiddenAncestor else { dirty = true; return }; dirty = false; let all = force || forceNext; forceNext = false
-    if renderer.draw(session, into: layer, size: pixels, force: all, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; frames?.isPaused = false }
+    if renderer.draw(session, into: layer, size: pixels, force: all, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; frames?.isPaused = false } else { glance() }
   }
   private var pixels: CGSize { CGSize(width: (bounds.width * scale).rounded(.down), height: (bounds.height * scale).rounded(.down)) }
   func redraw() { drawNow(force: true) }

@@ -66,6 +66,14 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | 3. Real window and core loop, see-through on | 43 to 44 MB | 73 MB (one 40 MB print, not the 5 s burst) | 44 MB | 1.4 ms, 4 ms | 0.22 s | 0.06 to 0.15% | 60 MB, 44% CPU |
 | 4. Tabs, splits, search, links | 39 to 45 MB | 69 to 74 MB (one 40 MB print) | 40 to 45 MB | 1.2 to 2.0 ms, 5 to 6 ms | 0.25 s | 0.06% | 60 MB, 45% CPU |
 | 5. Parallel agents | 42 to 45 MB | 72 to 74 MB (one 40 MB print) | 44 to 47 MB | 0.4 to 2.5 ms, 5 to 9 ms | 0.26 s | 0.04% | 54 MB, 30% CPU |
+| UI refresh | 33 to 34 MB | 72 MB (one 40 MB print) | 36 MB | 1.1 to 1.3 ms, 4 to 10 ms | 0.21 s | 0.04% | 38 MB, 20% CPU |
+
+UI refresh, same day and Mac, other apps open. One run each, except `agents.py`:
+
+- 10 MB less at rest. The old cards were one layer each inside a scroll view, and the new list and details panel are one layer that draws only what you see
+- Four chatty agents first took 37% and 40% CPU, because the top bar and the agent's row were drawn again on every message. Now only when something they show is different. 20% after that, in one run
+- Printing: 126 MB/s. The marks in the margin look for errors at most about 7 times a second, and only when the screen moved
+- Startup, idle CPU and `load.py` were measured just before that last fix, not after it
 
 Step 5, on AC power, with your own Cue and other apps open (`perf/agents.py`, `perf/measure.py --path`, `perf/load.py native`):
 

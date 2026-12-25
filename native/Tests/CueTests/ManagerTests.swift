@@ -35,7 +35,7 @@ import XCTest
   func testACommandThatMayReachAServiceWaitsForAYes() async throws {
     try open(Self.buggy.merging(["load.js": "require('fs').appendFileSync(process.env.HOME + '/ran.txt', 'x')\nif (0) fetch('https://example.com')\nthrow new Error('load broke')\n"]) { $1 }); let e = error("node load.js", "Error: load broke"), ran = { [self] in Disk.read(home + "/ran.txt")?.count ?? 0 }
     var id = try await ask("Fix it [write a.txt x]", [e]), c = try await until(id, .needsMe); XCTAssertEqual(c.ask?.kind, .rerun); XCTAssertTrue(c.ask!.risk!.contains("load.js uses fetch")); XCTAssertEqual(ran(), 0); XCTAssertEqual(prompts, "")
-    m.decide(id, c.ask!.id, .deny); c = try await until(id, .done); XCTAssertEqual(c.proof?.note, "You chose not to run this command again"); XCTAssertEqual(ran(), 0); try await m.toss(id); XCTAssertNil(m.card(id))
+    m.decide(id, c.ask!.id, .deny); c = try await until(id, .done); XCTAssertEqual(c.proof?.note, "You chose not to run this command again"); XCTAssertEqual(ran(), 0); try await m.toss(id); XCTAssertEqual(m.card(id)?.state, .tossed)
     id = try await ask("Fix it [write a.txt x]", [e]); c = try await until(id, .needsMe); m.decide(id, c.ask!.id, .once); c = try await until(id, .done); XCTAssertEqual(c.proof?.state, .broken); XCTAssertEqual(ran(), 2, "one yes covers before and after")
   }
   func testAFalseClaimShowsAsFailed() async throws {
@@ -100,6 +100,12 @@ import XCTest
   }
   func testASecretInTwoPiecesNeverReachesTheLogOnDisk() async throws {
     try open(); let id = try await ask("Print [halves PASSWORD=hunter22x and ghp_Abcdefgh1234567890Abcd]"); try await until(id, .done); m.store.flush(); let raw = try XCTUnwrap(Disk.read(m.store.folder(id) + "/log.jsonl")); XCTAssertTrue(raw.contains("PASSWORD=[hidden] and [hidden]"), raw); XCTAssertFalse(raw.contains("hunt") || raw.contains("ghp_"), raw)
+  }
+  func testATossedAgentCanComeBackAlsoAfterARestart() async throws {
+    try open(); let id = try await ask("Go [write notes.txt new]"); try await until(id, .done); let whole = await m.wholeDiff(id); XCTAssertTrue(whole.contains("+new"), whole); try await m.toss(id); XCTAssertEqual(m.cards(dir).map(\.state), [.tossed]); XCTAssertEqual(file("notes.txt"), "hello\n")
+    m.shutdown(); m = Manager(Store(home + "/data")); await m.restore(); XCTAssertEqual(m.card(id)?.state, .tossed); let later = await m.wholeDiff(id); XCTAssertTrue(later.contains("+new"), later)
+    try await m.bringBack(id); XCTAssertEqual(m.card(id)?.state, .done); let r = try await m.keep(id); XCTAssertNil(r); XCTAssertEqual(file("notes.txt")?.trimmingCharacters(in: .newlines), "new")
+    let q = try await ask("Remove me [sleep 60000]"); m.setLimit(1); let w = try await ask("Never started"); try await m.toss(w); XCTAssertNil(m.card(w), "an agent that never ran leaves nothing behind"); await m.stop(q)
   }
   func testFailuresSayWhy() async throws { try open(); let c = try await until(try await ask("Go [fail You have hit your usage limit]"), .failed); XCTAssertEqual(c.failure?.kind, .limit) }
 

@@ -9,6 +9,8 @@ public final class Project {
   public private(set) var git: RepoInfo?, ready = false
   /// Changed files with paths relative to this folder.
   public private(set) var status: [(code: String, path: String)] = []
+  /// Folders and files git ignores. A whole ignored folder is one entry.
+  public private(set) var ignored: Set<String> = []
   public var changed: (() -> Void)?
   private var stream: FSEventStreamRef?, reading = false, again = false; private let q = DispatchQueue(label: "cue.project", qos: .userInitiated)
   public init(_ dir: String) throws { var d: ObjCBool = false; guard let r = Disk.real(dir), FileManager.default.fileExists(atPath: r, isDirectory: &d), d.boolValue else { throw Problem("That folder is not there anymore.") }; path = r; watch() }
@@ -25,7 +27,8 @@ public final class Project {
     if reading { again = true; return }; reading = true; let p = path
     q.async { [weak self] in
       let r = try? RepoInfo.read(p), sub = r.flatMap { Disk.relative(p, to: $0.root) } ?? "", s = (r?.status ?? []).compactMap { e in (sub.isEmpty ? e.path : Disk.relative(e.path, to: sub)).map { (code: e.code.trimmingCharacters(in: .whitespaces), path: $0) } }
-      DispatchQueue.main.async { guard let self else { return }; self.git = r; self.status = s; self.ready = true; self.reading = false; self.changed?(); if self.again { self.again = false; self.refresh() } }
+      let ig = r == nil ? [] : Set(((try? Git.zlist(p, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory"])) ?? []).map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
+      DispatchQueue.main.async { guard let self else { return }; self.git = r; self.ignored = ig; self.status = s; self.ready = true; self.reading = false; self.changed?(); if self.again { self.again = false; self.refresh() } }
     }
   }
   private func inside(_ rel: String) throws -> String { guard let r = Disk.real(rel.isEmpty ? path : path + "/" + rel), Disk.relative(r, to: path) != nil else { throw Problem("That is outside the project.") }; return r }
@@ -46,15 +49,36 @@ public final class Project {
   public func setUpGit() throws { try Git.text(path, ["init"]) }
 }
 
+/// One row of the file list.
+public struct FileRow: Equatable {
+  public enum Kind: Equatable { case changed(String), entry(String?), hidden(Int), gap }
+  public var kind: Kind, entry: Entry, depth = 0
+  /// The letter git status is shown with.
+  public static func letter(_ code: String) -> String { let c = code.replacingOccurrences(of: " ", with: ""); if ["UU", "AA", "DD", "AU", "UA", "DU", "UD"].contains(c) { return "!" }; if c.hasPrefix("?") || c.hasPrefix("A") { return "A" }; if c.hasPrefix("R") || c.hasPrefix("C") { return "R" }; return c.contains("D") ? "D" : "M" }
+}
+extension Project {
+  /// Changed files first, then the folders. In each folder, dotfiles and ignored folders wait behind one row.
+  public func rows(open: Set<String>, shown: Set<String>) throws -> [FileRow] {
+    let codes = Dictionary(status.map { ($0.path, FileRow.letter($0.code)) }, uniquingKeysWith: { a, _ in a })
+    var out = status.prefix(300).map { s in let d = s.path.hasSuffix("/"), p = d ? String(s.path.dropLast()) : s.path; return FileRow(kind: .changed(FileRow.letter(s.code)), entry: Entry(path: p, name: (p as NSString).lastPathComponent, dir: d)) }
+    if !out.isEmpty { out.append(FileRow(kind: .gap, entry: Entry(path: "", name: "", dir: false))) }
+    func go(_ dir: String, _ n: Int) throws {
+      let all = try list(dir), quiet = { (e: Entry) in e.name.hasPrefix(".") || (e.dir && self.ignored.contains(e.path)) }; func put(_ e: Entry) { out.append(FileRow(kind: .entry(codes[e.path] ?? codes[e.path + "/"]), entry: e, depth: n)); if e.dir, open.contains(e.path) { try? go(e.path, n + 1) } }
+      all.filter { !quiet($0) }.forEach(put); let q = all.filter(quiet); if !q.isEmpty { out.append(FileRow(kind: .hidden(q.count), entry: Entry(path: dir, name: "\(q.count) hidden", dir: true), depth: n)); if shown.contains(dir) { q.forEach(put) } }
+    }
+    try go("", 0); return out
+  }
+}
+
 /// One row of a diff, ready to show.
-public struct DiffRow: Equatable { public enum Kind { case file, hunk, add, del, same }; public var kind: Kind, number: Int? = nil, text: String
+public struct DiffRow: Equatable { public enum Kind { case file, hunk, add, del, same }; public var kind: Kind, number: Int? = nil, old: Int? = nil, text: String
   private static let hunk = Rx(#"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)"#), name = Rx(#" "?b/(.+?)"?$"#)
   public static func rows(_ d: String) -> [DiffRow] {
     var out: [DiffRow] = [], a = 0, b = 0, body = false; var lines = d.components(separatedBy: "\n"); if lines.last == "" { lines.removeLast() }
     for l in lines {
-      if l.hasPrefix("diff ") { body = false; out.append(DiffRow(kind: .file, text: name.match(l)?[1] ?? l)) } else if let h = hunk.match(l) { body = true; a = Int(h[1]!)!; b = Int(h[2]!)!; let t = h[3]!.trimmingCharacters(in: .whitespaces); out.append(DiffRow(kind: .hunk, text: t.isEmpty ? "⋯" : t)) }
+      if l.hasPrefix("diff ") { body = false; out.append(DiffRow(kind: .file, text: name.match(l)?[1] ?? l)) } else if let h = hunk.match(l) { body = true; a = Int(h[1]!)!; b = Int(h[2]!)!; let t = h[3]!.trimmingCharacters(in: .whitespaces); out.append(DiffRow(kind: .hunk, number: b, text: t.isEmpty ? "⋯" : t)) }
       else if !body { for (p, t) in [("new file", "New file"), ("deleted file", "Deleted file"), ("Binary", "Binary file changed"), ("rename from ", "Renamed from " + l.dropFirst(12)), ("rename to ", "Renamed to " + l.dropFirst(10))] where l.hasPrefix(p) { out.append(DiffRow(kind: .hunk, text: t)) } }
-      else if l.hasPrefix("+") { out.append(DiffRow(kind: .add, number: b, text: String(l.dropFirst()))); b += 1 } else if l.hasPrefix("-") { out.append(DiffRow(kind: .del, number: a, text: String(l.dropFirst()))); a += 1 } else if l.hasPrefix(" ") { out.append(DiffRow(kind: .same, number: b, text: String(l.dropFirst()))); a += 1; b += 1 }
+      else if l.hasPrefix("+") { out.append(DiffRow(kind: .add, number: b, text: String(l.dropFirst()))); b += 1 } else if l.hasPrefix("-") { out.append(DiffRow(kind: .del, number: a, text: String(l.dropFirst()))); a += 1 } else if l.hasPrefix(" ") { out.append(DiffRow(kind: .same, number: b, old: a, text: String(l.dropFirst()))); a += 1; b += 1 }
     }
     return out
   }

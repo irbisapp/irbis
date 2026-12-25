@@ -13,7 +13,7 @@ final class Point: Pane {
   init(_ t: [Target], models m: [Model], recents r: [String], wanted w: String?, none n: String?) {
     targets = t; models = m; recents = r; wanted = w; none = n; super.init()
     for (l, c, w) in [(shade, NSColor.clear, 0), (marked, NSColor.clear, 0), (brackets, T.text, 1.5)] as [(CAShapeLayer, NSColor, CGFloat)] { l.fillColor = nil; l.strokeColor = c.cgColor; l.lineWidth = w; l.lineJoin = .miter; l.actions = ["path": NSNull(), "bounds": NSNull(), "position": NSNull()]; layer?.addSublayer(l) }; marked.fillColor = T.white(0.07).cgColor; shade.fillColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.36).cgColor; shade.fillRule = .evenOdd
-    addSubview(hint); hint.text = t.isEmpty ? "Nothing to point at here. Select text in the terminal first, or show the sidebar." : "**Click** or **Enter** to pick. **Shift** adds more. **Esc** leaves."
+    addSubview(hint); hint.text = t.isEmpty ? "Nothing to point at here. Select text in the terminal first, or open the left panel." : "**Click** or **Enter** to pick. **Shift** adds more. **Esc** leaves."
     if t.first?.item.kind == .text { hot = 0; picks = [0] } else if let f = t.first, f.item.kind != .path { hot = 0 }
     setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Point mode")
   }
@@ -30,7 +30,7 @@ final class Point: Pane {
   }
   /// Called when the request box would have to cover what was picked.
   var noRoom: ((Item) -> Void)?
-  func pick(like i: Item) { if let n = targets.firstIndex(where: { $0.item.kind == i.kind && $0.item.label == i.label }) { pick(n, false) } }
+  func pick(like i: Item, at r: NSRect? = nil) { let same = targets.indices.filter { targets[$0].item.kind == i.kind && targets[$0].item.label == i.label }; if let n = same.first(where: { k in r.map { abs(targets[k].rect.midY - $0.midY) < 3 } ?? true }) ?? same.first { pick(n, false) } }
   /// Rectangles that do not overlap, so the holes in the shade never cancel out.
   private static func apart(_ r: [NSRect]) -> [NSRect] { var o: [NSRect] = []; for var x in r { for y in o where x.intersects(y) { if x.minY >= y.minY { let d = min(x.height, y.maxY - x.minY); x.origin.y += d; x.size.height -= d } else { x.size.height = max(0, y.minY - x.minY) } }; if x.height > 0 { o.append(x) } }; return o }
   private func pick(_ i: Int, _ add: Bool) { hot = i; if !add { picks = [i] } else if let n = picks.firstIndex(of: i) { picks.remove(at: n) } else { picks.append(i) }; mark() }
@@ -69,7 +69,7 @@ final class Hint: Pane {
 /// The request box: what you picked, what should happen, who does it, and three quick ideas.
 final class Say: Pane {
   private let input = Field("What should happen?", size: 15, label: "Request"), models: [Model], recents: [String], none: String?; private var ideas: [Button] = [], names: [String] = [], n = 0, idea = 0, recent = -1, context = ""
-  private lazy var who = Button("", .ghost) { [weak self] in self?.menuUp() }; private lazy var enter = Button("↵", .ghost, label: "Start") { [weak self] in self?.send() }
+  private lazy var who = Button("", .ghost) { [weak self] in self?.menuUp() }; private lazy var enter = Button("", .ghost, picture: T.icon("corner-down-left", T.dim), label: "Start") { [weak self] in self?.send() }
   var go: (String, Model) -> Void = { _, _ in }, leave: () -> Void = {}, move: (UInt16) -> Void = { _ in }, add: () -> Void = {}
   init(models m: [Model], recents r: [String], wanted: String?, none x: String?) {
     models = m; recents = r; none = x; super.init(); fill = T.float; layer?.cornerRadius = 10; layer?.shadowOpacity = 0.5; layer?.shadowRadius = 18; layer?.shadowOffset = CGSize(width: 0, height: 6); n = m.firstIndex { $0.key == wanted } ?? 0; [input, who, enter].forEach(addSubview); who.isHidden = m.isEmpty; model()

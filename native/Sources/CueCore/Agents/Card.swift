@@ -25,7 +25,7 @@ public struct Failure: Codable, Equatable { public enum Kind: String, Codable { 
 public struct LogLine: Codable, Equatable { public enum Kind: String, Codable { case info, text, tool, output, error, you }; public var at: Double, kind: Kind, text: String }
 
 public struct Card: Codable, Equatable {
-  public enum State: String, Codable { case queued, working, needsMe, done, failed, kept }
+  public enum State: String, Codable { case queued, working, needsMe, done, failed, kept, tossed }
   public var id: String, project: String, state = State.queued, kind: TaskKind, request: String, items: [Item], model: Model
   /// The model the tool reported. Until then the card shows the one you asked for.
   public var reported = false, requested: String, action: String? = nil, files: [FileChange] = [], overlaps: [String] = [], leftOut: [LeftOut] = [], notices: [String] = [], summary: String? = nil, answer: String? = nil, usage: Usage? = nil, checks = CheckResult(), proof: Proof? = nil, ask: Ask? = nil, failure: Failure? = nil, conflicts: [String]? = nil, position: Int? = nil, waitsForMemory: Bool? = nil

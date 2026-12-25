@@ -3,7 +3,9 @@ import CueCore
 
 /// The terminals of one project: a strip of tabs, and splits inside each tab.
 @MainActor final class Deck: Pane {
-  private let store: Store, clip: NSPasteboard, always: Bool, strip = Strip(), address = Hint(), history: History
+  private let store: Store, clip: NSPasteboard, always: Bool, strip = Strip(), address = Hint(), runs = RunStrip(), history: History; private(set) var margins: [String: Margin] = [:]; var runStrip: RunStrip { runs }
+  /// A mark in the margin was clicked.
+  var point: (Item, NSRect) -> Void = { _, _ in }
   private(set) var tabs = Tabs(list: [], active: "", pane: ""), terms: [String: TermView] = [:], bars: [Divider] = [], find: Find?, opened: [String] = []
   private var project = "", born: [String: Date] = [:], dead: Set<String> = []
   var toast: (String, Bool) -> Void = { _, _ in }, titled: (String) -> Void = { _ in }
@@ -13,7 +15,7 @@ import CueCore
   var visible: [TermView] { tab.map { tabs.list[$0].root.leaves.compactMap { terms[$0.id] } } ?? [] }
 
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
-    store = s; clip = c; always = a; history = History(s.home + "/history.jsonl"); super.init(); addSubview(strip); address.isHidden = true; addSubview(address)
+    store = s; clip = c; always = a; history = History(s.home + "/history.jsonl"); super.init(); addSubview(strip); address.isHidden = true; addSubview(address); addSubview(runs); runs.isHidden = true; runs.hint = !s.settings.pointed; runs.jump = { [unowned self] at in guard let (id, _) = terms.first(where: { $0.value.session.jump(to: at) }) else { return false }; if let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }), tabs.list[i].id != tabs.active { go(i) }; return true }
     strip.pick = { [unowned self] in go($0) }; strip.close = { [unowned self] in closeTab($0) }; strip.add = { [unowned self] in newTab() }
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -27,17 +29,19 @@ import CueCore
   /// Ends every shell of this project.
   func shut() { closeFind(); for id in Array(terms.keys) { drop(id) } }
   func quit() { shut(); history.flush() }
-  private func drop(_ id: String) { guard let v = terms.removeValue(forKey: id) else { return }; history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); v.session.hangUp(); v.removeFromSuperview() }
+  private func drop(_ id: String) { guard let v = terms.removeValue(forKey: id) else { return }; history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); v.session.hangUp(); v.removeFromSuperview(); margins.removeValue(forKey: id)?.removeFromSuperview() }
 
   // ---- shells ----
 
   /// Restored tabs start their shell when they are first shown.
   private func make(_ id: String, _ folder: String?, _ r: NSRect) {
     let s = Session(cols: 80, rows: 24), v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
+    let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
+    v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } }
     v.gotFocus = { [weak self] in self?.focused(id) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
     v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
     s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in self?.told(id) }
-    s.commandStarted = { [weak self] c, d in self?.history.start(id, c, d) }; s.commandEnded = { [weak self] in self?.history.end(id, $0) }
+    s.commandStarted = { [weak self] c, d, at in self?.history.start(id, c, d, at: at) }; s.commandEnded = { [weak self] in self?.history.end(id, $0); if self?.tabs.pane == id { self?.recent() } }
     s.ended = { [weak self, weak v] code in
       guard let self, self.terms[id] === v else { return }; self.history.end(id, nil)
       // The last terminal stays, and so does one that failed at once, so you can read why.
@@ -51,20 +55,27 @@ import CueCore
     guard let v = terms[id], let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }) else { return }; var t = tabs.list[i]; let f = v.session.cwd
     if let f { t.root = t.root.map(id) { _ in .term(id: id, folder: f) } ?? t.root }; if t.id != tabs.active || tabs.pane == id { t.title = name(v) }; if t != tabs.list[i] { tabs.list[i] = t; strip.show(tabs); save() }
   }
+  /// How the last command went before, from the history.
+  private func recent() {
+    guard let l = term?.session.lastRun else { return runs.show("", []) }
+    history.runs(l.command, l.cwd) { [weak self] r in guard let self, let n = self.term?.session.lastRun, n == l else { return }; self.runs.show(l.command, r) }
+  }
+  func pointed() { runs.hint = false }
   private func name(_ v: TermView) -> String { let c = v.session.lastCommand, run = c?.exit == nil ? c?.command.split(whereSeparator: \.isWhitespace).prefix(2).joined(separator: " ") : nil; return String((run?.isEmpty == false ? run! : (v.session.cwd as NSString?)?.lastPathComponent ?? "Terminal").prefix(60)) }
   private func save() { if !project.isEmpty { store.save(tabs, project) } }
-  private func focused(_ id: String) { guard tabs.pane != id, visible.contains(where: { $0 === terms[id] }) else { return }; tabs.pane = id; closeFind(); titled(terms[id]?.title ?? ""); told(id); save() }
+  private func focused(_ id: String) { guard tabs.pane != id, visible.contains(where: { $0 === terms[id] }) else { return }; tabs.pane = id; closeFind(); titled(terms[id]?.title ?? ""); told(id); recent(); save() }
 
   // ---- tabs and splits ----
 
-  private func show() { closeFind(); place(); strip.show(tabs); save(); titled(term?.title ?? ""); focus() }
+  private func show() { closeFind(); place(); strip.show(tabs); save(); titled(term?.title ?? ""); recent(); focus() }
   func focus() { if let t = term, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(t) } }
   func place() {
-    strip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 36); guard bounds.width > 60, bounds.height > 60, let i = tab else { return }
-    let p = tabs.list[i].root.place(NSRect(x: 0, y: 36, width: bounds.width, height: bounds.height - 36)), folders = Dictionary(uniqueKeysWithValues: tabs.list[i].root.leaves.map { ($0.id, $0.folder) })
+    // The run strip lies in the empty edge below the terminal, whose place never changes. So it can come and go without a resize.
+    let top: CGFloat = tabs.list.count > 1 ? 36 : 0; strip.isHidden = top == 0; strip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 36); runs.frame = NSRect(x: 0, y: bounds.height - RunStrip.height - 2, width: bounds.width, height: RunStrip.height); guard bounds.width > 60, bounds.height > 60, let i = tab else { return }
+    let p = tabs.list[i].root.place(NSRect(x: 0, y: top, width: bounds.width, height: bounds.height - top - 12)), folders = Dictionary(uniqueKeysWithValues: tabs.list[i].root.leaves.map { ($0.id, $0.folder) })
     // Taken out of the window, not just hidden: macOS keeps the picture of a hidden view, about 10 MB each.
-    for (id, v) in terms where folders[id] == nil && v.superview != nil { v.removeFromSuperview() }
-    for (id, r) in p.terms { if let v = terms[id] { if v.frame != r { v.frame = r }; if v.superview == nil { addSubview(v, positioned: .below, relativeTo: nil) } } else { make(id, folders[id] ?? nil, r) } }
+    for (id, v) in terms where folders[id] == nil && v.superview != nil { v.removeFromSuperview(); margins[id]?.removeFromSuperview() }
+    for (id, r) in p.terms { if let v = terms[id] { if v.frame != r { v.frame = r }; if v.superview == nil { addSubview(v, positioned: .below, relativeTo: nil) }; if let g = margins[id] { if g.superview == nil { addSubview(g, positioned: .above, relativeTo: v) }; g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height) } } else { make(id, folders[id] ?? nil, r) } }
     while bars.count > p.bars.count { bars.removeLast().removeFromSuperview() }; while bars.count < p.bars.count { let d = Divider(); bars.append(d); addSubview(d, positioned: .below, relativeTo: strip) }
     for (d, b) in zip(bars, p.bars) { d.row = b.row; d.frame = b.rect.insetBy(dx: b.row ? -3 : 0, dy: b.row ? 0 : -3); d.moved = { [unowned self] q, end in let q = convert(q, from: nil), at = b.row ? (q.x - b.whole.minX) / b.whole.width : (q.y - b.whole.minY) / b.whole.height; if let i = tab { tabs.list[i].root = tabs.list[i].root.resized(b.path[...], at); place(); if end { save() } } } }
     putFind()
@@ -115,11 +126,11 @@ final class Strip: Pane {
   var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }, add: () -> Void = {}
   private var items: [(tab: Button, close: Button)] = [], now = Tabs(list: [], active: "", pane: ""), over = -1
   private lazy var plus = Button("", .ghost, label: "New tab") { [weak self] in self?.add() }
-  override init() { super.init(); plus.picture = T.icon("build", 14, T.dim); plus.toolTip = "New tab  ⌘T"; addSubview(plus); setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityLabel("Terminal tabs") }
+  override init() { super.init(); plus.picture = T.icon("plus", T.dim); plus.toolTip = "New tab  ⌘T"; addSubview(plus); setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityLabel("Terminal tabs") }
   required init?(coder: NSCoder) { fatalError() }
   func show(_ t: Tabs) {
     now = t; while items.count > t.list.count { let i = items.removeLast(); i.tab.removeFromSuperview(); i.close.removeFromSuperview() }
-    while items.count < t.list.count { let k = items.count, b = Button("", .row) { [unowned self] in pick(k) }, c = Button("", .ghost) { [unowned self] in close(k) }; c.picture = T.icon("close", 10, T.dim); b.hover = { [unowned self] in over = k; lay() }; b.unhover = { [unowned self] in if over == k { over = -1; lay() } }; b.setAccessibilityRole(.radioButton); addSubview(b); addSubview(c); items.append((b, c)) }
+    while items.count < t.list.count { let k = items.count, b = Button("", .row) { [unowned self] in pick(k) }, c = Button("", .ghost) { [unowned self] in close(k) }; c.picture = T.icon("x", T.dim, 12); b.hover = { [unowned self] in over = k; lay() }; b.unhover = { [unowned self] in if over == k { over = -1; lay() } }; b.setAccessibilityRole(.radioButton); addSubview(b); addSubview(c); items.append((b, c)) }
     for (i, x) in t.list.enumerated() { let on = x.id == t.active; items[i].tab.title = x.title; items[i].tab.on = on && t.list.count > 1; items[i].tab.color = on ? T.text : T.dim; items[i].tab.setAccessibilityValue(on ? 1 : 0); items[i].close.setAccessibilityLabel("Close \(x.title)") }; lay()
   }
   private func lay() {
@@ -137,7 +148,7 @@ final class Find: Pane {
   private lazy var down = Button("", .ghost, label: "Newer match") { [weak self] in self?.step(false) }
   private lazy var x = Button("", .ghost, label: "Close search") { [weak self] in self?.done() }
   init(_ s: Session) {
-    self.s = s; super.init(); fill = T.rgb(0x2C2C2C); layer?.cornerRadius = 10; layer?.shadowOpacity = 0.4; layer?.shadowRadius = 12; layer?.shadowOffset = CGSize(width: 0, height: 4); up.picture = T.icon("up", 12, T.dim); down.picture = T.icon("down", 12, T.dim); x.picture = T.icon("close", 11, T.dim); [input, up, down, x].forEach(addSubview)
+    self.s = s; super.init(); fill = T.rgb(0x2C2C2C); layer?.cornerRadius = 10; layer?.shadowOpacity = 0.4; layer?.shadowRadius = 12; layer?.shadowOffset = CGSize(width: 0, height: 4); up.picture = T.icon("chevron-up", T.dim); down.picture = T.icon("chevron-down", T.dim); x.picture = T.icon("x", T.dim); [input, up, down, x].forEach(addSubview)
     input.typed = { [unowned self] in s.find(input.stringValue) { [weak self] in self?.tell($0, $1) } }
     input.key = { [unowned self] c, f in switch c { case #selector(NSResponder.insertNewline(_:)): step(!f.contains(.shift)); return true; case #selector(NSResponder.cancelOperation(_:)): done(); return true; case #selector(NSResponder.moveUp(_:)): step(true); return true; case #selector(NSResponder.moveDown(_:)): step(false); return true; default: return false } }
   }

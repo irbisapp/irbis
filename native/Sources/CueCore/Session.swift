@@ -32,7 +32,7 @@ public final class Session {
   // Commands and folders, as told by the shell. See Blocks.swift.
   private var carry = Data(), typed = "", blocks: [Block] = [], folder: String?
   /// On the main thread, after a command starts or ends or the folder changes.
-  public var shellChanged: (() -> Void)?, commandStarted: ((String, String?) -> Void)?, commandEnded: ((Int32) -> Void)?
+  public var shellChanged: (() -> Void)?, commandStarted: ((String, String?, Double) -> Void)?, commandEnded: ((Int32) -> Void)?
 
   public init(cols: UInt16, rows n: UInt16, theme: Theme = .cue, scrollbackBytes: Int = 10_000_000) {
     self.cols = cols; rowCount = n
@@ -66,7 +66,7 @@ public final class Session {
 
   // ---- commands ----
 
-  final class Block { var start: GhosttyTrackedGridRef?, end: GhosttyTrackedGridRef?, command: String, cwd: String?, exit: Int32?; init(_ c: String, _ d: String?) { command = c; cwd = d } }
+  final class Block { var start: GhosttyTrackedGridRef?, end: GhosttyTrackedGridRef?, command: String, cwd: String?, exit: Int32?; let at = Date().timeIntervalSince1970; init(_ c: String, _ d: String?) { command = c; cwd = d } }
   private func drop(_ b: Block) { if let r = b.start { ghostty_tracked_grid_ref_free(r) }; if let r = b.end { ghostty_tracked_grid_ref_free(r) } }
   private func write(_ b: UnsafeRawBufferPointer, _ r: Range<Int>) { if !r.isEmpty { ghostty_terminal_vt_write(t, b.baseAddress!.assumingMemoryBound(to: UInt8.self) + r.lowerBound, r.count) } }
   /// Passes output on, and stops at each mark from the shell to note where the cursor is.
@@ -93,7 +93,7 @@ public final class Session {
   private func mark(_ m: String) {
     if m.hasPrefix("633;E;") { typed = String(m.dropFirst(6)); for x in Self.hex.all(typed) { typed = typed.replacingOccurrences(of: x[0]!, with: String(UnicodeScalar(UInt8(x[1]!, radix: 16)!))) }; typed = typed.replacingOccurrences(of: "\\\\", with: "\\"); return }
     if m.hasPrefix("7;file://") { let r = m.dropFirst(9); if let i = r.firstIndex(of: "/") { let p = String(r[i...]); folder = p.removingPercentEncoding ?? p } }
-    else if m == "133;C" { let b = Block(typed, folder); b.start = here(); blocks.append(b); typed = ""; DispatchQueue.main.async { [weak self] in self?.commandStarted?(b.command, b.cwd) } }
+    else if m == "133;C" { let b = Block(typed, folder); b.start = here(); blocks.append(b); typed = ""; DispatchQueue.main.async { [weak self] in self?.commandStarted?(b.command, b.cwd, b.at) } }
     else if m.hasPrefix("133;D"), let b = blocks.last, b.end == nil { b.end = here(); let c = Int32(m.dropFirst(6)) ?? 0; b.exit = c; DispatchQueue.main.async { [weak self] in self?.commandEnded?(c) } } else { return }
     // `clear` or very long output can remove a start. The end still matters, and so does a command that is running.
     let last = blocks.last; blocks = blocks.filter { b in let keep = row(b.start) != nil || (b.end != nil ? row(b.end) != nil : b === last); if !keep { drop(b) }; return keep }; while blocks.count > 300 { drop(blocks.removeFirst()) }
@@ -104,6 +104,16 @@ public final class Session {
   public var cwd: String? { locked { folder } }
   /// The last command: what was typed and how it ended. No exit code while it still runs.
   public var lastCommand: (command: String, exit: Int32?)? { locked { blocks.last.map { ($0.command, $0.exit) } } }
+
+  /// The command that ended last, with its folder.
+  public var lastRun: (command: String, cwd: String)? { locked { blocks.last { $0.exit != nil && $0.cwd != nil && !$0.command.isEmpty }.map { ($0.command, $0.cwd!) } } }
+  /// Changes only when what is on screen may hold other errors. Typing at the prompt does not change it.
+  public var errorView: [Int] { locked { var b = GhosttyTerminalScrollbar(), y: UInt16 = 0; check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &b)); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y)); return [Int(b.offset), Int(b.total), Int(y), Int(cols), Int(rowCount), blocks.count, Int(blocks.last?.exit ?? -1)] } }
+  /// Scrolls to the output of the command that started at this moment. False when it is gone.
+  public func jump(to at: Double) -> Bool {
+    let ok: Bool = locked { guard let b = blocks.last(where: { $0.at == at }), let y = row(b.start) else { return false }; var bar = GhosttyTerminalScrollbar(); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar)); var v = GhosttyTerminalScrollViewport(); v.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA; v.value.delta = max(0, y - 1) - Int(bar.offset); check(ghostty_terminal_scroll_viewport(t, v)); return true }
+    if ok { changed?() }; return ok
+  }
 
   /// Screen rows joined back into the lines the program printed, with the rows each one covers.
   private func text(_ from: Int, _ to: Int) -> (text: [String], rows: [ClosedRange<Int>]) {

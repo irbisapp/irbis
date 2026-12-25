@@ -6,7 +6,7 @@ enum T {
   static func rgb(_ v: UInt32, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: a) }
   static let text = rgb(0xF5F5F5), dim = rgb(0xA0A0A0), quiet = rgb(0x7A7A7A), solid = rgb(0x0A0A0A), blue = rgb(0x4C9AFF), green = rgb(0x3DD68C), red = rgb(0xFF5A4A), yellow = rgb(0xF5C542), orange = rgb(0xFF8A3D), gray = rgb(0x8A8A8A)
   static func white(_ a: CGFloat) -> NSColor { NSColor(srgbRed: 1, green: 1, blue: 1, alpha: a) }
-  static let border = white(0.09), line = white(0.17), hover = white(0.07), card = white(0.045), panel = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.3), page = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.25), float = rgb(0x121212), sunk = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
+  static let border = white(0.09), line = white(0.17), hover = white(0.07), card = white(0.045), panel = white(0.045), page = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.42), float = rgb(0x121212), sunk = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
   static func ui(_ s: CGFloat = 13, medium: Bool = false) -> NSFont { NSFont(name: medium ? "Geist-Medium" : "Geist-Regular", size: s) ?? .systemFont(ofSize: s, weight: medium ? .medium : .regular) }
   static func mono(_ s: CGFloat = 12) -> NSFont { NSFont(name: "GeistMono-Regular", size: s) ?? .monospacedSystemFont(ofSize: s, weight: .regular) }
   static let fast = 0.14, launch = 0.23, ease = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
@@ -26,10 +26,6 @@ enum T {
   static func draw(_ s: NSAttributedString, _ r: NSRect) { s.draw(with: r, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine]) }
 
   // ---- pictures ----
-  private static let shapes: [String: String] = [
-    "fix": #"<path d="M10.5 2.5a3 3 0 0 0-3.8 3.8L2.5 10.5a1.8 1.8 0 0 0 2.5 2.5L9.2 8.8A3 3 0 0 0 13 5l-1.9 1.9-2-2z"/>"#, "build": #"<path d="M8 3v10M3 8h10"/>"#, "test": #"<path d="M3 8.5l3.5 3.5L13 4.5"/>"#,
-    "explain": #"<circle cx="8" cy="8" r="5.5"/><path d="M6.5 6.5a1.5 1.5 0 1 1 2 1.5c-.4.2-.5.5-.5 1M8 11v.1"/>"#, "chevron": #"<path d="M6 4l4 4-4 4"/>"#, "up": #"<path d="M4 10l4-4 4 4"/>"#, "down": #"<path d="M4 6l4 4 4-4"/>"#, "close": #"<path d="M4 4l8 8M12 4l-8 8"/>"#,
-    "file": #"<path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3"/>"#, "other": #"<rect x="3" y="3" width="10" height="10" rx="2.5"/><circle cx="8" cy="8" r="1.5"/>"#]
   private static var made: [String: NSImage] = [:]
   /// Drawn once at the size it is shown, then kept as plain pixels.
   private static func bake(_ key: String, _ w: CGFloat, _ make: () -> NSImage?) -> NSImage? {
@@ -37,15 +33,15 @@ enum T {
     rep.size = NSSize(width: w, height: w); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep); NSGraphicsContext.current?.imageInterpolation = .high
     let s = from.size, f = w / max(s.width, s.height); from.draw(in: NSRect(x: (w - s.width * f) / 2, y: (w - s.height * f) / 2, width: s.width * f, height: s.height * f)); NSGraphicsContext.restoreGraphicsState(); let i = NSImage(size: rep.size); i.addRepresentation(rep); made[k] = i; return i
   }
-  static func icon(_ n: String, _ w: CGFloat = 14, _ c: NSColor = text) -> NSImage? {
+  static func icon(_ n: String, _ c: NSColor = text, _ w: CGFloat = 16) -> NSImage? {
     let p = c.usingColorSpace(.sRGB)!, hex = String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255))
-    return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16" fill="none" stroke="\#(hex)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">\#(shapes[n]!)</svg>"#.utf8)) }
+    return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="\#(hex)" stroke-width="\#(1.5 * Icons.box / w)" stroke-linecap="round" stroke-linejoin="round">\#(Icons.shapes[n]!)</svg>"#.utf8)) }
   }
   /// "CUE", w points wide, in the middle of a square w points high. The drawing is one file: Resources/brand/wordmark.svg.
   static func wordmark(_ w: CGFloat) -> NSImage? { bake("wordmark", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) } } }
   /// Company logos as they come. Never redrawn, never tinted.
   static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? {
-    guard m != .other else { return icon("other", w) }; let zoom: CGFloat = m == .openai ? 1.75 : 1
+    guard m != .other else { return icon("bot", dim, w) }; let zoom: CGFloat = m == .openai ? 1.75 : 1
     return bake("logo \(m.rawValue)", w) { guard let u = Bundle.main.resourceURL, let i = NSImage(contentsOf: u.appendingPathComponent("logos/\(m.rawValue)." + (m == .deepseek ? "png" : "svg"))) else { return nil }; if zoom == 1 { return i }
       // This file has wide empty edges. Show its middle.
       let s = i.size, o = NSImage(size: NSSize(width: s.width / zoom, height: s.height / zoom), flipped: false) { r in i.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)); return true }; return o }
@@ -116,36 +112,56 @@ final class Field: NSTextField, NSTextFieldDelegate {
 class Rows: Pane {
   var count = 0 { didSet { clamp(); needsDisplay = true } }
   var rowH: CGFloat = 26, bottom: CGFloat = 0
-  private(set) var offset: CGFloat = 0; private var over = -1, bar: DispatchWorkItem?, barShown = false
-  var clickable: Bool { true }
-  func drawRow(_ i: Int, _ r: NSRect) {}; func label(_ i: Int) -> String { "" }; func open(_ i: Int) {}; func scrolled() {}
-  private var most: CGFloat { max(0, CGFloat(count) * rowH + bottom - bounds.height) }
+  /// Where each row starts, and where the last one ends. nil when all rows are `rowH` high.
+  private var tops: [CGFloat]?
+  func set(heights h: [CGFloat]) { var t: [CGFloat] = [0]; t.reserveCapacity(h.count + 1); for x in h { t.append(t.last! + x) }; tops = t; count = h.count }
+  private(set) var offset: CGFloat = 0, over = -1; private var bar: DispatchWorkItem?, barShown = false
+  /// The row the keyboard is on.
+  var cursor = -1 { didSet { if cursor != oldValue { needsDisplay = true } } }
+  /// Lists that take the keyboard: J, K and arrows move, Enter opens, Escape leaves.
+  var keys: Bool { false }; var leave: () -> Void = {}
+  func can(_ i: Int) -> Bool { true }; func drawRow(_ i: Int, _ r: NSRect) {}; func label(_ i: Int) -> String { "" }; func open(_ i: Int) {}; func scrolled() {}; func moved() {}
+  private var total: CGFloat { tops?.last ?? CGFloat(count) * rowH }
+  private var most: CGFloat { max(0, total + bottom - bounds.height) }
   var atEnd: Bool { offset >= most - 40 }
   private func clamp() { offset = min(max(0, offset), most) }
   func scroll(to y: CGFloat) { offset = y; clamp(); needsDisplay = true; scrolled() }
   func toEnd() { scroll(to: .greatestFiniteMagnitude) }
-  override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); clamp(); needsDisplay = true }
-  var shown: Range<Int> { let a = max(0, Int(offset / rowH)); return a..<max(a, min(count, Int(((offset + bounds.height) / rowH).rounded(.up)))) }
-  func rect(_ i: Int) -> NSRect { NSRect(x: 0, y: CGFloat(i) * rowH - offset, width: bounds.width, height: rowH) }
-  func row(_ e: NSEvent) -> Int { let y = convert(e.locationInWindow, from: nil).y, i = Int(((y + offset) / rowH).rounded(.down)); return i >= 0 && i < count ? i : -1 }
+  func reveal(_ i: Int) { guard i >= 0, i < count else { return }; let r = rect(i); if r.minY < 0 { scroll(to: offset + r.minY) } else if r.maxY > bounds.height { scroll(to: offset + r.maxY - bounds.height) } }
+  override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); clamp(); needsDisplay = true; scrolled() }
+  /// The row at this height of the whole list.
+  private func index(_ y: CGFloat) -> Int { guard let t = tops else { return Int((y / rowH).rounded(.down)) }; var a = 0, b = t.count; while a < b { let m = (a + b) / 2; if t[m] <= y { a = m + 1 } else { b = m } }; return a - 1 }
+  var shown: Range<Int> { guard count > 0, bounds.height > 0 else { return 0..<0 }; let a = max(0, min(count - 1, index(offset))); return a..<max(a, min(count, index(offset + bounds.height - 0.5) + 1)) }
+  func rect(_ i: Int) -> NSRect { if let t = tops { return NSRect(x: 0, y: t[i] - offset, width: bounds.width, height: t[i + 1] - t[i]) }; return NSRect(x: 0, y: CGFloat(i) * rowH - offset, width: bounds.width, height: rowH) }
+  func row(_ e: NSEvent) -> Int { let y = convert(e.locationInWindow, from: nil).y + offset, i = y < 0 ? -1 : index(y); return i >= 0 && i < count ? i : -1 }
+  func back(_ i: Int, _ r: NSRect) { if can(i), i == over || i == cursor && window?.firstResponder === self { (i == cursor ? T.white(0.1) : T.hover).setFill(); r.insetBy(dx: 6, dy: 0).round(6).fill() } }
   override func draw(_ d: NSRect) {
-    for i in shown { let r = rect(i); if i == over, clickable { T.hover.setFill(); r.fill(using: .sourceOver) }; drawRow(i, r) }
+    for i in shown { let r = rect(i); if r.intersects(d) { back(i, r); drawRow(i, r) } }
     if barShown, most > 0 { let h = max(28, bounds.height * bounds.height / (most + bounds.height)); T.white(0.22).setFill(); NSRect(x: bounds.width - 7, y: 2 + (bounds.height - h - 4) * offset / most, width: 4, height: h).round(2).fill() }
   }
   override func scrollWheel(with e: NSEvent) {
-    let was = offset; offset -= e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * rowH; clamp(); guard offset != was else { return }; over = -1; barShown = true; needsDisplay = true; scrolled()
+    let was = offset; offset -= e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 26; clamp(); guard offset != was else { return }; over = -1; barShown = true; needsDisplay = true; scrolled()
     bar?.cancel(); let i = DispatchWorkItem { [weak self] in self?.barShown = false; self?.needsDisplay = true }; bar = i; DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: i)
   }
-  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); if clickable { addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) } }
+  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   private func hover(_ i: Int) { if i != over { over = i; needsDisplay = true } }
   override func mouseMoved(with e: NSEvent) { hover(row(e)) }; override func mouseEntered(with e: NSEvent) { hover(row(e)) }; override func mouseExited(with e: NSEvent) { hover(-1) }
   private var pressed = -1; override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-  override func mouseDown(with e: NSEvent) { pressed = row(e) }
-  override func mouseUp(with e: NSEvent) { let i = row(e), was = pressed; pressed = -1; if clickable, i >= 0, i == was { open(i) } }
-  /// VoiceOver sees the visible rows as buttons.
+  override func mouseDown(with e: NSEvent) { pressed = row(e); if keys { window?.makeFirstResponder(self); if pressed >= 0, can(pressed) { cursor = pressed } } }
+  override func mouseUp(with e: NSEvent) { let i = row(e), was = pressed; pressed = -1; if i >= 0, i == was, can(i) { open(i) } }
+  // ---- keyboard ----
+  override var acceptsFirstResponder: Bool { keys }
+  override func becomeFirstResponder() -> Bool { needsDisplay = true; if keys, !(0..<count).contains(cursor) || !can(cursor) { cursor = (0..<count).first(where: can) ?? -1 }; return true }
+  override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
+  func step(_ d: Int) { var i = cursor + d; while i >= 0, i < count, !can(i) { i += d }; if i >= 0, i < count { cursor = i; reveal(i); NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: label(i), .priority: NSAccessibilityPriorityLevel.high.rawValue]); moved() } }
+  override func keyDown(with e: NSEvent) {
+    guard keys else { return super.keyDown(with: e) }
+    switch (e.keyCode, e.charactersIgnoringModifiers?.lowercased() ?? "") { case (125, _), (_, "j"): step(1); case (126, _), (_, "k"): step(-1); case (36, _), (76, _): if (0..<count).contains(cursor) { open(cursor) }; case (53, _): leave(); default: super.keyDown(with: e) }
+  }
+  /// VoiceOver sees the visible rows, the ones you can open as buttons.
   final class RowElement: NSAccessibilityElement { var go: () -> Void = {}; override func accessibilityPerformPress() -> Bool { go(); return true } }
   override func isAccessibilityElement() -> Bool { false }
   override func accessibilityChildren() -> [Any]? {
-    shown.map { i in let e = RowElement(); e.setAccessibilityParent(self); e.setAccessibilityRole(clickable ? .button : .staticText); if clickable { e.setAccessibilityLabel(label(i)) } else { e.setAccessibilityValue(label(i)) }; let r = rect(i); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)); e.go = { [weak self] in self?.open(i) }; return e }
+    shown.compactMap { i in let l = label(i); guard !l.isEmpty else { return nil }; let e = RowElement(); e.setAccessibilityParent(self); e.setAccessibilityRole(can(i) ? .button : .staticText); if can(i) { e.setAccessibilityLabel(l) } else { e.setAccessibilityValue(l) }; let r = rect(i); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)); e.go = { [weak self] in self?.open(i) }; return e } + subviews.filter { !$0.isHidden }
   }
 }

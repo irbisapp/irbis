@@ -33,11 +33,13 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       if a.card.checks.status == .running { a.card.checks = CheckResult(); a.card.checks.note = "Cue closed before the check finished" }
       agents[id] = a; save(a)
     }
-    for a in agents.values { overlaps(a) }
+    for a in agents.values { overlaps(a) }; for s in store.tossed() { gone[s.card.id] = s }
   }
   static let paused = "Paused when Cue closed"
-  public func cards(_ project: String) -> [Card] { agents.values.map(\.card).filter { $0.project == project } }
-  public func card(_ id: String) -> Card? { agents[id]?.card }
+  public func cards(_ project: String) -> [Card] { (agents.values.map(\.card) + gone.values.map(\.card)).filter { $0.project == project } }
+  /// Tossed cards, kept for 7 days.
+  private var gone: [String: Store.Saved] = [:]
+  public func card(_ id: String) -> Card? { agents[id]?.card ?? gone[id]?.card }
   private func must(_ id: String) throws -> Agent { guard let a = agents[id] else { throw Problem("That card is gone.") }; return a }
   private func save(_ a: Agent) { store.save(a.card, a.own); if !closing { changed?(a.card) } }
   private func set(_ a: Agent, _ f: (inout Card) -> Void) { let was = a.card; f(&a.card); if a.card != was { save(a) } }
@@ -307,9 +309,20 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   /// Stops everything and puts the card away. Its change can come back for 7 days.
   public func toss(_ id: String) async throws {
     let a = try must(id); a.token += 1; let token = a.token, r = a.run, own = a.own, home = store.worktrees, dir = store.folder(id); a.run = nil
-    if a.busy { try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token) }; settle(a); store.forget(id); store.flush()
+    if a.busy { try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token) }; settle(a); set(a) { $0.ask = nil; $0.action = nil; $0.position = nil; $0.waitsForMemory = nil; $0.conflicts = nil; $0.overlaps = [] }; store.save(a.card, a.own); store.flush()
     try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir + "/change.patch") { try TossBin(home: (dir as NSString).deletingLastPathComponent).toss(id) } else { try Data(String(now()).utf8).write(to: URL(fileURLWithPath: dir + "/tossed")) } }
-    agents[id] = nil; removed?(id); overlaps(a); pump()
+    agents[id] = nil; if a.card.startedAt == nil { removed?(id) } else { a.card.state = .tossed; a.card.decidedAt = now(); gone[id] = Store.Saved(card: a.card, more: a.own); changed?(a.card) }; overlaps(a); pump()
+  }
+  /// A tossed card returns with its change, ready to review again.
+  public func bringBack(_ id: String) async throws {
+    guard let s = gone[id] else { throw Problem("That card is gone.") }; let dir = store.folder(id); guard s.card.kind == .explain ? s.card.answer != nil : Disk.exists(dir + "/change.patch") else { throw Problem("This agent left no change to bring back.") }
+    try await background { try FileManager.default.removeItem(atPath: dir + "/tossed") }; let a = Agent(s.card, s.more); a.own.base = nil; a.own.result = nil; a.own.message = nil; a.own.resume = nil
+    gone[id] = nil; a.card.state = .done; a.card.decidedAt = nil; a.card.failure = nil; agents[id] = a; save(a); overlaps(a)
+  }
+  /// The change with every unchanged line, for folding. The short one when that is too large, or its commits are gone.
+  public func wholeDiff(_ id: String) async -> String {
+    let own = agents[id]?.own ?? gone[id]?.more, f = store.folder(id) + "/change.diff"
+    return (try? await background { if let b = own?.base, let r = own?.result, let d = try? Git.raw(own!.root, ["diff", "-M", "--no-color", "--no-ext-diff", "-U100000", b, r]), d.code == 0, d.out.count < 1_500_000 { return String(decoding: d.out, as: UTF8.self) }; return FileManager.default.contents(atPath: f).map { String(decoding: $0, as: UTF8.self) } ?? "" }) ?? ""
   }
   public func redirect(_ id: String, _ message: String) throws {
     let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .failed else { throw Problem("Wait for this agent to finish first.") }

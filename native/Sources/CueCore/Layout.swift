@@ -43,8 +43,7 @@ public final class History {
   public init(_ file: String) { self.file = file; work.async { [self] in trim() } }
   private static let locks = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "requirements.txt", "Gemfile.lock", "go.sum", "composer.lock"]
 
-  public func start(_ term: String, _ command: String, _ cwd: String?) {
-    let at = Date().timeIntervalSince1970
+  public func start(_ term: String, _ command: String, _ cwd: String?, at: Double = Date().timeIntervalSince1970) {
     // The usual shell habit: a leading space means "do not remember this".
     guard let cwd, let c = command.first, !c.isWhitespace else { work.async { self.open[term] = nil }; return }
     work.async { [self] in let s = Self.state(cwd); open[term] = Row(command: String(Secrets.redact(command).prefix(10_000)), cwd: cwd, startedAt: at, endedAt: nil, exit: nil, commit: s.commit, lock: s.lock) }
@@ -54,6 +53,16 @@ public final class History {
   public func flush() { work.sync { for r in open.values { write(r) }; open = [:] } }
   public func read() -> [Row] { work.sync { (FileManager.default.contents(atPath: file) ?? Data()).split(separator: 10).compactMap { try? JSONDecoder().decode(Row.self, from: $0) } } }
 
+  /// The newest finished runs of a command in one folder, oldest first. Reads the file each time, so nothing is kept in memory.
+  public func runs(_ command: String, _ cwd: String, max: Int = 30, _ then: @escaping ([Row]) -> Void) {
+    work.async { [self] in
+      let c = String(Secrets.redact(command).prefix(10_000)); var out: [Row] = []; guard let d = FileManager.default.contents(atPath: file), let k = try? JSONEncoder().encode([c]) else { return DispatchQueue.main.async { then([]) } }
+      let need = Data(k.dropFirst().dropLast()); var end = d.count
+      // From the end, one line at a time. Only lines that hold the command's own text are decoded.
+      while end > 0, out.count < max { let from = (d[..<(end - 1)].lastIndex(of: 10) ?? -1) + 1, l = d[from..<end]; end = from; if l.range(of: need) != nil, let r = try? JSONDecoder().decode(Row.self, from: l), r.command == c, r.cwd == cwd, r.exit != nil { out.append(r) } }
+      DispatchQueue.main.async { then(out.reversed()) }
+    }
+  }
   private func write(_ r: Row) {
     guard var d = try? JSONEncoder().encode(r) else { return }; d.append(10); let fd = Darwin.open(file, O_WRONLY | O_APPEND | O_CREAT, 0o600); guard fd >= 0 else { return }
     let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true); try? h.write(contentsOf: d)

@@ -54,7 +54,21 @@ final class SessionTests: XCTestCase {
     s.resize(cols: 25, rows: 20, cellW: 8, cellH: 16); XCTAssertEqual(s.spots().first?.item.title?.contains("reading 'name'"), true, "a wrapped line is one line")
   }
   func testSelectionIsASpotAndFullScreenProgramsAreNot() { let s = Session(cols: 60, rows: 12); s.feed("alpha beta\r\n" + crash); s.beginSelection(x: 7, y: 0, unit: .word); XCTAssertEqual(s.spots().first?.item.text, "beta"); s.feed("\u{1b}[?1049h" + crash); XCTAssertTrue(s.spots().allSatisfy { $0.item.kind != .error }) }
-  func testDiffRows() { let r = DiffRow.rows("diff --git a/a.js b/a.js\nindex 1..2 100644\n--- a/a.js\n+++ b/a.js\n@@ -1,2 +1,2 @@ f()\n same\n-old\n+new\n\\ No newline\n"); XCTAssertEqual(r.map(\.kind), [.file, .hunk, .same, .del, .add]); XCTAssertEqual(r.map(\.number), [nil, nil, 1, 2, 2]); XCTAssertEqual(r[0].text, "a.js") }
+  func testDiffFoldsAndMarksWords() {
+    let same = (1...20).map { " line \($0)" }.joined(separator: "\n"), d = "diff --git a/x.js b/x.js\n--- a/x.js\n+++ b/x.js\n@@ -1,41 +1,42 @@\n\(same)\n-const a = total(items)\n+const a = total(items, 2)\n+const b = 1\n\(same)\n", r = DiffRow.rows(d), l = Diff.lines(r, beside: false)
+    XCTAssertEqual(l.map(\.kind), [.file, .fold] + Array(repeating: .line, count: 9) + [.fold]); XCTAssertEqual(l[0].added, 2); XCTAssertEqual(l[0].removed, 1); XCTAssertEqual(l[1].hidden, 17); XCTAssertEqual(l[11].hidden, 17); XCTAssertEqual(l[2].right?.text, "line 18")
+    XCTAssertEqual(l[5].left?.marks, []); let new = l[6].right!; XCTAssertEqual(new.marks.map { String(Array(new.text)[$0]) }, [", 2"]); XCTAssertEqual(l[7].right?.marks, [])
+    let b = Diff.lines(r, beside: true); XCTAssertEqual(b[5].left?.text, "const a = total(items)"); XCTAssertEqual(b[5].right?.text, "const a = total(items, 2)"); XCTAssertNil(b[6].left); XCTAssertEqual(b[2].left?.number, 18); XCTAssertEqual(b[7].left?.number, 22); XCTAssertEqual(b[7].right?.number, 23)
+    let open = Diff.lines(r, beside: false, open: [l[1].fold!]); XCTAssertEqual(open.count, l.count + 16); XCTAssertEqual(open.filter { $0.kind == .fold }.count, 1)
+    let (x, y) = Diff.words("the quick brown fox", "completely different words here"); XCTAssertTrue(x.isEmpty && y.isEmpty, "a line that is all new gets no marks"); let (p, q) = Diff.words("let old = 1", "let new = 1"); XCTAssertEqual(p, [4..<7]); XCTAssertEqual(q, [4..<7])
+    // A short diff has no lines to open, only a count of what it leaves out.
+    let short = Diff.lines(DiffRow.rows("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -10,2 +10,2 @@\n same\n-old\n+new\n"), beside: false); XCTAssertEqual(short[1].hidden, 9); XCTAssertNil(short[1].fold)
+  }
+  func testJumpToEarlierOutput() {
+    let s = Session(cols: 40, rows: 6); var at: [Double] = []; s.commandStarted = { at.append($2) }; func run(_ c: String, _ out: String, _ code: Int) { s.feed("\u{1b}]133;A\u{7}$ \u{1b}]633;E;\(c)\u{7}\u{1b}]7;file://h/tmp\u{7}\(c)\r\n\u{1b}]133;C\u{7}\(out)\u{1b}]133;D;\(code)\u{7}") }; run("one", "first out\r\n", 1); Thread.sleep(forTimeInterval: 0.01); run("two", (1...40).map { "n\($0)\r\n" }.joined(), 0); RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    guard at.count == 2 else { return XCTFail("\(at)") }; XCTAssertTrue(s.jump(to: at[0])); XCTAssertFalse(s.jump(to: 5), "output that is gone")
+  }
+  func testDiffRows() { let r = DiffRow.rows("diff --git a/a.js b/a.js\nindex 1..2 100644\n--- a/a.js\n+++ b/a.js\n@@ -1,2 +1,2 @@ f()\n same\n-old\n+new\n\\ No newline\n"); XCTAssertEqual(r.map(\.kind), [.file, .hunk, .same, .del, .add]); XCTAssertEqual(r.map(\.number), [nil, 1, 1, 2, 2]); XCTAssertEqual(r[0].text, "a.js") }
 
   func testARepeatedErrorIsOneTargetAndTheLastOneCounts() {
     let s = Session(cols: 80, rows: 40), t = "✖ adds up (0.5ms)\r\n  TypeError: x is undefined\r\n      at total (/a/cart.js:4:39)\r\n"; s.feed("\u{1b}]633;E;npm test\u{7}\u{1b}]133;C\u{7}" + t + "\r\nℹ tests 1\r\n\r\n✖ failing tests:\r\n\r\ntest at cart.test.js:5:1\r\n" + t + "\u{1b}]133;D;1\u{7}$ ")
