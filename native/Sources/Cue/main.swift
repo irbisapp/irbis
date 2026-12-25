@@ -11,7 +11,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window.title = "Cue"; window.titlebarAppearsTransparent = true; window.backgroundColor = .black; window.appearance = NSAppearance(named: .darkAqua); window.isRestorable = false; window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 320, height: 200); window.tabbingMode = .disallowed; window.delegate = self; window.center()
     let s = Session(cols: 80, rows: 24), file = env["CUE_SCRIPT"]
     // Scripted runs use their own clipboard, so yours is never touched.
-    view = TermView(session: s, renderer: r, board: file == nil ? .general : NSPasteboard(name: .init("cue-script-\(getpid())")), frame: window.contentLayoutRect); view.autoresizingMask = [.width, .height]; window.contentView = view
+    view = TermView(session: s, renderer: r, board: file == nil ? .general : NSPasteboard(name: .init("cue-script-\(getpid())")), frame: window.contentLayoutRect); view.autoresizingMask = [.width, .height]; view.always = file != nil; window.contentView = view
     s.titleChanged = { [weak self] in self?.window.title = $0.isEmpty ? "Cue" : $0 }; s.ended = { _ in delegate.quit(nil) }
     view.fit(); if file != nil { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil); NSApp.activate() }; window.makeFirstResponder(view); view.redraw()
     NotificationCenter.default.addObserver(view!, selector: #selector(TermView.visibilityChanged), name: NSWindow.didChangeOcclusionStateNotification, object: window)

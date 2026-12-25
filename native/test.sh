@@ -8,6 +8,6 @@ fi
 cd "$(dirname "$0")"; mkdir -p build; [ -d /Applications/Xcode.app ] && export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 swift build --build-tests >build/tests-build.log 2>&1 || { grep error: build/tests-build.log; exit 1; }
 export B="$(swift build --show-bin-path)/CueTests.xctest" X="$(xcrun -f xctest)" L="$(mktemp -d)"
-for f in SessionTests AppTests; do grep -oE 'func test[A-Za-z]+' Tests/CueTests/$f.swift | sed "s/func /$f\//"; done | grep "${1:-.}" > "$L/list"
+for f in Tests/CueTests/*Tests.swift; do n=$(basename $f .swift); grep -oE 'func test[A-Za-z]+' $f | sed "s/func /$n\//"; done | grep "${1:-.}" > "$L/list"
 xargs -P 4 -n 1 ./test.sh --one < "$L/list" | tee "$L/all"
 want=$(wc -l < "$L/list" | tr -d ' '); got=$(grep -c ^pass "$L/all"); echo "$got passed of $want"; [ "$got" = "$want" ]

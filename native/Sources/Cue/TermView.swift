@@ -20,11 +20,15 @@ final class TermView: NSView, NSTextInputClient {
 
   // ---- drawing only when something changed ----
 
+  /// Scripted tests also draw while the screen is locked or the window is covered.
+  var always = false
+  private var visible: Bool { always || window?.occlusionState.contains(.visible) == true }
+
   /// Any thread. Many calls before the next frame cost one hop to the main thread.
   private func poke() { flag.lock(); let had = queued; queued = true; flag.unlock(); if !had { DispatchQueue.main.async { [weak self] in self?.wake() } } }
   private func wake() {
     flag.lock(); queued = false; flag.unlock(); dirty = true; quietFrames = 0
-    guard window?.occlusionState.contains(.visible) == true else { return }
+    guard visible else { return }
     if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l; l.isPaused = true }
     // The first change after a pause is drawn right away. What follows is paced by the screen.
     if link!.isPaused { drawNow(); link!.isPaused = false }
@@ -39,7 +43,7 @@ final class TermView: NSView, NSTextInputClient {
   /// After two quiet seconds, scrollback is packed in small steps.
   private func rest() { idle?.cancel(); let i = DispatchWorkItem { [weak self] in self?.pack() }; idle = i; DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: i) }
   private func pack() { guard link?.isPaused != false else { return }; if session.compress() { DispatchQueue.main.async { [weak self] in self?.pack() } } }
-  @objc func visibilityChanged() { if window?.occlusionState.contains(.visible) == true { if dirty { drawNow() } } else { link?.isPaused = true } }
+  @objc func visibilityChanged() { if visible { if dirty { drawNow() } } else { link?.isPaused = true } }
 
   func grid(_ s: CGSize) -> (UInt16, UInt16) { let p = Int(Self.pad * scale) * 2; return (UInt16(max(2, (Int(s.width * scale) - p) / renderer.glyphs.cellW)), UInt16(max(1, (Int(s.height * scale) - p) / renderer.glyphs.cellH))) }
   func fit() { renderer.padding = Int(Self.pad * scale); let (c, r) = grid(bounds.size); if c != session.cols || r != session.rowCount { session.resize(cols: c, rows: r, cellW: UInt32(renderer.glyphs.cellW), cellH: UInt32(renderer.glyphs.cellH)) } }

@@ -62,6 +62,9 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Proof of concept | 39 MB | 209 MB | 44 MB | 3.2 to 4.6 ms, 8 to 10 ms | 0.23 s | 0.07% | not built |
 | 1. Memory peak | 34 to 38 MB | 82 to 84 MB | 36 to 38 MB | 1.4 to 3.1 ms, 8 to 14 ms | 0.22 s | 0.04% | not built |
+| 2. Git safety | not measured | | | | | | not built |
+
+Step 2 added code that the app does not call yet, and the screen was locked, which pauses drawing. The next real numbers come with step 3.
 
 What changed in step 1: Cue draws text on the CPU, straight into the window picture, and only the rows that changed. A test showed that macOS keeps about 70 MB for any app that draws with the GPU, and about 110 MB with the usual triangle drawing. A key press also redrew the whole window for no reason, which is fixed.
 
