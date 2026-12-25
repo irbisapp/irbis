@@ -15,7 +15,7 @@ npm start
 
 ## The loop
 
-1. Press ⌘K. Errors in the terminal, selected text, and files get an outline.
+1. Press ⌘K. Errors in the terminal, selected text, and files get a thin outline. White corner brackets mark the one you're pointing at.
 2. Pick one with the mouse, or arrows and Enter. Shift adds more.
 3. Say what should happen, or pick a suggestion. Tab changes the model. Enter starts it.
 4. The agent works in its own copy of your files. Its card shows progress and asks before risky commands.

@@ -31,7 +31,8 @@ export function ensure(id: string, cwd?: string): Term {
     const last = t.blocks.at(-1)
     if (d === 'C') { const start = x.registerMarker(0); if (start) t.blocks.push({ start, command: pending }); t.command = pending; title(t); if (t.cwd) void call('commandStart', { id, command: pending.slice(0, 90_000), cwd: t.cwd }).catch(() => {}) }
     if (d.startsWith('D') && last && !last.end) { last.end = x.registerMarker(0) ?? undefined; last.exitCode = Number(d.slice(2)) || 0; t.command = undefined; title(t); void call('commandEnd', { id, exitCode: last.exitCode }).catch(() => {}) }
-    t.blocks = t.blocks.filter(b => !b.start.isDisposed).slice(-300); return true
+    // `clear` or very long output can remove a start. The end still matters, and so does a command that is running.
+    t.blocks = t.blocks.filter((b, i, all) => !b.start.isDisposed || (b.end ? !b.end.isDisposed : i === all.length - 1)).slice(-300); return true
   })
   x.parser.registerOscHandler(7, d => { try { t.cwd = decodeURIComponent(new URL(d).pathname) } catch { return true } title(t); return true })
   x.onData(data => void call('termWrite', { id, data }).catch(() => {})); x.onBinary(data => void call('termWrite', { id, data }).catch(() => {}))
@@ -86,7 +87,11 @@ export function spots(t: Term): Spot[] {
   }
   // Read a little beyond the screen, so an error that starts above it is still whole.
   const seen = lines(t, top - 150, bottom)
-  for (const e of detectErrors(seen.text)) {
+  // An error never runs past the end of its command into the prompt or the next command.
+  const ends = new Set(t.blocks.flatMap(b => b.end ? [b.end.line] : [])), parts: number[] = [0]
+  seen.rows.forEach(([a], i) => { if (i && ends.has(a)) parts.push(i) })
+  const found = parts.flatMap((from, i) => detectErrors(seen.text.slice(from, parts[i + 1])).map(e => ({ ...e, start: e.start + from, end: e.end + from })))
+  for (const e of found) {
     const a = seen.rows[e.start]![0], z = seen.rows[e.end]![1]; if (z < top || a >= bottom) continue
     const b = blockAt(t, a)
     out.push({ item: { type: 'error', label: `${e.tool}: ${label(e.title)}`, text: seen.text.slice(e.start, e.end + 1).join('\n').slice(0, 90_000), file: e.file, line: e.line, command: b?.command, exitCode: b?.exitCode, tail: tailOf(t, b, z).slice(0, 90_000) }, rect: rect(a, z), order: 1 + (bottom - z) })
@@ -95,3 +100,5 @@ export function spots(t: Term): Spot[] {
 }
 const label = (s: string) => { const l = s.trim().split('\n')[0]!.trim(); return l.length > 80 ? l.slice(0, 79) + '…' : l }
 export const screenText = (id = get().pane) => { const t = terms.get(id); return t ? lines(t, 0, t.x.buffer.active.length).text.join('\n').trimEnd() : '' }
+/** Screen row holding some text. Used by the end-to-end tests. */
+export const rowOf = (s: string, id = get().pane) => { const t = terms.get(id)!, b = t.x.buffer.active; for (let i = 0; i < t.x.rows; i++) if (b.getLine(b.viewportY + i)?.translateToString(true).includes(s)) return { row: i, rows: t.x.rows }; return { row: -1, rows: t.x.rows } }

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { ask, card, fingerprint, open, repo, shell, shot, write } from './app'
+import { ask, card, fingerprint, open, repo, sees, shell, shot, write } from './app'
 
 test('13. the full loop works by keyboard alone, from an error', async () => {
   const c = await open(), { page: p, dir } = c
@@ -46,4 +46,28 @@ test('11. a false "all tests pass" claim shows as failed', async () => {
   const c = await open(repo({ 'package.json': '{"scripts":{"test":"node --test"}}', 'sum.js': 'module.exports = (a, b) => a + b\n', 'test/sum.test.js': "const t = require('node:test'), a = require('assert')\nt('adds', () => a.equal(require('../sum.js')(1, 2), 3))\n" })), { page: p } = c
   await ask(p, 'Break it [sub sum.js a + b=>a - b] [say All tests pass]', 'sum.js'); await expect(card(p, 'done')).toContainText('Check failed'); await expect(card(p, 'done')).toContainText('node --test test/sum.test.js'); await expect(card(p, 'done')).toContainText('Exit 1'); await expect(card(p, 'done')).not.toContainText('Also failed')
   await ask(p, 'Tidy [sub sum.js a + b=>b + a]', 'sum.js'); await expect(p.locator('.card', { hasText: 'Tidy' })).toContainText('Exit 0', { timeout: 15000 }); await shot(p, 'checks'); await c.quit()
+})
+
+test('point mode brackets the item, and starting moves them blue into the card unless motion is reduced', async () => {
+  const c = await open(), { page: p } = c
+  await p.evaluate(() => { const w = window as any; w.flights = []; new MutationObserver(ms => { for (const m of ms) { for (const n of m.addedNodes) if ((n as Element).className === 'fly') { const f: any = { at: performance.now(), n, corners: (n as Element).children.length }; w.flights.push(f); setTimeout(() => { f.blue = getComputedStyle(n as Element).color }, 130) } for (const n of m.removedNodes) { const f = w.flights.find((f: any) => f.n === n); if (f) f.ms = performance.now() - f.at } } }).observe(document.body, { childList: true }) })
+  await p.keyboard.press('Meta+k'); await p.locator('.item', { hasText: 'app.js' }).boundingBox().then(b => p.mouse.move(b!.x + 60, b!.y + 10))
+  await expect(p.locator('.target.hot i')).toHaveCount(4); expect(await p.locator('.target.hot').evaluate(e => getComputedStyle(e).borderTopColor)).toBe('rgba(0, 0, 0, 0)'); await shot(p, 'brackets'); await p.keyboard.press('Escape')
+  const flights = () => p.evaluate(() => (window as any).flights.map((f: any) => ({ corners: f.corners, blue: f.blue, ms: f.ms })))
+  await ask(p, 'One'); await expect.poll(async () => (await flights())[0]?.ms).toBeGreaterThan(0); const [f] = await flights(); expect(f.corners).toBe(4); expect(f.blue).toBe('rgb(76, 154, 255)'); expect(f.ms).toBeLessThan(300)
+  await p.emulateMedia({ reducedMotion: 'reduce' }); await ask(p, 'Two'); await expect(p.locator('.card')).toHaveCount(2); await p.waitForTimeout(300); expect(await flights()).toHaveLength(1); await c.quit()
+})
+
+test('an error stops where its command ended, not at the next prompt or command', async () => {
+  const t = "const test = require('node:test'), assert = require('assert')\ntest('adds', () => assert.equal(1, 2))\n", c = await open(repo({ 'a.test.js': t, 'notes.txt': 'x\n' })), { page: p } = c
+  await shell(p, 'clear; node --test --test-reporter=spec 2>&1 | tail -18', /operator: '=='[\s\S]*% ?$/); await shell(p, 'echo NEXT-COMMAND', /^NEXT-COMMAND$/m); await sees(p, /% ?$/)
+  await p.keyboard.press('Meta+k'); await expect(p.locator('.target[data-target=error]')).toHaveCount(1); await shot(p, 'error-end')
+  // The box must end above the row holding the next command. Wrapped rows count, so ask the terminal for real rows.
+  const box = await p.locator('.target[data-target=error]').boundingBox(), scr = await p.locator('.tabpage:not(.off) .xterm-screen').boundingBox()
+  const { row, rows } = await p.evaluate(() => (window as any).__cue.rowOf('echo NEXT-COMMAND')); expect(row).toBeGreaterThan(5)
+  expect(box!.y + box!.height).toBeLessThanOrEqual(scr!.y + row * scr!.height / rows + 4)
+  await p.keyboard.press('Enter'); await p.getByLabel('Request').fill('Look'); await p.keyboard.press('Enter'); await expect(p.locator('.card')).toHaveCount(1)
+  const sent = await p.evaluate(async () => JSON.stringify(((await window.cue.invoke('boot', undefined)).ok as any).cards)); expect(sent).toContain('ERR_ASSERTION'); await c.quit()
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite'), saved = new DatabaseSync(path.join(c.data, 'cue.sqlite')).prepare('SELECT card FROM agents').get() as any
+  expect(JSON.parse(saved.card).items[0].text).not.toMatch(/NEXT-COMMAND|^%/m)
 })

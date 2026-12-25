@@ -6,7 +6,7 @@ import { Cards } from './cards'
 import { Icon } from './icons'
 import { Point } from './point'
 import { call, get, on, set, sorted, toast, use } from './state'
-import { screenText, term } from './term'
+import { rowOf, screenText, term } from './term'
 import { commandFor } from '../shared/shortcuts'
 import { Panes, Sheet, Sidebar, Viewer, Welcome } from './views'
 
@@ -32,7 +32,7 @@ on('clis', clis => set({ clis, clisReady: true })); on('command', c => run(c.nam
 window.addEventListener('keydown', e => { const c = commandFor({ key: e.key, meta: e.metaKey, shift: e.shiftKey, alt: e.altKey, control: e.ctrlKey }); if (c) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) run(c) } }, true)
 void Promise.all([call('boot'), document.fonts.load("13px 'Geist Mono'"), document.fonts.load("13px 'Geist'")]).then(async ([b]) => {
   set({ settings: b.settings, cards: Object.fromEntries(b.cards.map(c => [c.id, c])), clis: b.clis, clisReady: b.clis.length > 0, recents: b.recents })
-  if (b.test) window.__cue = { text: screenText, get, term }
+  if (b.test) window.__cue = { text: screenText, rowOf, get, term }
   if (b.project) await showProject(b.project)
   set({ ready: true }); document.body.dataset.ready = String(Math.round(performance.now()))
 })

@@ -58,14 +58,18 @@ button { cursor: default; } button:disabled { opacity: .4; }
 .field { width: 100%; border: 1px solid var(--line); border-radius: var(--pill); height: 32px; padding: 0 var(--s4); } .field:focus { border-color: var(--text); outline: none; }
 
 .pointing { position: fixed; inset: 0; z-index: 20; cursor: crosshair; } .pointing.say { cursor: default; }
-.target { position: absolute; border: 1px solid #5a5a5a; border-radius: var(--radius-s); pointer-events: none; } .target.hot { border-color: var(--text); background: rgba(255, 255, 255, .05); } .target.picked { border-color: var(--text); border-width: 2px; }
+.target { position: absolute; border: 1px solid #5a5a5a; border-radius: var(--radius-s); pointer-events: none; } .target.hot, .target.picked { border-color: transparent; color: var(--text); } .target.picked { background: rgba(255, 255, 255, .06); }
+/* Corner brackets, in the order top left, top right, bottom left, bottom right. */
+.target i, .fly i { position: absolute; width: 10px; height: 10px; max-height: 40%; border: 0 solid currentColor; } .target i { margin: -1px; }
+.target i:nth-child(1), .fly i:nth-child(1) { top: 0; left: 0; border-width: 1.5px 0 0 1.5px; } .target i:nth-child(2), .fly i:nth-child(2) { top: 0; right: 0; border-width: 1.5px 1.5px 0 0; }
+.target i:nth-child(3), .fly i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 1.5px 1.5px; } .target i:nth-child(4), .fly i:nth-child(4) { bottom: 0; right: 0; border-width: 0 1.5px 1.5px 0; }
 .hint { position: absolute; bottom: var(--s6); left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: var(--pill); padding: var(--s2) var(--s4); white-space: nowrap; color: var(--dim); font-size: 12px; } .hint b { color: var(--text); font-weight: 500; }
 .saybox { position: absolute; width: 560px; display: flex; flex-direction: column; gap: var(--s2); cursor: default; } .sayin { display: flex; align-items: center; gap: var(--s2); height: 48px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--pill); padding: 0 var(--s2) 0 var(--s5); } .sayin:focus-within { border-color: #6a6a6a; } .sayin input { flex: 1; min-width: 0; font-size: 14px; } .sayin input::placeholder { color: var(--dim); }
 .modelpick { display: flex; align-items: center; gap: var(--s2); height: 32px; padding: 0 var(--s3); border-radius: var(--pill); white-space: nowrap; font-size: 12px; } .modelpick:hover { background: var(--hover); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chip { background: var(--panel); border: 1px solid var(--line); border-radius: var(--pill); height: 28px; padding: 0 var(--s3); font-size: 12px; max-width: 100%; } .chip.on, .chip:hover { border-color: var(--text); }
 .ctx { font-size: 12px; background: var(--bg); padding: 2px var(--s2); border-radius: var(--radius-s); align-self: flex-start; max-width: 100%; }
 .menu { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s1); max-height: 280px; overflow-y: auto; } .menu button { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 36px; padding: 0 var(--s3); border-radius: var(--radius-s); text-align: left; } .menu button:hover, .menu button.on { background: #1a1a1a; }
-.fly { position: fixed; z-index: 30; border: 1px solid var(--blue); border-radius: var(--radius); pointer-events: none; }
+.fly { position: fixed; z-index: 30; color: var(--blue); pointer-events: none; }
 
 .sheet { position: fixed; inset: 0; z-index: 25; background: rgba(0, 0, 0, .7); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; } .sheet > div { width: 560px; max-height: 72vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .sheet .q { height: 48px; padding: 0 var(--s5); border-bottom: 1px solid var(--border); font-size: 14px; flex: none; } .sheet .menu { border: 0; max-height: none; } .sheet h2 { font-size: 14px; font-weight: 500; padding: var(--s4) var(--s5) var(--s2); }

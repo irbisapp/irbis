@@ -53,7 +53,7 @@ export function Point() {
   return <div ref={root} className={`pointing ${saying ? 'say' : ''}`} tabIndex={-1} style={{ outline: 'none' }} role="application" aria-label="Point mode" onKeyDown={key}
     onMouseMove={e => { if (!(e.target as Element).closest('.saybox')) { const i = at(e.clientX, e.clientY); if (i >= 0) setHot(i) } }}
     onMouseDown={e => { if ((e.target as Element).closest('.saybox')) return; e.preventDefault(); const i = at(e.clientX, e.clientY); if (i >= 0) pick(i, e.shiftKey); else if (saying) close() }}>
-    {targets.map((t, i) => <div key={i} data-target={t.item.type} className={`target ${i === hot ? 'hot' : ''} ${picks.includes(i) ? 'picked' : ''}`} style={{ left: t.rect.x, top: t.rect.y, width: t.rect.width, height: t.rect.height }} />)}
+    {targets.map((t, i) => <div key={i} data-target={t.item.type} className={`target ${i === hot ? 'hot' : ''} ${picks.includes(i) ? 'picked' : ''}`} style={{ left: t.rect.x, top: t.rect.y, width: t.rect.width, height: t.rect.height }}>{(i === hot || picks.includes(i)) && <><i /><i /><i /><i /></>}</div>)}
     <div className="sr" aria-live="polite">{hot >= 0 ? `${targets[hot]!.item.type}: ${targets[hot]!.item.label}` : ''}</div>
     {!saying && <div className="hint">{targets.length ? <><b>Click</b> or <b>Enter</b> to pick. <b>Shift</b> adds more. <b>Esc</b> leaves.</> : 'Nothing to point at here. Select text in the terminal first, or show the sidebar.'}</div>}
     {saying && <Say items={picks.map(i => targets[i]!.item)} rect={targets[picks[0]!]!.rect} close={close} />}
@@ -98,13 +98,16 @@ function Say({ items, rect, close }: { items: ContextItem[]; rect: DOMRect; clos
       : <div className="chips">{ideas.map((s, i) => <button key={s} className={`chip ${i === sug ? 'on' : ''}`} onClick={() => void go(s)}>{s}</button>)}</div>}
   </div>
 }
-/** The outline turns blue and travels into its card. */
+/** The corner brackets turn blue and travel into the card. Corners only move, so their lines never stretch. */
 function fly(from: DOMRect, id: string) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const to = document.getElementById(`card-${id}`)?.getBoundingClientRect(), done = () => set({ arriving: null })
     if (!to || matchMedia('(prefers-reduced-motion: reduce)').matches) return done()
-    const el = document.createElement('div'); el.className = 'fly'; Object.assign(el.style, { left: `${to.x}px`, top: `${to.y}px`, width: `${to.width}px`, height: `${to.height}px`, transformOrigin: '0 0' }); document.body.appendChild(el)
-    const a = el.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})` }, { transform: 'none' }], { duration: 230, easing: 'cubic-bezier(.2,.8,.2,1)' })
+    const el = document.createElement('div'); el.className = 'fly'; el.append(...[0, 1, 2, 3].map(() => document.createElement('i')))
+    Object.assign(el.style, { left: `${to.x}px`, top: `${to.y}px`, width: `${to.width}px`, height: `${to.height}px` }); document.body.appendChild(el)
+    const timing = { duration: 230, easing: 'cubic-bezier(.2,.8,.2,1)' }
+    ;[...el.children].forEach((c, i) => c.animate([{ transform: `translate(${i % 2 ? from.right - to.right : from.x - to.x}px, ${i > 1 ? from.bottom - to.bottom : from.y - to.y}px)` }, { transform: 'none' }], timing))
+    const a = el.animate([{ color: '#F5F5F5' }, { color: 'var(--blue)', offset: .3 }, { color: 'var(--blue)' }], timing)
     a.onfinish = a.oncancel = () => { el.remove(); done() }
   }))
 }
