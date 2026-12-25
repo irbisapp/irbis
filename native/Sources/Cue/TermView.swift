@@ -3,7 +3,7 @@ import CueCore
 
 final class TermView: NSView, NSTextInputClient {
   let session: Session, renderer: Renderer, board: NSPasteboard
-  private var link: CADisplayLink?, idle: DispatchWorkItem?, dirty = false, queued = false, quietFrames = 0, typed: [String]?, wheel: CGFloat = 0, unit = Session.Unit.cell, dragging = false, pressed = false
+  private var link: CADisplayLink?, idle: DispatchWorkItem?, dirty = false, forceNext = false, queued = false, quietFrames = 0, typed: [String]?, wheel: CGFloat = 0, unit = Session.Unit.cell, dragging = false, pressed = false
   private let flag = NSLock()
   var onFrame: (() -> Void)?
   static let pad: CGFloat = 12
@@ -30,7 +30,10 @@ final class TermView: NSView, NSTextInputClient {
     if link!.isPaused { drawNow(); link!.isPaused = false }
   }
   @objc private func tick() { if dirty { drawNow(); quietFrames = 0 } else { quietFrames += 1; if quietFrames > 2 { link?.isPaused = true; rest() } } }
-  private func drawNow(force: Bool = false, wait: Bool = false) { guard let layer else { return }; dirty = false; let px = pixels; if !renderer.draw(session, into: layer, size: px, force: force, wait: wait, shown: onFrame), renderer.busyNow { dirty = true } }
+  private func drawNow(force: Bool = false, wait: Bool = false) {
+    guard let layer else { return }; dirty = false; let all = force || forceNext; forceNext = false
+    if renderer.draw(session, into: layer, size: pixels, force: all, wait: wait, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; link?.isPaused = false }
+  }
   private var pixels: CGSize { CGSize(width: (bounds.width * scale).rounded(.down), height: (bounds.height * scale).rounded(.down)) }
   func redraw(wait: Bool = false) { drawNow(force: true, wait: wait) }
   /// After two quiet seconds, scrollback is packed in small steps.

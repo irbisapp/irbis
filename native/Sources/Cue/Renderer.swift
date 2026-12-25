@@ -31,7 +31,6 @@ final class Renderer {
   var focused = true, padding = 0, marked = ""
   private(set) var frames = 0
   var cursor: Cursor { last.cursor }
-  var busyNow: Bool { targets.contains { $0.busy } }
 
   init?(scale: CGFloat, size: CGFloat) {
     guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(maxCommandBufferCount: 3) else { return nil }; device = d; queue = q
@@ -57,12 +56,13 @@ final class Renderer {
     flush(cells.count); rows[y] = r
   }
 
-  /// Returns false when nothing changed and nothing was drawn.
-  @discardableResult func draw(_ s: Session, into layer: CALayer, size: CGSize, force: Bool = false, wait: Bool = false, shown: (() -> Void)? = nil) -> Bool {
-    let W = Int(size.width), H = Int(size.height); guard W > 0, H > 0 else { return false }
-    guard let target = free(W, H) else { return false } // every surface is still on its way to the screen
+  enum Outcome { case drawn, unchanged, retry }
+  /// `retry` means every surface is still on its way to the screen. The change is kept for the next try.
+  func draw(_ s: Session, into layer: CALayer, size: CGSize, force: Bool = false, wait: Bool = false, shown: (() -> Void)? = nil) -> Outcome {
+    let W = Int(size.width), H = Int(size.height); guard W > 0, H > 0 else { return .unchanged }
+    guard let target = free(W, H) else { return .retry }
     var staged: [(Int, [Cell], ClosedRange<Int>?)] = []; var f = s.frame(all: force) { y, c, sel in staged.append((y, c, sel)) }
-    if !f.changed, !force, f.cursor == last.cursor { return false }
+    if !f.changed, !force, f.cursor == last.cursor { return .unchanged }
     if rows.count != f.rows { rows = Array(repeating: Row(), count: f.rows) }
     for (y, c, sel) in staged where y < rows.count { build(y, c, sel, f) }
     if glyphs.generation != generation { generation = glyphs.generation; f = s.frame(all: true) { y, c, sel in if y < rows.count { build(y, c, sel, f) } }; generation = glyphs.generation }
@@ -77,7 +77,7 @@ final class Renderer {
     }
     let n = rows.reduce(over.count) { $0 + $1.back.count + $1.front.count }, stride = MemoryLayout<Inst>.stride; turn = (turn + 1) % 3
     if (buffers[turn]?.length ?? 0) < n * stride { buffers[turn] = device.makeBuffer(length: max(16_384, n * stride * 5 / 4), options: .storageModeShared) }
-    guard let cb = queue.makeCommandBuffer(), let buf = buffers[turn] else { return false }
+    guard let cb = queue.makeCommandBuffer(), let buf = buffers[turn] else { return .retry }
     var at = buf.contents(); func put(_ a: [Inst]) { a.withUnsafeBytes { if $0.count > 0 { at.copyMemory(from: $0.baseAddress!, byteCount: $0.count); at += $0.count } } }
     for r in rows { put(r.back) }; for r in rows { put(r.front) }; put(over)
     let pass = MTLRenderPassDescriptor(), a = pass.colorAttachments[0]!, b = f.background; a.texture = target.texture; a.loadAction = .clear; a.storeAction = .store; a.clearColor = MTLClearColor(red: Double(b.r) / 255, green: Double(b.g) / 255, blue: Double(b.b) / 255, alpha: 1)
@@ -86,13 +86,13 @@ final class Renderer {
     target.busy = true; frames += 1
     let show = { [weak self] in CATransaction.begin(); CATransaction.setDisableActions(true); layer.contents = target.surface; CATransaction.commit(); target.busy = false; self?.front = target; self?.settle(); shown?() }
     if wait { cb.commit(); cb.waitUntilCompleted(); show() } else { cb.addCompletedHandler { _ in DispatchQueue.main.async(execute: show) }; cb.commit() }
-    return true
+    return .drawn
   }
   /// Up to three surfaces while busy. After a second of quiet only the visible one is kept.
   private func free(_ w: Int, _ h: Int) -> Target? {
     targets.removeAll { !$0.busy && $0 !== front && ($0.texture.width != w || $0.texture.height != h) }
     if let t = targets.first(where: { !$0.busy && $0 !== front && !IOSurfaceIsInUse($0.surface) && $0.texture.width == w && $0.texture.height == h }) { return t }
-    guard targets.count < 4 else { return nil }
+    guard targets.count < 3 else { return nil }
     let row = IOSurfaceAlignProperty(kIOSurfaceBytesPerRow, w * 4)
     guard let s = IOSurfaceCreate([kIOSurfaceWidth: w, kIOSurfaceHeight: h, kIOSurfaceBytesPerElement: 4, kIOSurfaceBytesPerRow: row, kIOSurfacePixelFormat: 0x42475241] as CFDictionary) else { return nil }
     if let p = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList() { IOSurfaceSetValue(s, "IOSurfaceColorSpace" as CFString, p) }

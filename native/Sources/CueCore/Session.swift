@@ -38,6 +38,8 @@ public final class Session {
     check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cur)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &max))
     var pal = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256); pal.withUnsafeMutableBytes { check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, $0.baseAddress!)) }
     for (i, c) in theme.ansi.enumerated() { pal[i] = c.c }; pal.withUnsafeBytes { check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, $0.baseAddress!)) }
+    // Joined emoji, such as a family, take one place on screen.
+    var joined = GhosttyTerminalModeConfig(mode: ghostty_mode_new(2027, false), value: true); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, &joined))
     check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque()))
     // The terminal answers questions from programs, such as "where is the cursor".
     let reply: GhosttyTerminalWritePtyFn = { _, me, d, n in if let me, let d { Unmanaged<Session>.fromOpaque(me).takeUnretainedValue().pty?.write(Data(bytes: d, count: n)) } }

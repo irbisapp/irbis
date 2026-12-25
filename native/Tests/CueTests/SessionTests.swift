@@ -13,7 +13,7 @@ final class SessionTests: XCTestCase {
     let s = Session(cols: 20, rows: 10); s.feed("one\r\ntwo\r\n"); _ = rows(s); let (idle, none, _) = rows(s); XCTAssertFalse(idle.changed); XCTAssertTrue(none.isEmpty)
     s.feed("three"); let (f, r, _) = rows(s); XCTAssertTrue(f.changed); XCTAssertFalse(f.full); XCTAssertEqual(text(r[2]!), "three"); XCTAssertNil(r[0]); XCTAssertEqual(f.cursor.x, 5)
   }
-  func testWideAndJoinedCharacters() { let s = Session(cols: 20, rows: 3); s.feed("漢e\u{301}\u{1b}[?2027h👩‍👩‍👧"); let l = rows(s).1[0]!; XCTAssertTrue(l[0].wide); XCTAssertEqual(l[2].cluster, "e\u{301}"); XCTAssertEqual(l[3].cluster, "👩‍👩‍👧"); XCTAssertTrue(l[3].wide) }
+  func testWideAndJoinedCharacters() { let s = Session(cols: 20, rows: 3); s.feed("漢e\u{301}👩‍👩‍👧"); let l = rows(s).1[0]!; XCTAssertTrue(l[0].wide); XCTAssertEqual(l[2].cluster, "e\u{301}"); XCTAssertEqual(l[3].cluster, "👩‍👩‍👧"); XCTAssertTrue(l[3].wide) }
   func testResizeReflowsLongLines() { let s = Session(cols: 20, rows: 5); s.feed("abcdefghijklmnopqrst"); s.resize(cols: 10, rows: 5, cellW: 8, cellH: 16); XCTAssertEqual(text(rows(s).1[1]!), "klmnopqrst"); s.resize(cols: 20, rows: 5, cellW: 8, cellH: 16); XCTAssertEqual(text(rows(s).1[0]!), "abcdefghijklmnopqrst") }
   func testSelectionAndCopy() {
     let s = Session(cols: 12, rows: 5); s.feed("hello world this wraps\r\nnext  \r\n"); s.beginSelection(x: 7, y: 0, unit: .word); XCTAssertEqual(s.selectedText, "world")

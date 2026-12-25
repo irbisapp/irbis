@@ -2,7 +2,7 @@
 
 Every click is an agent. Point at something, say what you want, and it becomes its own agent. Review results as cards.
 
-**Status: stages 1 to 3 of 10.** The full loop works with Claude Code. See `PROGRESS.md`.
+**Status: stages 1 to 4 of 10, as an Electron prototype.** The full loop works with Claude Code. The real app is being rebuilt in Swift. So far `native/` is one window with a shell: `native/build.sh`, then `open native/build/Cue.app`. See `PROGRESS.md`.
 
 ## Run it
 
