@@ -39,6 +39,10 @@ npm start
 - Only pages on this Mac open without asking. The browser shares nothing with your real one.
 - Agents have a page of their own, through `nokto browser`. They cannot reach yours, and Nokto asks before they open another site or send anything to one.
 
+### From Chrome
+
+Settings, Browser, Set up. Drag the folder it shows onto `chrome://extensions` (with Developer mode on) and type the code. After that the Nokto button in Chrome, or ⇧⌘K, lets you point at something and send it here. It only works on pages on this Mac, unless you allow a site.
+
 ⌘/ shows every shortcut. ⌘P finds every command, file, agent and setting.
 
 ## Keep and Toss

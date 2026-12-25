@@ -69,6 +69,9 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | UI refresh | 33 to 34 MB | 72 MB (one 40 MB print) | 36 MB | 1.1 to 1.3 ms, 4 to 10 ms | 0.21 s | 0.04% | 38 MB, 20% CPU |
 | 6. Usage and guardrails | 33 to 34 MB | 72 MB (one 40 MB print) | 36 MB | 0.6 to 1.4 ms, p95 3 to 5 ms | 0.27 s | 0.05% | 37 to 39 MB, 35 to 40% CPU |
 | 7. Settings, palette, VoiceOver, disk image | 33 MB | 57 MB (one 40 MB print) | 35 MB | 1.3 ms and 5.0 ms in two scripts, p95 5 to 6 ms | 0.21 s | 0.05% | 36 MB, 30% CPU |
+| 8 and 9. Browser, Chrome extension | 33 to 35 MB | 72 MB (one 40 MB print) | 36 MB | 0.5 ms and 1.0 ms in two scripts, p95 2 to 3 ms | 0.22 s | 0.01% | 40 MB, 23% CPU |
+
+Step 9 was measured with the screen on, together with step 8. Printing 129 MB/s, 6.6 MB on disk. The extension costs nothing until Chrome is connected, then one socket file.
 
 Step 8, on battery, with the Mac locked and its screen off, so not comparable with the rows above:
 

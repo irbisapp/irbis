@@ -49,7 +49,7 @@ import NoktoCore
   func windowDidChangeOcclusionState(_ n: Notification) { shell?.deck.visible.forEach { $0.visibilityChanged() } }
   func windowDidEnterFullScreen(_ n: Notification) { shell.bar.inset(true) }; func windowDidExitFullScreen(_ n: Notification) { shell.bar.inset(false); shell.lights() }
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ n: Notification) { shell?.browser?.stop(); shell?.deck.quit(); shell?.manager.shutdown() }
+  func applicationWillTerminate(_ n: Notification) { shell?.browser?.stop(); shell?.link.stop(); shell?.deck.quit(); shell?.manager.shutdown() }
   func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
 }
 @MainActor func menu() -> NSMenu {
@@ -65,6 +65,11 @@ import NoktoCore
   // Command and = is the same key as Command and + without Shift.
   let same = item("Larger Text", #selector(App.larger(_:)), "="); same.isHidden = true; same.allowsKeyEquivalentWhenHidden = true; bar.items.first { $0.submenu?.title == "View" }?.submenu?.addItem(same)
   return bar
+}
+// Chrome starts this for the Nokto extension, and names the extension that asks.
+if CommandLine.arguments.count > 1, CommandLine.arguments[1].hasPrefix("chrome-extension://") {
+  let e = ProcessInfo.processInfo.environment; guard CommandLine.arguments[1] == Link.origin else { exit(1) }
+  exit(Link.host(home: e["NOKTO_DATA"] ?? (e["HOME"] ?? NSHomeDirectory()) + "/Library/Application Support/dev.rithik.nokto.native", app: App.driven == nil ? Bundle.main.bundlePath : nil))
 }
 // `nokto browser …` from an agent. It never gets as far as a window.
 if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "browser" { exit(Hub.client(Array(CommandLine.arguments.dropFirst(2)))) }

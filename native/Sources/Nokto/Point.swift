@@ -32,7 +32,7 @@ final class Point: Pane {
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }; override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   func begin() { window?.makeFirstResponder(self); mark() }
-  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); let d = CGMutablePath(); d.addRect(bounds); for r in Self.apart(targets.filter { $0.item.kind != .element }.map(\.rect) + pages.map(\.rect)) { d.addRect(r) }; shade.path = d; let s = hint.wanted; hint.frame = NSRect(x: (n.width - s.width) / 2, y: n.height - s.height - 24, width: s.width, height: s.height) }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); line(); let d = CGMutablePath(); d.addRect(bounds); for r in Self.apart(targets.filter { $0.item.kind != .element }.map(\.rect) + pages.map(\.rect)) { d.addRect(r) }; shade.path = d; let s = hint.wanted; hint.frame = NSRect(x: (n.width - s.width) / 2, y: n.height - s.height - 24, width: s.width, height: s.height) }
   private func mark() {
     let p = CGMutablePath(), b = CGMutablePath(); for (i, t) in targets.enumerated() { if i == hot { b.addPath(Self.path(t.rect)) }; if i == hot || picks.contains(i) { p.addRect(t.rect) } }
     // White would be lost on a page, which is mostly white itself.
@@ -40,7 +40,7 @@ final class Point: Pane {
     marked.path = p; brackets.path = b; hint.isHidden = !picks.isEmpty
     if hot >= 0 { NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: "\(targets[hot].item.kind.rawValue): \(targets[hot].item.label)", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
     if picks.isEmpty { if say != nil { say!.removeFromSuperview(); say = nil; window?.makeFirstResponder(self) } }
-    else { let items = picks.map { targets[$0].item }, r = targets[picks[0]].rect; if say == nil { let s = Say(models: models, recents: recents, wanted: wanted, none: none); say = s; addSubview(s); s.appear(); s.go = { [unowned self] t, m in start(t, picks.map { targets[$0].item }, m, targets[picks[0]].rect) }; s.leave = { [unowned self] in close() }; s.move = { [unowned self] in step($0) }; s.add = { [unowned self] in if hot >= 0 { pick(hot, true) } } }; if !say!.show(items, near: r, avoid: picks.map { targets[$0].rect }, in: bounds.size), let noRoom { self.noRoom = nil; return noRoom(targets[picks[0]].item) }; say!.focus() }
+    else { let items = picks.map { targets[$0].item }, r = targets[picks[0]].rect; if say == nil { let s = Say(models: models, recents: recents, wanted: wanted, none: none); say = s; addSubview(s); s.appear(); s.go = { [unowned self] t, m in sent = true; start(t, picks.map { targets[$0].item }, m, targets[picks[0]].rect) }; s.leave = { [unowned self] in close() }; s.move = { [unowned self] in step($0) }; s.add = { [unowned self] in if hot >= 0 { pick(hot, true) } } }; if !say!.show(items, near: r, avoid: picks.map { targets[$0].rect }, in: bounds.size), let noRoom { self.noRoom = nil; return noRoom(targets[picks[0]].item) }; say!.focus() }
   }
   /// Called when the request box would have to cover what was picked.
   var noRoom: ((Item) -> Void)?
@@ -54,8 +54,19 @@ final class Point: Pane {
     for (i, t) in targets.enumerated() where i != hot { let r = t.rect, d = (side ? r.midX - c.midX : r.midY - c.midY) * sign; guard d > 2 else { continue }; let line = side ? r.minY < c.maxY && r.maxY > c.minY : r.minX < c.maxX && r.maxX > c.minX, v = d + (line ? 0 : 3000) + abs(side ? r.midY - c.midY : r.midX - c.midX) * 0.3; if v < score { score = v; best = i } }
     hot = best; mark()
   }
+  // Things sent from Chrome have no place in this window, so their pictures stand in a row in the middle of it.
+  private var brought: [(target: Int, view: NSImageView)] = [], sent = false
+  func bring(_ i: Item, _ p: NSImage?) {
+    let v = NSImageView(); v.image = p; v.imageScaling = .scaleProportionallyDown; v.wantsLayer = true; v.layer?.cornerRadius = 6; v.layer?.masksToBounds = true; v.setAccessibilityLabel("Picture of \(i.label)"); addSubview(v, positioned: .below, relativeTo: say); targets.append(.init(item: i, rect: .zero)); brought.append((targets.count - 1, v)); line(); pick(targets.count - 1, true)
+  }
+  private func line() {
+    guard !brought.isEmpty else { return }; let most = min(560, (bounds.width - 64) / CGFloat(brought.count) - 16), s = brought.map { b -> NSSize in guard let z = b.view.image?.size, z.width > 0, z.height > 0 else { return NSSize(width: 1, height: 1) }; let k = min(1, most / z.width, bounds.height * 0.34 / z.height); return NSSize(width: z.width * k, height: z.height * k) }
+    var x = (bounds.width - s.reduce(-16) { $0 + $1.width + 16 }) / 2; let mid = bounds.height * 0.32; for (b, z) in zip(brought, s) { let r = NSRect(x: x, y: mid - z.height / 2, width: z.width, height: z.height).integral; b.view.frame = r; targets[b.target].rect = r.insetBy(dx: -8, dy: -8); x += z.width + 16 }
+  }
+  /// Pictures of a request that was never started are not kept.
+  func tidy() { if !sent { for b in brought { if let f = targets[b.target].item.image { try? FileManager.default.removeItem(atPath: f) } } } }
   func choose(_ name: String) -> Bool { say?.choose(name) ?? false }
-  func failed() { say?.failed() }; var covers: Bool { say.map { s in picks.contains { targets[$0].rect.intersects(s.frame) } } ?? false }; var labels: [String] { targets.map(\.item.label) }
+  func failed() { sent = false; say?.failed() }; var covers: Bool { say.map { s in picks.contains { targets[$0].rect.intersects(s.frame) } } ?? false }; var labels: [String] { targets.map(\.item.label) }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 53: close(); case 123...126: step(e.keyCode); case 48: if !targets.isEmpty { hot = (hot + (e.modifierFlags.contains(.shift) ? -1 : 1) + targets.count) % targets.count; mark() }; case 36, 76: if hot >= 0 { pick(hot, e.modifierFlags.contains(.shift)) }; default: break }
   }

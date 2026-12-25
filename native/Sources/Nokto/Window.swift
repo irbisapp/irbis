@@ -88,7 +88,18 @@ import NoktoCore
 
   // ---- project and terminal ----
 
-  func boot(_ path: String?) { welcome.recents = store.settings.projects; place(); if let p = path ?? store.settings.projects.first { open(p) }; Task { await manager.restore(); if let p = project { fill(p) }; count(); findTools() } }
+  /// Chrome's extension. The driver never touches your real Chrome.
+  private(set) lazy var link: Link = {
+    let e = ProcessInfo.processInfo.environment, real = (e["HOME"] ?? NSHomeDirectory()) + "/Library/Application Support/Google/Chrome", l = Link(home: store.home, chrome: App.driven == nil ? real : e["NOKTO_CHROME"], program: Bundle.main.executablePath ?? "", source: (Bundle.main.resourcePath ?? "") + "/chrome")
+    l.changed = { [weak self] in self?.sheet?.build() }; l.take = { [weak self] i, p in guard let self else { return "Nokto is closing." }; return receive(i, p) }; return l
+  }()
+  /// Something you pointed at in Chrome. It lands in the request box, with its picture above it. Nothing starts until you say what should happen.
+  private func receive(_ i: Item, _ png: Data?) -> String? {
+    guard project != nil else { return "Open a project in Nokto first." }; if window?.attachedSheet != nil { return "Nokto is waiting for an answer to a question." }; var i = i; if sheet != nil { settings() }
+    let shot = png.flatMap(NSImage.init(data:)); if let png, shot != nil { let f = NSTemporaryDirectory() + "nokto-\(UUID().uuidString).png"; if (try? png.write(to: URL(fileURLWithPath: f))) != nil { i.image = f } }
+    if point == nil { togglePoint() }; point?.bring(i, shot); window?.deminiaturize(nil); window?.makeKeyAndOrderFront(nil); NSApp.activate(); return nil
+  }
+  func boot(_ path: String?) { link.start(); welcome.recents = store.settings.projects; place(); if let p = path ?? store.settings.projects.first { open(p) }; Task { await manager.restore(); if let p = project { fill(p) }; count(); findTools() } }
   private func pick() { let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false; o.prompt = "Open"; if let w = window { o.beginSheetModal(for: w) { [weak self] in if $0 == .OK, let u = o.url { self?.open(u.path) } } } }
   /// Files until the first agent exists, then agents.
   private func fill(_ p: Project) { agents.reset(manager.cards(p.path)); side.show(agents.cards.isEmpty ? .files : .agents) }
@@ -173,9 +184,9 @@ import NoktoCore
     if side.isHidden { v.noRoom = { [unowned self] i in closePoint(); toggleSide(); togglePoint(i) } }; if let again { v.pick(like: again, at: spot.map { convert($0, from: nil) }) }
   }
   func closePalette() { guard let p = palette else { return }; palette = nil; p.removeFromSuperview(); focusTerm() }
-  func closePoint() { closePalette(); guard let p = point else { return }; point = nil; p.removeFromSuperview(); focusTerm() }
+  func closePoint() { closePalette(); guard let p = point else { return }; point = nil; p.tidy(); p.removeFromSuperview(); focusTerm() }
   private func launch(_ text: String, _ items: [Item], _ model: Model, _ from: NSRect) async {
-    guard let p = project else { return }; var items = items; let sites = browser?.sights ?? []; for (n, i) in items.enumerated() where [.element, .console].contains(i.kind) { if let s = sites.first(where: { $0.site.address?.absoluteString == i.url }) { items[n] = await s.site.finish(i) } }
+    guard let p = project else { return }; var items = items; let sites = browser?.sights ?? []; for (n, i) in items.enumerated() where [.element, .console].contains(i.kind) && i.image == nil { if let s = sites.first(where: { $0.site.address?.absoluteString == i.url }) { items[n] = await s.site.finish(i) } }
     // Pointing at an agent's own version tells that agent. A new one would not have its changes.
     if let u = items.first?.url.flatMap(URL.init(string:)), let c = manager.owner(of: u) { closePoint(); do { if let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; await manager.endTry(c.id); try await manager.redirect(c.id, text, items); say("Sent to the agent that made this version"); open(.agent(c.id)) } catch { say("\(error)", bad: true) }; return }
     do {
