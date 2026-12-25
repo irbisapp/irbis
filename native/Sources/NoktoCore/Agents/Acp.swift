@@ -77,7 +77,7 @@ final class Acp: AgentTool {
   static func models(_ s: [String: Any], _ a: Added) -> [Model] {
     let all = option(s, "model").map { flat($0["options"]) } ?? ((s["models"] as? [String: Any])?["availableModels"] as? [[String: Any]] ?? []).compactMap { m in (m["modelId"] as? String).map { ($0, m["name"] as? String ?? $0) } }, now = model(s); if all.isEmpty { return [Model(tool: a.tool, id: now ?? "", name: a.name, via: a.name)] }
     let short = { (n: String) in n.components(separatedBy: CharacterSet(charactersIn: "/·")).last!.trimmingCharacters(in: .whitespaces) }, many = Dictionary(all.map { (short($0.name), 1) }, uniquingKeysWith: +)
-    return (all.filter { $0.id == now } + all.filter { $0.id != now }).map { m in let n = short(m.name); return Model(tool: a.tool, id: m.id, name: n.isEmpty || many[n]! > 1 ? m.name : n, via: a.name) }
+    return (all.filter { $0.id == now } + all.filter { $0.id != now }).map { m in let n = short(m.name); return Model(tool: a.tool, id: m.id, name: n.isEmpty || many[n]! > 1 ? m.name : n, maker: m.id.components(separatedBy: ":").map(Maker.of).first { $0 != .other } ?? .other, via: a.name) }
   }
   enum Mode: Equatable { case keep, set(String), unsafe }
   /// Questions get a mode that only reads, if there is one. A mode that never asks is left at once.
@@ -172,13 +172,15 @@ public struct Listed: Equatable {
   private static let skip: Set = ["claude-acp", "codex-acp", "opencode-v2"]
   /// How packages call their command, from their own docs, for installs that did not come from npm.
   private static let known = ["gemini": "gemini", "github-copilot-cli": "copilot", "grok-build": "grok"]
+  /// Install commands the list does not carry, from the tool's own page.
+  private static let install = ["opencode": "npm install -g @opencode/cli"]
   /// Blocks while it looks for installed programs. Installed ones come first.
   public static func read(_ d: Data) -> [Listed] { let path = (LoginEnv.get()["PATH"] ?? "").split(separator: ":").map(String.init); return read(d, path: path, which: LoginEnv.which) }
   static func read(_ d: Data, path: [String], which: (String) -> String?) -> [Listed] {
     let all = ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any])?["agents"] as? [[String: Any]] ?? []
     let l = all.compactMap { a -> Listed? in
       guard let id = a["id"] as? String, id.range(of: "^[a-z0-9-]{1,60}$", options: .regularExpression) != nil, !skip.contains(id), let name = a["name"] as? String, let how = a["distribution"] as? [String: Any] else { return nil }
-      var x = Listed(id: id, name: name, about: a["description"] as? String ?? "", icon: a["icon"] as? String, site: (a["website"] ?? a["repository"]) as? String, install: nil, command: nil, env: [:]); let clean = { (s: String) in s.range(of: #"^@?[A-Za-z0-9][A-Za-z0-9._/-]*$"#, options: .regularExpression) != nil }
+      var x = Listed(id: id, name: name, about: a["description"] as? String ?? "", icon: a["icon"] as? String, site: (a["website"] ?? a["repository"]) as? String, install: install[id], command: nil, env: [:]); let clean = { (s: String) in s.range(of: #"^@?[A-Za-z0-9][A-Za-z0-9._/-]*$"#, options: .regularExpression) != nil }
       func take(_ b: String?, _ v: [String: Any]) { if x.command == nil, let b, let f = which(b) { x.command = [f] + (v["args"] as? [String] ?? []); x.env = v["env"] as? [String: String] ?? [:] } }
       if let v = how["npx"] as? [String: Any], let p = v["package"] as? String { let at = p.dropFirst().firstIndex(of: "@") ?? p.endIndex, bare = String(p[..<at]); if clean(bare) { x.install = "npm install -g \(bare)"; take(bin(bare, path) ?? known[id], v) } }
       if let v = how["uvx"] as? [String: Any], let p = v["package"] as? String { let bare = p.components(separatedBy: CharacterSet(charactersIn: "=@<>[")).first!; if clean(bare) { x.install = x.install ?? "uv tool install \(bare)"; take(bare, v) } }

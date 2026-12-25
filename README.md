@@ -6,7 +6,7 @@ Every click is an agent. Point at something, say what you want, and it becomes i
 
 ## Get the app
 
-Needs an Apple Silicon Mac with macOS 14 or later, git, and Claude Code signed in (`claude auth login`).
+Needs an Apple Silicon Mac with macOS 14 or later, git, and Claude Code (`claude auth login`) or Codex (`codex login`) signed in.
 
 - `native/build.sh` makes `native/build/Nokto.app`
 - `native/dmg.sh` makes a disk image to share. Open it and drag Nokto to Applications
@@ -56,6 +56,8 @@ Settings, Browser, Set up. Drag the folder it shows onto `chrome://extensions` (
 
 - `.env` files, keys and credential files are left out of an agent's copy. If one was committed, an agent could still find it in git history.
 - Your personal Claude settings, hooks, skills and MCP servers are not loaded in Nokto runs. The project `CLAUDE.md` is.
+- Codex runs in its own sandbox: it can write only in its copy and has no network. It cannot ask you anything, so what the sandbox blocks simply fails. Your Codex settings and rules are not loaded.
+- Agents you add in Settings, Agents speak the Agent Client Protocol. They work in their own copy and Nokto runs the proof, but nothing else fences them in: they load their own settings and decide themselves when to ask. They say "experimental" until one of their fixes is proven on your Mac.
 - Claude may run simple file commands inside its own copy (`touch`, `mkdir`) without asking.
 - The check runs the tests related to the change when the project uses plain `node --test`, Vitest or Jest. The card shows the exact command.
 - macOS hides the environment of its own binaries, so a detached system process is tracked by its parent. If Nokto itself is force-killed, one could survive.
