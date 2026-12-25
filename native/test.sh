@@ -4,7 +4,8 @@
 if [ "$1" = --one ]; then
   n=$(basename "$2"); perl -e 'alarm 50; exec @ARGV' "$X" -XCTest "CueTests.$2" "$B" > "$L/$n.log" 2>&1; c=$?
   if [ "$c" = 0 ] && grep -q "Executed 1 test" "$L/$n.log"; then if grep -q " skipped (" "$L/$n.log"; then echo "SKIP $2"; else echo "pass $2"; fi; exit 0; fi
-  case $c in 142) w="TIMEOUT";; 129|13?|14?|15?) w="CRASH (signal $((c - 128)))";; *) w="FAIL ($c)";; esac
+  # Swift stops a program with signal 5 when it would read past the end of a list or unwrap nothing. The shell calls that "Trace/BPT trap".
+  case $c in 142) w="TIMEOUT";; 133) w="CRASH (signal 5, Trace/BPT trap: Swift stopped it)";; 129|13?|14?|15?) w="CRASH (signal $((c - 128)))";; *) w="FAIL ($c)";; esac
   echo "$w $2"; grep -A4 'error:\|Fatal error' "$L/$n.log" | grep -v '^Test\|Executed' | cut -c1-900; exit 0
 fi
 built=; [ "$1" = --built ] && { built=1; shift; }

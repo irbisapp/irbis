@@ -15,6 +15,7 @@ final class AppTests: XCTestCase {
     try p.run(); let end = Date().addingTimeInterval(40); while p.isRunning, Date() < end { Thread.sleep(forTimeInterval: 0.02) }; if p.isRunning { p.terminate(); p.waitUntilExit(); throw Failed(why: "The app did not finish") }
     let out = try String(contentsOfFile: home + "/out", encoding: .utf8).split(separator: "\n").map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
     // Stops the test here. Going on would read results that are not there and crash the test itself.
+    guard p.terminationReason == .exit else { throw Failed(why: "Cue itself crashed with signal \(p.terminationStatus) after \(out.count) results. The report is in ~/Library/Logs/DiagnosticReports") }
     guard p.terminationStatus == 0 else { throw Failed(why: "The app ended with \(p.terminationStatus) after \(out.count) results") }; for o in out { if let f = o["failed"] { throw Failed(why: "\(f)\n\(o["text"] ?? "")") } }; return out
   }
   func shot(_ n: String) -> [Any] { try? FileManager.default.createDirectory(atPath: Self.root + "/build/shots", withIntermediateDirectories: true); return ["shot", Self.root + "/build/shots/\(n).png"] }

@@ -56,6 +56,9 @@ def launch(b, home, name):
   while not (os.path.exists(home + '/ready') and os.path.getsize(home + '/ready')) and time.time() < end: time.sleep(.005)
   ready = float(open(home + '/ready').read()) - t0 if os.path.exists(home + '/ready') else None
   return p, (float(w[0]) - t0 if w else None), ready, (f'{w[1]}x{w[2]}' if w else None)
+def crashed(p, res):
+  """A run that crashed must say so, not just print fewer numbers."""
+  if (p.poll() or 0) < 0: res["crashed"] = f"signal {-p.returncode}"
 def quit_(p):
   p.send_signal(signal.SIGTERM)
   try: p.wait(8)

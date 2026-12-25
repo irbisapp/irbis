@@ -7,7 +7,7 @@ try:
   m.prepare(home, 'cue-native'); one = [['until', '% ?$'], ['type', 'seq 1 2000'], ['key', 'return'], ['until', '\n2000\n'], ['wait', 150]]
   tab = [['cmd', 't']] + one; steps = [['until', '% ?$'], ['retina'], ['size', 1412, 850]] + one + [['wait', 5000], ['mark', '1_tab', 400]] + tab * 3 + [['wait', 5000], ['mark', '4_tabs', 400]] + tab * 4 + [['wait', 6000], ['mark', '8_tabs', 6000]] + [['cmd', 'w']] * 7 + [['wait', 5000], ['mark', 'back_to_1', 400], ['quit']]
   open(home + '/steps', 'w').write('\n'.join(map(json.dumps, steps))); env = {**m.clean_env(home, 'cue-native'), 'CUE_SCRIPT': home + '/steps', 'CUE_OUT': home + '/out'}
-  p = subprocess.Popen([m.exe(b)], env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); seen = 0; end = time.time() + 70; res = {}
+  p = subprocess.Popen([m.exe(b)], env=env, cwd=home, stdout=subprocess.DEVNULL); seen = 0; end = time.time() + 70; res = {}
   while time.time() < end:
     for l in (open(home + '/out').read().split('\n')[:-1] if os.path.exists(home + '/out') else [])[seen:]:
       d = json.loads(l); seen += 1
@@ -18,5 +18,6 @@ try:
     if p.poll() is not None: break
     time.sleep(.02)
   else: p.terminate(); res['failed'] = 'timed out'
+  m.crashed(p, res)
   print(json.dumps(res))
 finally: shutil.rmtree(home, ignore_errors=True)

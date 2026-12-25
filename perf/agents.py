@@ -8,7 +8,7 @@ try:
   one = lambda i: [['cmd', 'k'], ['file-row', f'file{i}.js'], ['type', f'Job {i}'], ['key', 'return'], ['wait', 300]]
   steps = [['until', '% ?$'], ['retina'], ['size', 1412, 850], ['wait', 4000], ['mark', 'idle', 300]] + sum((one(i) for i in range(4)), []) + [['wait', 6000], ['mark', 'four_agents', 6000], ['latency', 40], ['state'], ['wait', 1000], ['card', 'Done, not verified'], ['wait', 9000], ['mark', 'after', 500], ['state'], ['quit']]
   open(home + '/steps', 'w').write('\n'.join(map(json.dumps, steps))); env = {**m.clean_env(home, 'cue-native'), 'PATH': os.path.dirname(node) + ':/usr/bin:/bin', 'CUE_SCRIPT': home + '/steps', 'CUE_OUT': home + '/out', 'CUE_FAKE_AGENT': m.ROOT + '/tests/fake-agent.mjs', 'CUE_FAKE_NODE': node, 'CUE_FAKE_DIR': home + '/fake'}
-  p = subprocess.Popen([m.exe(b)], env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); seen, res, end = 0, {}, time.time() + 85
+  p = subprocess.Popen([m.exe(b)], env=env, cwd=home, stdout=subprocess.DEVNULL); seen, res, end = 0, {}, time.time() + 85
   while time.time() < end and p.poll() is None:
     ls = open(home + '/out').read().split('\n')[:-1] if os.path.exists(home + '/out') else []
     for l in ls[seen:]:
@@ -20,5 +20,6 @@ try:
       else: res.update(d)
     time.sleep(.03)
   if p.poll() is None: p.terminate(); res['failed'] = 'timed out'
+  m.crashed(p, res)
   print(json.dumps(res))
 finally: shutil.rmtree(home, ignore_errors=True)
