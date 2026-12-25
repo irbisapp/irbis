@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""One real Claude fix in a throwaway project: point, Enter, proof, Keep, Undo. Uses a little of your plan. Your own Cue data is not touched."""
+"""One real Claude fix in a throwaway project: point, Enter, proof, Keep, Undo. Uses a little of your plan. Your own Nokto data is not touched."""
 import json, os, shutil, subprocess, sys, tempfile
-R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); D = os.path.realpath(tempfile.mkdtemp(prefix='cue-real-')); P = D + '/coffee-shop'; OUT = R + '/native/build/ui'; os.makedirs(P + '/src'); os.makedirs(P + '/test'); os.makedirs(OUT, exist_ok=True)
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); D = os.path.realpath(tempfile.mkdtemp(prefix='nokto-real-')); P = D + '/coffee-shop'; OUT = R + '/native/build/ui'; os.makedirs(P + '/src'); os.makedirs(P + '/test'); os.makedirs(OUT, exist_ok=True)
 put = lambda f, t: open(P + '/' + f, 'w').write(t)
 put('package.json', '{ "name": "coffee-shop", "scripts": { "test": "node --test" } }\n'); put('src/cart.js', "// Adds up a cart. Prices are in cents.\nfunction total(items, coupon) {\n  const sum = items.reduce((t, i) => t + i.price * i.count, 0)\n  return Math.round(sum * (1 - coupon.percent / 100))\n}\nmodule.exports = { total }\n")
 put('test/cart.test.js', "const test = require('node:test')\nconst assert = require('node:assert')\nconst { total } = require('../src/cart')\n\ntest('adds up a cart without a coupon', () => {\n  assert.equal(total([{ price: 420, count: 2 }]), 840)\n})\n")
@@ -10,7 +10,7 @@ g('init', '-q', '-b', 'main'); g('add', '.'); g('commit', '-qm', 'x')
 model = sys.argv[1] if len(sys.argv) > 1 else 'Claude Haiku 5.5'
 steps = [['wait', 9000], ['type', 'npm test'], ['key', 'return'], ['ran'], ['wait', 300], ['cmd', 'k'], ['key', 'return'], ['model', model], ['wait', 100], ['state'], ['ui', OUT + '/real-say.png'], ['key', 'return'], ['card', 'Fixed', 150], ['wait', 300], ['ui', OUT + '/real-fixed.png'], ['state'], ['press', 'Keep'], ['card', 'Kept'], ['wait', 800], ['state'], ['shell', 'git -C "%s" diff --stat; git -C "%s" diff --cached --stat; cd "%s" && node --test 2>&1 | grep -E "pass|fail"' % (P, P, P)], ['press', 'Undo Keep'], ['card', 'Fixed'], ['wait', 800], ['state'], ['shell', 'git -C "%s" status --short | wc -l' % P], ['quit']]
 open(D + '/steps', 'w').write('\n'.join(map(json.dumps, steps)))
-subprocess.run([R + '/native/build/CueDriver.app/Contents/MacOS/Cue'], env={**os.environ, 'CUE_DATA': D + '/data', 'CUE_PROJECT': P, 'CUE_SCRIPT': D + '/steps', 'CUE_OUT': D + '/out'}, cwd=D, timeout=200)
+subprocess.run([R + '/native/build/NoktoDriver.app/Contents/MacOS/Nokto'], env={**os.environ, 'NOKTO_DATA': D + '/data', 'NOKTO_PROJECT': P, 'NOKTO_SCRIPT': D + '/steps', 'NOKTO_OUT': D + '/out'}, cwd=D, timeout=200)
 for l in open(D + '/out'):
   d = json.loads(l); print(json.dumps({k: d[k] for k in ('cards', 'covers', 'changes', 'failed', 'text', 'shell') if k in d}))
 print(D)

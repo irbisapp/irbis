@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The same from outside for any terminal: one window on the Retina screen, 6 quiet seconds, 5 seconds of nonstop colored output, 10 quiet seconds.
 
-  perf/burst.py cue-native ghostty       one after the other
+  perf/burst.py nokto-native ghostty       one after the other
 
 The shell starts the output itself, so no app needs special support. Memory is sampled 5 times a second.
 """
@@ -15,13 +15,13 @@ def one(name):
   b = next((x for x in m.APPS[name] if os.path.exists(x)), None)
   if not b: return dict(app=name, skipped='not installed')
   if m.running(b): return dict(app=name, skipped='already running, left alone')
-  home = os.path.realpath(tempfile.mkdtemp(prefix='cue-burst-'))
+  home = os.path.realpath(tempfile.mkdtemp(prefix='nokto-burst-'))
   try:
     open(home + '/.zshrc', 'w').write(RC)
     with open(home + '/big', 'w') as f:
       for i in range(120000): f.write(f'\033[3{i % 8}m{i:>8}\033[0m src/part{i % 97}.ts: the quick brown fox jumps over \033[1mthe lazy dog\033[0m {i * 7919 % 100003}\n')
     mb = os.path.getsize(home + '/big') / 1048576; env = m.clean_env(home, name)
-    if name == 'cue-native': open(home + '/steps', 'w').write('["retina"]\n["size",1412,850]\n'); env['CUE_SCRIPT'] = home + '/steps'
+    if name == 'nokto-native': open(home + '/steps', 'w').write('["retina"]\n["size",1412,850]\n'); env['NOKTO_SCRIPT'] = home + '/steps'
     p = subprocess.Popen([m.exe(b)] + m.args(name, home), env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try: return watch(p, b, home, name, mb)
     finally: m.quit_(p)

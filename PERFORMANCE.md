@@ -14,7 +14,7 @@ Measured on a MacBook with an Apple M3 Pro and 18 GB, macOS 27.3, on battery, 20
 | | Prototype | Native target |
 | --- | --- | --- |
 | Idle, one tab | 377 MB in 4 processes | under 80 MB, aiming for 50 |
-| 4 agents running, Cue only | 547 MB, highest 555 | under 150 MB |
+| 4 agents running, Nokto only | 547 MB, highest 555 | under 150 MB |
 | 4 agents running, the agents | 240 MB in 4 processes | not counted |
 | Window | 0.47 s | under 0.5 s |
 | Prompt ready | 0.50 s | |
@@ -75,12 +75,12 @@ UI refresh, same day and Mac, other apps open. One run each, except `agents.py`:
 - Printing: 126 MB/s. The marks in the margin look for errors at most about 7 times a second, and only when the screen moved
 - Startup, idle CPU and `load.py` were measured just before that last fix, not after it
 
-Step 5, on AC power, with your own Cue and other apps open (`perf/agents.py`, `perf/measure.py --path`, `perf/load.py native`):
+Step 5, on AC power, with your own Nokto and other apps open (`perf/agents.py`, `perf/measure.py --path`, `perf/load.py native`):
 
 - Four very chatty agents: 40% CPU and 66 MB before, 30% and 54 MB after, same day. A profile showed that hiding secrets took about two thirds of the busy time. Now a pattern only runs when a word it needs is in the text. 20,000 random texts and every possible cut of a text full of secrets give exactly the same result as before.
-- After those agents finished Cue kept 7 MB over idle, down from 14.
+- After those agents finished Nokto kept 7 MB over idle, down from 14.
 - Printing speed: 85 and 114 MB/s in two runs. It was 121 to 127 in step 4. Nothing in the path of terminal output changed, and other work was running, so this needs a repeat on a quiet Mac.
-- macOS called memory pressure "warning" the whole time, with 31% free. So Cue holds agents back only at "critical" or under 10% free. That limit is tested with made-up values, not on a Mac that really ran out.
+- macOS called memory pressure "warning" the whole time, with 31% free. So Nokto holds agents back only at "critical" or under 10% free. That limit is tested with made-up values, not on a Mac that really ran out.
 
 Step 4, on AC power (`perf/tabs.py`, `perf/load.py`, `perf/measure.py`):
 
@@ -92,19 +92,19 @@ Step 4, on AC power (`perf/tabs.py`, `perf/load.py`, `perf/measure.py`):
 Step 3, measured on battery with the screen unlocked:
 
 - Idle memory grew 7 to 8 MB for the whole new window: sidebar, cards, blur, UI font. That is under the 10 MB limit.
-- 4 agents (`perf/agents.py`): four fake agents each printing roughly 2,000 lines a second, far more than a real one. Their own processes, 81 MB, are not Cue's. Typing stayed at 0.4 to 1.3 ms. CPU was 60 to 64% until log lines were written in batches. What is left was not profiled further; hiding secrets in every line is the likely cause.
-- After those agents finished Cue kept 53 to 59 MB, so about 10 to 15 MB did not come back within 9 s. To look at in step 5.
+- 4 agents (`perf/agents.py`): four fake agents each printing roughly 2,000 lines a second, far more than a real one. Their own processes, 81 MB, are not Nokto's. Typing stayed at 0.4 to 1.3 ms. CPU was 60 to 64% until log lines were written in batches. What is left was not profiled further; hiding secrets in every line is the likely cause.
+- After those agents finished Nokto kept 53 to 59 MB, so about 10 to 15 MB did not come back within 9 s. To look at in step 5.
 - See-through on against off (`perf/glass.py`, two turns each, nothing happening, 1x screen): 26 MB both, 0.05 to 0.07% CPU both, 0.04 to 0.06 mW both. The macOS window server was at 18 to 20% with it on and 22 to 24% with it off, which is noise from everything else on screen. No cost could be seen. A long battery run was not done.
 
 Step 2 added code that the app does not call yet, and the screen was locked, which pauses drawing. The next real numbers come with step 3.
 
-What changed in step 1: Cue draws text on the CPU, straight into the window picture, and only the rows that changed. A test showed that macOS keeps about 70 MB for any app that draws with the GPU, and about 110 MB with the usual triangle drawing. A key press also redrew the whole window for no reason, which is fixed.
+What changed in step 1: Nokto draws text on the CPU, straight into the window picture, and only the rows that changed. A test showed that macOS keeps about 70 MB for any app that draws with the GPU, and about 110 MB with the usual triangle drawing. A key press also redrew the whole window for no reason, which is fixed.
 
 ## Ghostty 1.4.0, first look
 
 Same Mac, same steps, window about the same size. One run each, so only a first look. 10 runs each come at the end.
 
-| | Cue after step 1 | Ghostty |
+| | Nokto after step 1 | Ghostty |
 | --- | --- | --- |
 | Idle, Retina, window in front | 34 MB | 169 MB |
 | Peak during output | 82 MB | 218 MB |
@@ -120,9 +120,9 @@ Same Mac, same steps, window about the same size. One run each, so only a first 
 Printing speed. Ghostty prints about 1.6 times as fast. What was learned:
 
 - Parsing is not the limit. libghostty-vt alone handles about 460 MB/s.
-- macOS hands over terminal output about 1 KB at a time, so the cost per piece decides the speed. Reading alone, the way Cue does it now, reaches 120 MB/s.
+- macOS hands over terminal output about 1 KB at a time, so the cost per piece decides the speed. Reading alone, the way Nokto does it now, reaches 120 MB/s.
 - Collecting several pieces before parsing did not help. Neither did waiting 2 ms for more during a burst. Both were undone.
-- In a small test program, one thread that reads a piece, handles it, and only waits when nothing is left reached 217 MB/s. This has not been tried in Cue with a finished measurement.
+- In a small test program, one thread that reads a piece, handles it, and only waits when nothing is left reached 217 MB/s. This has not been tried in Nokto with a finished measurement.
 
 ## Not measured
 
@@ -131,4 +131,4 @@ Printing speed. Ghostty prints about 1.6 times as fast. What was learned:
 - A long battery run. Only short energy readings exist, see step 3.
 - A true cold start, right after a reboot.
 
-Cue may not be called the lightest anywhere until these are measured and show it.
+Nokto may not be called the lightest anywhere until these are measured and show it.

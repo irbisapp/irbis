@@ -4,13 +4,13 @@ const [, , model, resume, mode] = process.argv, out = m => process.stdout.write(
 const rl = readline.createInterface({ input: process.stdin }), waiting = new Map(); let first; const prompt = new Promise(r => first = r)
 rl.on('line', l => { const m = JSON.parse(l); if (m.prompt !== undefined) first(m.prompt); else waiting.get(m.id)?.(m) })
 const ask = (m) => new Promise(r => { waiting.set(m.id, r); out(m) })
-const p = await prompt; fs.writeFileSync(path.join(process.env.CUE_FAKE_DIR ?? '/tmp', `prompt-${Date.now()}-${process.pid}.txt`), p)
+const p = await prompt; fs.writeFileSync(path.join((process.env.NOKTO_FAKE_DIR ?? process.env.CUE_FAKE_DIR) ?? '/tmp', `prompt-${Date.now()}-${process.pid}.txt`), p)
 out({ type: 'session', id: resume || `fake-${process.pid}` }); out({ type: 'model', id: model })
 if (p.includes('CUE_ONESHOT_COMMAND')) { out({ type: 'done', summary: 'echo drafted-by-cue' }); process.exit() }
 if (p.includes('CUE_ONESHOT_SPLIT')) { out({ type: 'done', summary: '[{"request":"[write s1.txt one] first part","kind":"build"},{"request":"[write s2.txt two] second part","kind":"build"},{"request":"third part","kind":"build"}]' }); process.exit() }
 let req = p.split('# Context I pointed at')[0].split('# How to work')[0]
 // Pictures should show plain requests, so what to do for each can also come from a file.
-try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(path.join(process.env.CUE_FAKE_DIR, 'plan.json'), 'utf8')))) if (req.includes(k)) req += v } catch {}
+try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(path.join((process.env.NOKTO_FAKE_DIR ?? process.env.CUE_FAKE_DIR), 'plan.json'), 'utf8')))) if (req.includes(k)) req += v } catch {}
 let used = 0, n = 0, summary = 'Made the change'
 for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   const [f, ...rest] = a.split(' '), text = rest.join(' ').replaceAll('\\n', '\n'); out({ type: 'action', text: `${d} ${f}` }); out({ type: 'log', kind: 'tool', text: `${d} ${a}` })

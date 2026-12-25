@@ -1,0 +1,63 @@
+import CryptoKit
+import Foundation
+
+/// What only Nokto needs to know about a card.
+struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage(), queued: Double? = nil }
+public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil; public init() {}
+  /// 1 to 8 agents at once, whatever the file says.
+  public var limit: Int { min(8, max(1, agents)) } }
+
+/// Plain files in one folder: settings, and one folder per card with its state, change and log.
+public final class Store {
+  public let home: String; private let disk = DispatchQueue(label: "nokto.store", qos: .utility)
+  struct Saved: Codable { var card: Card, more: Private }
+  public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? [] }
+  /// Saved values on top of the defaults, so a new setting never loses the old ones.
+  private static func settings(_ f: String) -> Settings { let d = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings()))) as? [String: Any] ?? [:], all = d.merging(Disk.json(f) ?? [:]) { $1 }; return (try? JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: all))) ?? Settings() }
+  private static func load<T: Decodable>(_ f: String) -> T? { FileManager.default.contents(atPath: f).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+  private func write(_ v: some Encodable, _ f: String) { guard let d = try? JSONEncoder().encode(v) else { return }; disk.async { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f), options: .atomic) } }
+  public var settings: Settings { didSet { if settings != oldValue { write(settings, home + "/settings.json") } } }
+  public var tools: [ToolStatus] { didSet { write(tools, home + "/tools.json") } }
+  public func folder(_ id: String) -> String { home + "/cards/" + id }
+  var worktrees: String { home + "/worktrees" }
+
+  private var waiting: [String: Saved] = [:]
+  /// Written a moment later, so many small changes cost one write.
+  func save(_ c: Card, _ p: Private) { let first = waiting.isEmpty; waiting[c.id] = Saved(card: c, more: p); if first { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.push() } } }
+  private func push() { let w = waiting; waiting = [:]; for (id, s) in w { write(s, folder(id) + "/card.json") } }
+  public func flush() { push(); disk.sync { writeLines() } }
+  /// Tossed in the last 7 days, and once started. They can still come back.
+  func tossed() -> [Saved] { TossBin(home: home + "/cards").tossed().compactMap { t in guard var s: Saved = Self.load(folder(t.id) + "/card.json"), s.card.startedAt != nil else { return nil }; s.card.state = .tossed; s.card.decidedAt = t.at.timeIntervalSince1970; return s } }
+  func cards() -> [Saved] { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/cards")) ?? []).filter { !Disk.exists(folder($0) + "/tossed") }.compactMap { Self.load(folder($0) + "/card.json") }.sorted { $0.card.createdAt < $1.card.createdAt } }
+
+  // ---- terminal tabs, one file per project ----
+
+  private func tabFile(_ project: String) -> String { home + "/tabs/" + SHA256.hash(data: Data(project.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".json" }
+  public func tabs(_ project: String) -> Tabs? { disk.sync {}; let t: Tabs? = Self.load(tabFile(project)); return t?.sound == true ? t : nil }
+  public func save(_ t: Tabs, _ project: String) { write(t, tabFile(project)) }
+
+  // ---- logs: straight to disk, read only while one is open ----
+
+  /// Lines are collected for a moment and written together, so a chatty agent costs little.
+  func log(_ id: String, _ kind: LogLine.Kind, _ text: String) {
+    let at = Date().timeIntervalSince1970
+    disk.async { [weak self] in guard let self else { return }; let first = self.lines.isEmpty; self.lines[id, default: []].append(LogLine(at: at, kind: kind, text: text)); if first { self.disk.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.writeLines() } } }
+  }
+  private var lines: [String: [LogLine]] = [:]
+  private func writeLines() {
+    let all = lines, j = JSONEncoder(); lines = [:]
+    for (id, l) in all where !Disk.exists(folder(id) + "/tossed") {
+      let f = folder(id) + "/log.jsonl"; var d = Data(); for var x in l { x.text = Secrets.redact(x.text); if let e = try? j.encode(x) { d.append(e); d.append(10) } }
+      if let h = FileHandle(forWritingAtPath: f) { defer { try? h.close() }; _ = try? h.seekToEnd(); try? h.write(contentsOf: d) } else { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f)) }
+      if let w = watching, w.0 == id { DispatchQueue.main.async(execute: w.1) }
+    }
+  }
+  private var watching: (String, () -> Void)?
+  /// Calls back on the main thread after each new line of this card.
+  public func watchLog(_ id: String?, _ f: @escaping () -> Void = {}) { disk.async { self.watching = id.map { ($0, f) } } }
+  /// The newest lines, at most `max` bytes of them. Blocks.
+  public func readLog(_ id: String, max: UInt64 = 1_000_000) -> [LogLine] {
+    guard let h = FileHandle(forReadingAtPath: folder(id) + "/log.jsonl") else { return [] }; defer { try? h.close() }; let n = (try? h.seekToEnd()) ?? 0, from = n > max ? n - max : 0; try? h.seek(toOffset: from); guard let d = try? h.readToEnd() else { return [] }
+    let j = JSONDecoder(); return d.split(separator: 10).dropFirst(from > 0 ? 1 : 0).compactMap { try? j.decode(LogLine.self, from: $0) }
+  }
+}

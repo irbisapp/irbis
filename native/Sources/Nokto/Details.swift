@@ -1,0 +1,280 @@
+import AppKit
+import NoktoCore
+
+/// Text that changes every second, so what is around it is not drawn again.
+final class Clock: Pane {
+  var card: Card? { didSet { tick(); let live = card?.state == .working; if live, timer == nil { let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }; t.tolerance = 0.2; RunLoop.main.add(t, forMode: .common); timer = t } else if !live { timer?.invalidate(); timer = nil } } }
+  private var shown = "", timer: Timer?; private func tick() { let s = card?.time ?? ""; if s != shown { shown = s; needsDisplay = true } }
+  override func draw(_ d: NSRect) { T.draw(T.str(shown, T.ui(12), T.dim), bounds) }
+}
+
+/// The top of the details: request, what it asks you, proof, checks and summary.
+final class Head: Pane {
+  private(set) var c: Card?; private let manager: Manager
+  private var parts: [(NSAttributedString, NSRect)] = [], boxes: [(NSRect, NSColor)] = [], dots: [(NSColor, CGFloat, CGFloat)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], links: [(NSRect, Details.What)] = [], kids: [NSView] = [], over: Int?, answers: [String: String] = [:], fields: [(String, Field)] = []
+  var waiting = false, redo: () -> Void = {}, act: (@escaping @MainActor () async throws -> Void) -> Void = { _ in }, open: (Details.What) -> Void = { _ in }
+  init(_ m: Manager) { manager = m; super.init(); setAccessibilityElement(true); setAccessibilityRole(.group) }
+  required init?(coder: NSCoder) { fatalError() }
+
+  private static let bits = Rx(#"`([^`\n]+)`|\*\*([^*\n]+)\*\*"#)
+  /// Backticks and bold from an answer.
+  private func rich(_ s: String, _ color: NSColor = T.text) -> NSAttributedString {
+    let s = s.replacingOccurrences(of: #"(?m)^```\w*\n?|\n?```$"#, with: "", options: .regularExpression), o = NSMutableAttributedString(); var at = s.startIndex
+    for m in Self.bits.all(s) { guard let r = s.range(of: m[0]!, range: at..<s.endIndex) else { continue }; o.append(T.str(String(s[at..<r.lowerBound]), T.ui(), color, wrap: true)); let code = s[r.lowerBound] == "`"; let t = NSMutableAttributedString(attributedString: T.str((code ? m[1] : m[2]) ?? "", code ? T.mono() : T.ui(13, medium: true), color, wrap: true)); if code { t.addAttribute(.backgroundColor, value: T.white(0.09), range: NSRange(location: 0, length: t.length)) }; o.append(t); at = r.upperBound }
+    o.append(T.str(String(s[at...]), T.ui(), color, wrap: true)); return o
+  }
+  /// Lays everything out and returns the height. Text you are typing survives.
+  func build(_ n: Card, _ w: CGFloat) -> CGFloat {
+    if n.id != c?.id || n.ask?.id != c?.ask?.id { answers = [:]; fields.forEach { $0.1.removeFromSuperview() }; fields = [] }; c = n; let c = n
+    parts = []; boxes = []; dots = []; pics = []; links = []; over = nil; kids.forEach { $0.removeFromSuperview() }; kids = []; let m = manager, id = c.id, L: CGFloat = 16, W = w - 32; var y: CGFloat = 4; let (_, word) = c.look, settled = c.group == .settled
+    func gap() { y += 8 }
+    func text(_ s: NSAttributedString, max: CGFloat = 1e4, x: CGFloat = 16, w: CGFloat? = nil) { let v = w ?? W, h = min(max, T.size(s, v).height); parts.append((s, NSRect(x: x, y: y, width: v, height: h))); y += h }
+    func small(_ s: String, _ col: NSColor = T.dim) { gap(); text(T.str(s, T.ui(12), col, line: 16, wrap: true)) }
+    func title(_ s: String) { y += 16; text(T.str(s, T.ui(12), T.dim, line: 16)) }
+    func code(_ s: String) { gap(); let t = T.str(s, T.mono(), T.text, line: 18, wrap: true, chars: true), h = min(234, T.size(t, W - 24).height); boxes.append((NSRect(x: L, y: y, width: W, height: h + 16), T.sunk)); parts.append((t, NSRect(x: L + 12, y: y + 8, width: W - 24, height: h))); y += h + 16 }
+    func row(_ b: [Button]) { guard !b.isEmpty else { return }; y += 12; let edge = b[0].look == .main ? L : L - 10; var x = edge; for v in b { let s = v.wanted, bw = min(s.width, W); if x > edge, x + bw > L + W { x = L - 10; y += 30 }; v.frame = NSRect(x: x, y: y, width: bw, height: s.height); v.enabled = !waiting; addSubview(v); kids.append(v); x += bw + 2 }; y += 28 }
+    func dot(_ col: NSColor, _ s: String, _ x: CGFloat) -> CGFloat { dots.append((col, x, y + 7)); let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; parts.append((t, NSRect(x: x + 12, y: y, width: tw, height: 20))); return x + 12 + tw }
+
+    if let i = T.icon(c.kind.icon, T.dim) { pics.append((i, L, y + 2)) }; text(T.str(c.redirects.last ?? c.request, T.ui(14), T.text, wrap: true), max: 200, x: L + 24, w: W - 24)
+    if !c.redirects.isEmpty { y += 2; text(T.str("First asked: \(c.request)", T.ui(12), T.dim, line: 16, wrap: true), max: 48, x: L + 24, w: W - 24) }; gap()
+    if let i = T.logo(c.model.maker, 14) { pics.append((i, L + 1, y + 1)) }; let name = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text, line: 16)); if let v = c.model.via { name.append(T.str("  via \(v)", T.ui(11), T.dim, line: 16)) }; text(name, x: L + 24, w: W - 24)
+
+    switch c.state {
+    case .queued: small(c.notices.contains("Paused when Nokto closed") ? "Paused when Nokto closed" : "Number \(c.position ?? 1) in the queue" + (c.waitsForMemory == true ? ". Waiting because this Mac is low on memory" : ""))
+    case .working: if let a = c.action { gap(); parts.append((T.str(a.components(separatedBy: "\n")[0], T.mono(), T.dim), NSRect(x: L, y: y, width: W, height: 20))); y += 20 }
+    case .needsMe: if let a = c.ask { ask(a) }
+    case .failed: if let f = c.failure { gap(); text(T.str(f.message, T.ui(), T.text, wrap: true)); if let o = f.output, !o.isEmpty { code(o.components(separatedBy: "\n").suffix(10).joined(separator: "\n")) } }
+    case .done, .kept, .tossed: break }
+    if let f = c.conflicts, c.state == .done { small("Nothing was changed. These files moved on since the agent started: \(f.joined(separator: ", "))", T.orange) }
+    if !c.overlaps.isEmpty { let n = c.overlaps.count; small("Another agent also edits " + c.overlaps.prefix(3).joined(separator: ", ") + (n > 3 ? " and \(n - 3) more" : ""), T.orange) }
+
+    if let p = c.proof, p.state != .waiting, c.state != .queued { title("Proof"); proof(p) }
+    if [.done, .kept, .tossed].contains(c.state), c.kind != .explain { let k = c.checks; if c.proof == nil || k.status != .none { title("Check"); y += 4; let top = y, x = dot(k.status == .passed ? T.green : k.status == .failed ? T.red : T.gray, k.status == .none ? "Not verified" : "Exit \(k.exitCode ?? 0)", L) + 8; let t = k.command.map { T.str($0, T.mono(11), T.dim, line: 20, wrap: true) } ?? T.str(k.note ?? "", T.ui(12), T.dim, line: 20, wrap: true); text(t, x: x, w: L + W - x); y = max(y, top + 20); if k.failedBefore { text(T.str("Also failed before this change", T.ui(12), T.dim, line: 16)) }; if k.command != nil { links.append((NSRect(x: L, y: top, width: W, height: y - top), .check(id))) } } }
+    if let s = c.summary, c.state != .working, c.state != .needsMe { title("Summary"); y += 4; text(rich(s), max: 1200) }
+    if let a = c.answer { title("Answer"); y += 4; let r = rich(a), h = T.size(r, W).height; text(r, max: 2400); if h > 2400 { small("The log below has the rest.") } }
+    if !c.files.isEmpty, c.state == .working || c.state == .needsMe { title("Changed so far"); y += 4; for f in c.files.prefix(12) { if let i = T.icon(FileIcon.name(f.path), T.gray) { pics.append((i, L, y + 2)) }; parts.append((T.str(f.path, T.ui(), T.dim), NSRect(x: L + 24, y: y, width: W - 24, height: 20))); y += 22 }; if c.files.count > 12 { small("and \(c.files.count - 12) more") } }
+    for s in c.checks.warnings { small(s, T.orange) }
+    if !settled {
+      for l in c.leftOut { small("Left out \(l.path) (\(l.why == .secret ? "may hold secrets" : l.why == .large ? "too large" : "separate repo"))"); if l.why == .secret, c.state == .working || c.state == .needsMe { row([Button("Give to agent") { [unowned self] in act { try await m.give(id, l.path) } }]) } }
+      for n in c.notices where n != "Paused when Nokto closed" { small(n) }
+    }
+    if let u = c.usage, u.output > 0 { small("\((u.input + u.output).formatted(.number.locale(Locale(identifier: "en_US")))) tokens") }; y += 12
+
+    func field(_ f: Field) { boxes.append((NSRect(x: L, y: y, width: W, height: 32), T.white(0.07))); f.frame = NSRect(x: L + 8, y: y + 7, width: W - 16, height: 18); if f.superview == nil { addSubview(f) }; y += 32 }
+    func proof(_ p: Proof) {
+      y += 6; let top = y; y += 8; parts.append((T.str(p.command, T.mono(), T.dim), NSRect(x: L + 12, y: y, width: W - 24, height: 20))); y += 20
+      if p.before != nil || p.state == .before {
+        y += 4; var x = L + 12; func run(_ n: String, _ r: RunFacts?, _ bad: Bool) { let t = T.str(n, T.ui(12), T.dim), tw = t.size().width.rounded(.up) + 1; parts.append((t, NSRect(x: x, y: y, width: tw, height: 20))); x = dot(r == nil ? T.gray : bad ? T.red : T.green, r == nil ? "Running" : r!.timedOut ? "Too long" : "Exit \(r!.exitCode)", x + tw + 6) + 24 }
+        run("Before", p.before, p.before?.exitCode != 0 || p.state != .notReproduced); if p.after != nil || p.state == .after { run("After", p.after, p.state != .fixed) }; y += 20
+      }
+      if let n = p.note { y += 4; let t = T.str(p.state == .notReproduced ? "Couldn't reproduce. \(n)" : n, T.ui(12), p.state == .notReproduced ? T.orange : T.dim, line: 16, wrap: true); text(t, x: L + 12, w: W - 24) }
+      y += 8; let r = NSRect(x: L, y: top, width: W, height: y - top); boxes.append((r, T.white(0.05))); if p.before != nil { links.append((r, .proof(id))) }
+    }
+    func ask(_ a: Ask) {
+      let decide = { (d: Manager.Decision) in { m.decide(id, a.id, d) } }
+      switch a.kind {
+      case .permission: if let r = a.reason, !r.isEmpty { gap(); text(T.str(r, T.ui(), T.dim, wrap: true)) }; code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow once", .main, go: decide(.once))] + (a.canAlwaysAllow ? [Button("Allow for this agent", go: decide(.always))] : []) + [Button("Deny", go: decide(.deny))])
+      case .rerun: gap(); text(T.str(a.reason ?? "Run this command?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; small("It runs in the agent's copy of your project, not in your folder. A yes also covers later runs of this exact command for this agent."); row([Button("Run it", .main, go: decide(.once)), Button("Do not run it", go: decide(.deny))])
+      case .question:
+        for q in a.questions { gap(); text(T.str(q.question, T.ui(), T.text, wrap: true)); let f = fields.first { $0.0 == q.question }?.1 ?? { let f = Field("Or write your own", label: "Your answer"); fields.append((q.question, f)); f.typed = { [weak self, weak f] in self?.answers[q.question] = f?.stringValue; self?.ready() }; return f }()
+          row(q.options.map { o in let b = Button(o.label) { [unowned self] in answers[q.question] = o.label; f.stringValue = o.label; redo() }; b.on = answers[q.question] == o.label; b.toolTip = o.description; return b }); y += 8; field(f) }
+        let b = Button("Answer", .main) { [unowned self] in m.answer(id, a.id, answers) }; row([b]); send = b; ready() }
+    }
+    setAccessibilityLabel("\(word): \(c.request)"); needsDisplay = true; return y
+  }
+  private weak var send: Button?
+  private func ready() { send?.enabled = !waiting && (c?.ask?.questions.allSatisfy { !(answers[$0.question] ?? "").trimmingCharacters(in: .whitespaces).isEmpty } ?? false) }
+
+  override func draw(_ d: NSRect) {
+    for (r, f) in boxes { f.setFill(); r.round(6).fill() }; if let o = over, o < links.count { T.white(0.05).setFill(); links[o].0.round(6).fill() }
+    for (col, x, y) in dots { col.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 6, height: 6)).fill() }; for (i, x, y) in pics { i.at(x, y) }; for (s, r) in parts { T.draw(s, r) }
+  }
+  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
+  private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return links.firstIndex { $0.0.contains(p) } }
+  override func mouseMoved(with e: NSEvent) { let n = at(e); if n != over { over = n; needsDisplay = true } }; override func mouseExited(with e: NSEvent) { if over != nil { over = nil; needsDisplay = true } }
+  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(superview) }; override func mouseUp(with e: NSEvent) { if let i = at(e) { open(links[i].1) } }
+  override func accessibilityChildren() -> [Any]? {
+    let f = { (r: NSRect) in NSRect(x: r.minX, y: self.bounds.height - r.maxY, width: r.width, height: r.height) }
+    let words: [Any] = parts.map { (s: NSAttributedString, r: NSRect) -> Any in let e = NSAccessibilityElement(); e.setAccessibilityRole(.staticText); e.setAccessibilityValue(s.string); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(f(r)); return e }
+    let go: [Any] = links.map { (r: NSRect, w: Details.What) -> Any in let e = Rows.RowElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(f(r)); if case .check = w { e.setAccessibilityLabel("Show the check output") } else { e.setAccessibilityLabel("Show the proof") }; e.go = { [weak self] in self?.open(w) }; return e }
+    return words + go + kids as [Any] + fields.map(\.1)
+  }
+}
+
+/// Everything below the panel's title, in one scrolling column: the head as a view, then change and log lines that are drawn only while you see them.
+final class Page: Rows {
+  struct Line {
+    enum Kind { case head, title, file, fold, note, text, diff }
+    var kind: Kind, text = "", number: Int? = nil, color = T.text, diff: DiffLine? = nil
+  }
+  private(set) var lines: [Line] = []; private var cells: [(line: Int, part: Int)] = [], picked: ClosedRange<Int>?, start = -1, dragged = false, cut: (line: Int, right: Bool, chars: [Character]) = (-1, false, []), laid: CGFloat = 0
+  let head: Head; var headH: CGFloat = 0, beside = false, unfold: (Int) -> Void = { _ in }; private let w = ("0" as NSString).size(withAttributes: [.font: T.mono()]).width
+  init(_ h: Head) { head = h; super.init(); addSubview(head); head.isHidden = true; bottom = 12 }
+  required init?(coder: NSCoder) { fatalError() }
+  override var acceptsFirstResponder: Bool { true }
+  private var numbered = false; private var half: CGFloat { (bounds.width / 2).rounded() }
+  /// Where the text of a line starts, and how many letters fit.
+  private func room(_ l: Line) -> (x: CGFloat, cols: Int) { let x: CGFloat = l.kind == .diff ? beside ? 50 : 64 : numbered ? 56 : 16; return (x, max(8, Int(((l.kind == .diff && beside ? half : bounds.width) - x - 12) / w))) }
+
+  func put(_ l: [Line]) { lines = l; numbered = l.contains { $0.kind == .text && $0.number != nil }; picked = nil; flow() }
+  /// Long lines are cut into rows of equal width, so any row can be found without measuring text.
+  func flow() {
+    laid = bounds.width; cut.line = -1; cells = []; var h: [CGFloat] = []; cells.reserveCapacity(lines.count)
+    for (i, l) in lines.enumerated() {
+      func add(_ n: Int, _ v: CGFloat) { for p in 0..<n { cells.append((i, p)); h.append(v) } }
+      switch l.kind { case .head: add(1, headH); case .title: add(1, 36); case .file: add(1, 34); case .fold: add(1, 24); case .note: add(1, 22)
+      case .text: let c = room(l).cols; add(max(1, (l.text.count + c - 1) / c), 18)
+      case .diff: let c = room(l).cols, n = max(l.diff?.left?.text.count ?? 0, l.diff?.right?.text.count ?? 0); add(max(1, (n + c - 1) / c), 18) }
+    }
+    set(heights: h); scrolled()
+  }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if n.width != laid, n.width > 0 { flow() } }
+  override func scrolled() { let on = lines.first?.kind == .head && !cells.isEmpty; head.isHidden = !on || rect(0).maxY < 0; if on { let r = rect(0); if head.frame != r { head.frame = r } } }
+  private func piece(_ i: Int, _ s: String, _ p: Int, _ cols: Int, right: Bool) -> String {
+    if cut.line != i || cut.right != right { cut = (i, right, Array(s)) }; let a = min(cut.chars.count, p * cols), b = min(cut.chars.count, a + cols); return String(cut.chars[a..<b])
+  }
+  override func can(_ i: Int) -> Bool { let l = lines[cells[i].line]; return l.kind == .fold && l.diff?.fold != nil }
+  override func open(_ i: Int) { if !dragged, let f = lines[cells[i].line].diff?.fold { unfold(f) } }
+  private func words(_ i: Int) -> String {
+    let (n, p) = cells[i], l = lines[n]; guard l.kind == .diff, let d = l.diff else { return l.kind == .head ? "" : l.kind == .fold ? "\(d(l)) unchanged lines" : l.kind == .text ? piece(n, l.text, p, room(l).cols, right: false) : l.text }
+    let c = room(l).cols; return [d.left.map { piece(n, $0.text, p, c, right: false) }, d.right.map { piece(n, $0.text, p, c, right: true) }].compactMap { $0 }.joined(separator: beside ? "\t" : "")
+    func d(_ l: Line) -> Int { l.diff?.hidden ?? 0 }
+  }
+  override func label(_ i: Int) -> String { let l = lines[cells[i].line]; guard l.kind == .diff, let d = l.diff else { return words(i) }; if beside { return words(i) }; let k = (d.right ?? d.left)!.kind; return (k == .add ? "Added: " : k == .del ? "Removed: " : "") + words(i) }
+  override func drawRow(_ i: Int, _ r: NSRect) {
+    let (n, p) = cells[i], l = lines[n]; if picked?.contains(i) == true { T.rgb(0x3A4A66).setFill(); r.fill() }
+    switch l.kind {
+    case .head: return
+    case .title: T.draw(T.str(l.text, T.ui(12), T.dim), NSRect(x: 16, y: r.minY + 12, width: r.width - 32, height: 20))
+    case .note: T.draw(T.str(l.text, T.ui(12), l.color == T.text ? T.dim : l.color), NSRect(x: 16, y: r.minY + 1, width: r.width - 32, height: 20))
+    case .fold: let h = l.diff?.hidden ?? 0, s = "\(h) unchanged \(h == 1 ? "line" : "lines")"; T.white(0.03).setFill(); r.insetBy(dx: 6, dy: 2).round(5).fill(); if can(i) { T.icon("chevron-right", T.quiet, 12)?.at(16, r.minY + 6) }; T.draw(T.str(s, T.ui(12), i == over && can(i) ? T.text : T.quiet), NSRect(x: 34, y: r.minY + 2, width: r.width - 50, height: 20))
+    case .file:
+      let d = l.diff; T.icon(FileIcon.name(l.text), T.gray)?.at(16, r.minY + 10); let a = T.str(d.map { $0.added > 0 ? "+\($0.added)" : "" } ?? "", T.mono(11), T.green), b = T.str(d.map { $0.removed > 0 ? "−\($0.removed)" : "" } ?? "", T.mono(11), T.red), aw = a.size().width + 1, bw = b.size().width + 1
+      T.draw(b, NSRect(x: r.width - 16 - bw, y: r.minY + 8, width: bw, height: 20)); T.draw(a, NSRect(x: r.width - 24 - bw - aw, y: r.minY + 8, width: aw, height: 20)); T.draw(T.str(l.text, T.ui(13, medium: true), T.text), NSRect(x: 40, y: r.minY + 8, width: r.width - 72 - aw - bw, height: 20))
+    case .text: let (x, cols) = room(l); if p == 0, let k = l.number { number(k, 44, r.minY) }; T.draw(T.str(piece(n, l.text, p, cols, right: false), T.mono(), l.color, line: 18), NSRect(x: x, y: r.minY, width: r.width - x, height: 18))
+    case .diff:
+      guard let d = l.diff else { return }; let sel = picked?.contains(i) == true
+      if beside { side(n, p, d.left, NSRect(x: 0, y: r.minY, width: half - 1, height: r.height), right: false, sel); side(n, p, d.right, NSRect(x: half + 1, y: r.minY, width: r.width - half - 1, height: r.height), right: true, sel) } else if let s = d.right ?? d.left { side(n, p, s, r, right: d.right != nil, sel) } }
+  }
+  private func number(_ k: Int, _ to: CGFloat, _ y: CGFloat) { let s = T.str("\(k)", T.mono(11), T.quiet, line: 18), x = s.size().width; T.draw(s, NSRect(x: to - x, y: y, width: x + 2, height: 18)) }
+  private func side(_ n: Int, _ p: Int, _ s: DiffLine.Side?, _ r: NSRect, right: Bool, _ sel: Bool) {
+    guard let s else { T.white(0.02).setFill(); return r.fill(using: .sourceOver) }; let (x, cols) = room(lines[n]), tone = s.kind == .add ? T.green : T.red, changed = s.kind != .same
+    if changed, !sel { tone.withAlphaComponent(0.11).setFill(); r.fill(using: .sourceOver) }
+    if changed { tone.withAlphaComponent(0.34).setFill(); for m in s.marks { let a = max(m.lowerBound - p * cols, 0), b = min(m.upperBound - p * cols, cols); if a < b { NSRect(x: r.minX + x + CGFloat(a) * w - 1, y: r.minY + 1, width: CGFloat(b - a) * w + 2, height: 16).round(3).fill() } } }
+    if p == 0 { if let k = s.number { number(k, r.minX + (beside ? 34 : 44), r.minY) }; if changed { T.draw(T.str(s.kind == .add ? "+" : "−", T.mono(), tone, line: 18), NSRect(x: r.minX + (beside ? 39 : 51), y: r.minY, width: 12, height: 18)) } }
+    T.draw(T.str(piece(n, s.text, p, cols, right: right), T.mono(), changed ? T.text : T.rgb(0xC4C4C4), line: 18), NSRect(x: r.minX + x, y: r.minY, width: r.width - x, height: 18))
+  }
+  override func mouseDown(with e: NSEvent) { super.mouseDown(with: e); window?.makeFirstResponder(self); picked = nil; dragged = false; start = row(e); needsDisplay = true }
+  override func mouseDragged(with e: NSEvent) { let i = row(e); guard i >= 0, start >= 0, i != start || dragged else { return }; dragged = true; picked = min(i, start)...max(i, start); needsDisplay = true }
+  @objc func copy(_ s: Any?) { guard let p = picked else { return }; var out = "", last = -1; for i in p where i < cells.count && lines[cells[i].line].kind != .head { if cells[i].line != last, last >= 0 { out += "\n" }; out += words(i); last = cells[i].line }; NSPasteboard.general.clearContents(); NSPasteboard.general.setString(out, forType: .string) }
+  @objc override func selectAll(_ s: Any?) { if count > 0 { picked = 0...(count - 1); needsDisplay = true } }
+  override func keyDown(with e: NSEvent) { if !scroll(e) { if e.keyCode == 53 { leave() } else { super.keyDown(with: e) } } }
+  func scroll(_ e: NSEvent) -> Bool { switch e.keyCode { case 125: scroll(to: offset + 54); case 126: scroll(to: offset - 54); case 121, 49: scroll(to: offset + bounds.height - 36); case 116: scroll(to: offset - bounds.height + 36); case 115: scroll(to: 0); case 119: toEnd(); default: return false }; return true }
+}
+
+/// The right panel: one agent, or one file. The decision buttons stay at the bottom.
+final class Details: Pane {
+  enum What: Equatable { case agent(String), file(String), change(String), check(String), proof(String); var card: String? { switch self { case .agent(let c), .check(let c), .proof(let c): return c; default: return nil } }; var path: String? { switch self { case .file(let p), .change(let p): return p; default: return nil } } }
+  private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page; private let store: Store, head: Head, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
+  private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], logs: [Page.Line] = [], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
+  var close: () -> Void = {}, toast: (String, Bool) -> Void = { _, _ in }, go: (What) -> Void = { _ in }, decided: (String) -> Void = { _ in }, wide: () -> Void = {}
+  private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close details") { [weak self] in self?.close() }
+  private lazy var back = Button("", .ghost, picture: T.icon("chevron-left", T.dim), label: "Back to the agent") { [weak self] in self?.leave() }
+  private lazy var view = Button("", .ghost) { [weak self] in self?.flip() }
+  init(_ m: Manager) {
+    manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, foot, x, back, view, clock].forEach(addSubview); foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }
+    head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  /// Escape: from an output back to its agent, and from there out.
+  func leave() { switch what { case .check(let c), .proof(let c): go(.agent(c)); default: close() } }
+  var redirecting: Bool { redirect != nil }
+
+  // ---- what it shows ----
+
+  func show(_ w: What, _ p: Project?) {
+    let same = w == what; if !same { stopRedirect(); sure = false; turn += 1; diffs = []; opened = []; logs = []; body = []; loaded = nil; note = "Loading"; store.watchLog(nil) }; what = w; project = p; c = w.card.flatMap(manager.card)
+    let t = turn
+    func read(_ empty: String, _ f: @escaping () throws -> (String, String?), diff: Bool) {
+      DispatchQueue.global(qos: .userInitiated).async { let r = Result { try f() }, text = (try? r.get()).flatMap { $0.1 == nil ? $0.0 : nil } ?? "", d = diff ? DiffRow.rows(text) : [], l = diff ? [] : Self.numbered(text)
+        DispatchQueue.main.async { guard self.turn == t else { return }; switch r { case .success(let v): self.note = v.1 ?? (text.isEmpty ? empty : ""); case .failure(let e): self.note = "\(e)" }; self.diffs = d; self.body = l; self.draw(); if !same { self.page.scroll(to: 0) } } }
+    }
+    let part = { (n: String, r: RunFacts?) in r.map { "\(n), exit code \($0.exitCode)\n\n\($0.output.isEmpty ? "It printed nothing." : $0.output)" } }
+    switch w {
+    case .agent(let id): title = ""; note = ""; if !same { store.watchLog(id) { [weak self] in self?.log(id) }; log(id) }; change()
+    case .file(let f): title = f; read("This file is empty.", { try p?.read(f) ?? ("", nil) }, diff: false)
+    case .change(let f): title = f; read("No difference to show.", { (try p?.diff(f) ?? "", nil) }, diff: true)
+    case .check: title = "Check output"; body = Self.numbered(c?.checks.output ?? ""); note = body.isEmpty ? "The check printed nothing." : ""
+    case .proof: title = "Proof output"; body = Self.numbered([part("Before", c?.proof?.before), part("After", c?.proof?.after)].compactMap { $0 }.joined(separator: "\n\n\n")); note = body.isEmpty ? "Nothing ran yet." : "" }
+    clock.card = title.isEmpty ? c : nil; layOut(); if !same { page.scroll(to: 0) }; setAccessibilityLabel(title.isEmpty ? "Agent details" : title)
+  }
+  private static func numbered(_ s: String) -> [Page.Line] { var l = s.components(separatedBy: "\n"); if l.last == "" { l.removeLast() }; return l.enumerated().map { Page.Line(kind: .text, text: $1.replacingOccurrences(of: "\t", with: "    "), number: $0 + 1) } }
+  /// The whole change with every line, once the agent is done with it.
+  private func change() {
+    guard case .agent(let id)? = what, let c, [.done, .failed, .kept, .tossed].contains(c.state) else { loaded = nil; diffs = []; return }; guard loaded != c.state else { return }; let keep = loaded == .done && c.state == .kept || loaded == .kept && c.state == .done; loaded = c.state; if keep { return }; let t = turn, m = manager
+    Task { @MainActor in let d = await m.wholeDiff(id), r = await Task.detached(priority: .userInitiated) { DiffRow.rows(d) }.value; guard self.turn == t, self.loaded != nil else { return }; if r != self.diffs { self.opened = []; self.diffs = r; self.draw() } }
+  }
+  /// Read from disk only while it is open, at most a few times a second.
+  private func log(_ id: String) {
+    if reading { again = true; return }; reading = true; let t = turn, s = store, first = logs.isEmpty
+    DispatchQueue.global(qos: .userInitiated).async { let l = s.readLog(id).flatMap { e -> [Page.Line] in let c = e.kind == .error ? T.red : e.kind == .output || e.kind == .info ? T.dim : T.text; return ((e.kind == .you ? "You: " : "") + e.text).components(separatedBy: "\n").map { Page.Line(kind: .text, text: $0.replacingOccurrences(of: "\t", with: "    "), color: c) } }
+      DispatchQueue.main.asyncAfter(deadline: .now() + (first ? 0 : 0.2)) { self.reading = false; guard self.turn == t else { self.again = false; if case .agent(let n)? = self.what { self.log(n) }; return }; let low = self.page.offset > 0 && self.page.atEnd; self.logs = l; self.draw(); if low { self.page.toEnd() }; if self.again { self.again = false; self.log(id) } } }
+  }
+  private func draw() {
+    var l: [Page.Line] = []; let d = Diff.lines(diffs, beside: page.beside, open: opened).map { d -> Page.Line in switch d.kind { case .file: return .init(kind: .file, text: d.text, diff: d); case .note: return .init(kind: .note, text: d.text); case .fold: return .init(kind: .fold, diff: d); case .line: return .init(kind: .diff, diff: d) } }
+    if case .agent? = what { l.append(.init(kind: .head)); if !d.isEmpty { l.append(.init(kind: .title, text: "Changes")); l += d }; l.append(.init(kind: .title, text: "Log")); l += logs.isEmpty ? [.init(kind: .note, text: "Nothing logged yet")] : logs } else { l = d + body }
+    let at = page.offset; page.put(l); page.scroll(to: at); view.isHidden = diffs.isEmpty; needsDisplay = true
+  }
+  /// The agent changed. Only its own panel cares.
+  func update(_ n: Card) { guard what?.card == n.id else { return }; if n.state != c?.state { sure = false }; if case .agent? = what { c = n; clock.card = n; change(); layOut() } }
+  func stop() { turn += 1; what = nil; c = nil; clock.card = nil; diffs = []; logs = []; body = []; stopRedirect(); store.watchLog(nil); page.put([]) }
+  private func flip() { page.beside.toggle(); store.settings.beside = page.beside; look(); if page.beside { wide() }; draw() }
+  private func look() { let b = page.beside; view.picture = T.icon(b ? "rows-2" : "columns-2", T.dim); let s = b ? "Show changes inline" : "Show changes side by side"; view.setAccessibilityLabel(s); view.toolTip = s; view.needsDisplay = true }
+
+  // ---- layout ----
+
+  private func layOut() {
+    let w = bounds.width, H = bounds.height; guard w > 0 else { return }; var out = false; if case .check? = what { out = true }; if case .proof? = what { out = true }
+    back.isHidden = !out; back.frame = NSRect(x: 8, y: 8, width: 26, height: 24); x.frame = NSRect(x: w - 34, y: 8, width: 26, height: 24); view.frame = NSRect(x: w - 62, y: 8, width: 26, height: 24); clock.isHidden = c == nil || !title.isEmpty
+    buttons.forEach { $0.removeFromSuperview() }; buttons = []; var f: CGFloat = 0
+    if case .agent? = what, let c {
+      head.waiting = waiting; page.headH = head.build(c, w); buttons = actions(c); f = 52; var bx: CGFloat = 12, y: CGFloat = redirect == nil ? 12 : 52; if buttons.first?.look != .main { bx = 6 }
+      let edge = bx; for b in buttons { let s = b.wanted; if bx > edge, bx + s.width > w - 8 { bx = edge; y += 32; f += 32 }; b.frame = NSRect(x: bx, y: y, width: min(s.width, w - 16), height: 28); b.enabled = !waiting; foot.addSubview(b); bx += s.width + 4 }; if redirect != nil { f += 40 }
+      let tw = T.str(c.look.1, T.ui(13, medium: true), T.text).size().width; clock.frame = NSRect(x: 44 + tw, y: 10, width: max(0, w - 120 - tw), height: 20)
+    } else { page.headH = 0 }
+    foot.isHidden = f == 0; foot.fill = T.white(0.03); foot.frame = NSRect(x: 0, y: H - f, width: w, height: f); box.isHidden = redirect == nil; box.frame = NSRect(x: 12, y: 12, width: w - 24, height: 32); redirect?.frame = NSRect(x: 20, y: 19, width: w - 40, height: 18); page.frame = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40 - f)); draw()
+  }
+  override func setFrameSize(_ n: NSSize) { let old = bounds.size; super.setFrameSize(n); if n != old { layOut() } }
+  override func draw(_ d: NSRect) {
+    let w = bounds.width
+    if title.isEmpty, let c { let (tone, word) = c.look; tone.setFill(); NSBezierPath(ovalIn: NSRect(x: 16, y: 17, width: 6, height: 6)).fill(); T.draw(T.str(word, T.ui(13, medium: true), c.state == .done || c.group == .settled ? T.text : tone), NSRect(x: 30, y: 10, width: w - 100, height: 20)) }
+    else if let p = what?.path { T.icon(FileIcon.name(p), T.dim)?.at(16, 12); T.draw(T.str(title, T.ui(), T.text), NSRect(x: 40, y: 10, width: w - 110, height: 20)) } else { T.draw(T.str(title, T.ui(), T.text), NSRect(x: 40, y: 10, width: w - 110, height: 20)) }
+    if !note.isEmpty { T.draw(T.str(note, T.ui(), T.dim, wrap: true, center: true), NSRect(x: 16, y: bounds.midY - 20, width: w - 32, height: 60)) }
+  }
+
+  // ---- deciding ----
+
+  private func act(_ f: @escaping @MainActor () async throws -> Void) { waiting = true; layOut(); Task { @MainActor in do { try await f() } catch { toast("\(error)", true) }; waiting = false; layOut() } }
+  private func actions(_ c: Card) -> [Button] {
+    let m = manager, id = c.id, again = Button("Redirect") { [unowned self] in toggleRedirect() }
+    let toss = Button(sure ? "Really toss?" : "Toss") { [unowned self] in if sure { act { [unowned self] in try await m.toss(id); decided(id) } } else { sure = true; layOut(); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if let self, sure { sure = false; layOut() } } } }
+    switch c.state {
+    case .queued: return [Button("Start now") { m.startNow(id) }, Button("Remove") { [unowned self] in act { try await m.toss(id) } }]
+    case .working, .needsMe: return [Button("Stop") { [unowned self] in act { await m.stop(id) } }]
+    case .done:
+      if c.kind == .explain { return [Button("Done", .main) { [unowned self] in act { [unowned self] in try await m.toss(id); decided(id) } }, again] }
+      if c.conflicts != nil { return [Button("Resolve with an agent", .main) { [unowned self] in act { [unowned self] in let n = try await m.resolve(id); go(.agent(n.id)) } }, again, toss] }
+      return (c.files.isEmpty ? [] : [Button("Keep", .main) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + [again, toss]
+    case .failed: let retry = { (l: Button.Look) in Button("Retry", l) { [unowned self] in act { try await m.retry(id) } } }; let back = (c.failure?.kind == .interrupted || c.failure?.kind == .limit) && c.session != nil
+      return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + [again, toss]
+    case .kept: return [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]
+    case .tossed: return c.files.isEmpty && c.kind != .explain ? [] : [Button("Bring back") { [unowned self] in act { try await m.bringBack(id) } }] }
+  }
+  private func stopRedirect() { redirect?.removeFromSuperview(); redirect = nil; foot.needsDisplay = true }
+  func toggleRedirect() {
+    if redirect != nil { stopRedirect(); layOut(); window?.makeFirstResponder(page); return }; guard let id = c?.id else { return }
+    let f = Field("Tell it what to change, then Enter", label: "New message for this agent"), m = manager; redirect = f; foot.addSubview(f)
+    f.key = { [weak self, weak f] s, _ in guard let self, let f else { return false }; if s == #selector(cancelOperation(_:)) { self.toggleRedirect(); return true }; if s == #selector(insertNewline(_:)) { let t = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty { self.toggleRedirect(); self.act { [unowned self] in try m.redirect(id, t); self.decided(id) } }; return true }; return false }
+    layOut(); f.focus()
+  }
+}

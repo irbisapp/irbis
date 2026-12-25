@@ -1,0 +1,42 @@
+import XCTest
+@testable import NoktoCore
+
+final class LayoutTests: XCTestCase {
+  func testIcons() {
+    for (f, i) in ["a.py": "worm", "a.js": "js", "b.tsx": "ts", "A.swift": "bird", "package.json": "braces", ".env.local": "braces", "x.yml": "braces", "README.md": "markdown", "n.ipynb": "notebook-text", "p.PNG": "image", "d.csv": "database", "run.sh": "square-terminal", ".zshrc": "square-terminal", "cart.test.js": "flask-conical", "test_cart.py": "flask-conical", "AppTests.swift": "flask-conical", "contests.swift": "bird", "Dockerfile": "container", "docker-compose.yml": "container", ".gitignore": "git-branch", "LICENSE": "scale", "Geist-LICENSE.txt": "scale", "what.xyz": "file", "Makefile": "file", "src/deep/a.py": "worm"] { XCTAssertEqual(FileIcon.name(f), i, f) }
+    XCTAssertEqual(FileIcon.name("src", dir: true), "folder"); XCTAssertEqual(FileIcon.name("src", dir: true, open: true), "folder-open")
+  }
+  func testEveryIconIsDrawnAndNoneComesFromApple() throws {
+    let dir = AppTests.root + "/Sources/", names = try FileManager.default.subpathsOfDirectory(atPath: dir).filter { $0.hasSuffix(".swift") }, code = names.compactMap { Disk.read(dir + $0) }.joined(), set = Disk.read(dir + "Nokto/Icons.swift")!
+    XCTAssertFalse(code.contains("systemSymbolName")); let used = Set(Rx(#"T\.icon\("([a-z0-9-]+)""#).all(code).compactMap { $0[1] } + ["worm", "js", "ts", "bird", "braces", "markdown", "notebook-text", "image", "database", "square-terminal", "flask-conical", "container", "git-branch", "scale", "file", "folder", "folder-open", "wrench", "hammer", "circle-question-mark"])
+    for i in used { XCTAssertTrue(set.contains("\"\(i)\": #"), i) }; XCTAssertTrue(Disk.read(AppTests.root + "/build/Nokto.app/Contents/Resources/icons/LUCIDE-LICENSE.txt")?.contains("ISC License") == true)
+  }
+  func testFileRows() throws {
+    let d = try tempFolder(["src/a.js": "1\n", "README.md": "r\n", ".gitignore": "node_modules\ndist\n", ".env": "x\n", "node_modules/x/i.js": "1\n", "dist/o.js": "1\n"]); try Git.text(d, ["init", "-q"]); try Git.text(d, ["add", "src", "README.md", ".gitignore"]); try Git.text(d, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]); try "2\n".write(toFile: d + "/src/a.js", atomically: true, encoding: .utf8)
+    let p = try Project(d), done = expectation(description: "git"); p.changed = { done.fulfill() }; done.assertForOverFulfill = false; p.refresh(); wait(for: [done], timeout: 10)
+    let show = { (r: [FileRow]) in r.map { x -> String in switch x.kind { case .changed(let c): return "\(c) \(x.entry.path)"; case .gap: return "-"; case .hidden: return "[\(x.entry.name)]"; case .entry(let c): return String(repeating: " ", count: x.depth) + x.entry.name + (c.map { " \($0)" } ?? "") } } }
+    XCTAssertEqual(show(try p.rows(open: [], shown: [])), ["M src/a.js", "A .env", "-", "src", "README.md", "[4 hidden]"]); XCTAssertEqual(show(try p.rows(open: ["src"], shown: [""])), ["M src/a.js", "A .env", "-", "src", " a.js M", "README.md", "[4 hidden]", "dist", "node_modules", ".env A", ".gitignore"])
+    XCTAssertEqual(["UU", " D", "R ", "??", "MM", "A "].map(FileRow.letter), ["!", "D", "R", "A", "M", "A"])
+  }
+  func testRunsOfACommand() throws {
+    let f = try tempFolder() + "/history.jsonl", h = History(f); for (i, c) in ["npm test", "ls", "npm test", "npm test"].enumerated() { h.start("t", c, i == 2 ? "/b" : "/a", at: Double(i)); h.end("t", Int32(i)) }; h.start("t", "npm test", "/a", at: 9)
+    let got = expectation(description: "runs"); h.runs("npm test", "/a") { r in XCTAssertEqual(r.map(\.exit), [0, 3]); XCTAssertEqual(r.map(\.startedAt), [0, 3]); got.fulfill() }; wait(for: [got], timeout: 5)
+  }
+  let two = Layout.split(row: true, ratio: 0.5, a: .term(id: "a", folder: "/x"), b: .split(row: false, ratio: 0.25, a: .term(id: "b", folder: nil), b: .term(id: "c", folder: "/y")))
+  func testPlacesFillTheSpaceWithoutOverlap() {
+    let p = two.place(CGRect(x: 0, y: 36, width: 1001, height: 401)); XCTAssertEqual(p.terms.map(\.id), ["a", "b", "c"]); XCTAssertEqual(p.terms[0].rect, CGRect(x: 0, y: 36, width: 500, height: 401)); XCTAssertEqual(p.terms[1].rect, CGRect(x: 501, y: 36, width: 500, height: 100)); XCTAssertEqual(p.terms[2].rect, CGRect(x: 501, y: 137, width: 500, height: 300)); XCTAssertEqual(p.bars.map(\.path), [[], [true]])
+  }
+  func testRemovingGivesTheSpaceToTheNeighbor() { XCTAssertEqual(two.map("b") { _ in nil }, .split(row: true, ratio: 0.5, a: .term(id: "a", folder: "/x"), b: .term(id: "c", folder: "/y"))); XCTAssertNil(Layout.term(id: "a", folder: nil).map("a") { _ in nil }) }
+  func testBarsMoveOnlyTheirOwnSplit() { let r = two.resized([true], 0.7).place(CGRect(x: 0, y: 0, width: 101, height: 101)); XCTAssertEqual(r.terms[0].rect.width, 50); XCTAssertEqual(r.terms[1].rect.height, 70); XCTAssertEqual(two.resized([], 5).place(CGRect(x: 0, y: 0, width: 101, height: 101)).terms[0].rect.width, 90) }
+  func testTabsAreSavedAndDamagedFilesIgnored() throws {
+    let d = NSTemporaryDirectory() + "nokto-tabs-" + UUID().uuidString; defer { try? FileManager.default.removeItem(atPath: d) }; let s = Store(d), t = Tabs(list: [Tab(id: "1", title: "x", root: two)], active: "1", pane: "c"); s.save(t, "/p"); XCTAssertEqual(s.tabs("/p"), t); XCTAssertNil(s.tabs("/q")); s.save(Tabs(list: [Tab(id: "1", title: "x", root: two)], active: "1", pane: "gone"), "/p"); XCTAssertNil(s.tabs("/p"))
+    let f = d + "/tabs/" + (try FileManager.default.contentsOfDirectory(atPath: d + "/tabs"))[0]; try "{oops".write(toFile: f, atomically: true, encoding: .utf8); XCTAssertNil(s.tabs("/p"))
+  }
+  func testHistoryHidesSecretsAndSkipsSpacedCommands() throws {
+    let d = NSTemporaryDirectory() + "nokto-hist-" + UUID().uuidString; try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(atPath: d) }
+    try Git.text(d, ["init", "-q"]); try "{}".write(toFile: d + "/package-lock.json", atomically: true, encoding: .utf8); try Git.text(d, ["add", "."]); try Git.text(d, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]); let h = History(d + "/h.jsonl")
+    h.start("1", "API_TOKEN=abcdef123456789 npm test", d); h.end("1", 1); h.start("1", " private thing", d); h.end("1", 0); h.start("2", "npm run dev", d); h.flush(); let r = h.read()
+    XCTAssertEqual(r.count, 2); XCTAssertEqual(r[0].command, "API_TOKEN=[hidden] npm test"); XCTAssertEqual(r[0].exit, 1); XCTAssertNotNil(r[0].endedAt); XCTAssertEqual(r[0].commit?.count, 40); XCTAssertEqual(r[0].lock?.count, 64); XCTAssertEqual(r[1].command, "npm run dev"); XCTAssertNil(r[1].exit)
+    XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: d + "/h.jsonl")[.posixPermissions]) as? Int, 0o600)
+  }
+}

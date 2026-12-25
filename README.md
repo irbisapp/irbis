@@ -1,8 +1,8 @@
-# Cue
+# Nokto
 
 Every click is an agent. Point at something, say what you want, and it becomes its own agent. Review results as cards.
 
-**Status: stages 1 to 4 of 10, as an Electron prototype.** The full loop works with Claude Code. The real app is being rebuilt in Swift. So far `native/` is one window with a shell: `native/build.sh`, then `open native/build/Cue.app`. See `PROGRESS.md`.
+**Status: stages 1 to 4 of 10, as an Electron prototype.** The full loop works with Claude Code. The real app is being rebuilt in Swift. So far `native/` is one window with a shell: `native/build.sh`, then `open native/build/Nokto.app`. See `PROGRESS.md`.
 
 ## Run it
 
@@ -19,7 +19,7 @@ npm start
 2. Pick one with the mouse, or arrows and Enter. Shift adds more.
 3. Say what should happen, or pick a suggestion. Tab changes the model. Enter starts it.
 4. The agent works in its own copy of your files. Its card shows progress and asks before risky commands.
-5. Cue runs your project's check itself and shows the real exit code. Then Keep, Redirect or Toss.
+5. Nokto runs your project's check itself and shows the real exit code. Then Keep, Redirect or Toss.
 
 ⌘/ shows every shortcut.
 
@@ -27,22 +27,22 @@ npm start
 
 - **Keep** puts the change in your folder, without staging or committing. If any file no longer fits, nothing changes at all.
 - **Undo Keep** restores the earlier files byte for byte, unless one of them changed since.
-- **Toss** removes only that agent's copy. The diff stays in Cue's data folder for 7 days. There is no button to recover it yet.
-- Starting an agent never touches your branch, index, stash or files. Cue adds refs under `refs/cue/`.
+- **Toss** removes only that agent's copy. The diff stays in Nokto's data folder for 7 days. There is no button to recover it yet.
+- Starting an agent never touches your branch, index, stash or files. Nokto adds refs under `refs/nokto/`.
 
 ## Known limits
 
 - `.env` files, keys and credential files are left out of an agent's copy. If one was committed, an agent could still find it in git history.
-- Your personal Claude settings, hooks, skills and MCP servers are not loaded in Cue runs. The project `CLAUDE.md` is.
+- Your personal Claude settings, hooks, skills and MCP servers are not loaded in Nokto runs. The project `CLAUDE.md` is.
 - Claude may run simple file commands inside its own copy (`touch`, `mkdir`) without asking.
 - The check runs the tests related to the change when the project uses plain `node --test`, Vitest or Jest. The card shows the exact command.
-- macOS hides the environment of its own binaries, so a detached system process is tracked by its parent. If Cue itself is force-killed, one could survive.
+- macOS hides the environment of its own binaries, so a detached system process is tracked by its parent. If Nokto itself is force-killed, one could survive.
 
-- Cue records the commands you run in its zsh terminals (folder, exit code, times, commit, lockfile hash) in its local database, with likely secrets hidden. The filter works by pattern, so it can miss one. Start a command with a space to leave it out.
+- Nokto records the commands you run in its zsh terminals (folder, exit code, times, commit, lockfile hash) in its local database, with likely secrets hidden. The filter works by pattern, so it can miss one. Start a command with a space to leave it out.
 
 ## Logos
 
-Logos only label the model that is running. No company made or endorses Cue.
+Logos only label the model that is running. No company made or endorses Nokto.
 
 | Logo | Official source |
 |---|---|

@@ -1,5 +1,5 @@
-ZDOTDIR="$CUE_USER_ZDOTDIR"
+ZDOTDIR="$NOKTO_USER_ZDOTDIR"
 [[ -r "$ZDOTDIR/.zprofile" ]] && source "$ZDOTDIR/.zprofile"
-CUE_USER_ZDOTDIR="$ZDOTDIR"
-[[ "zprofile" == zprofile ]] && ZDOTDIR="$CUE_SHELL_DIR"
+NOKTO_USER_ZDOTDIR="$ZDOTDIR"
+[[ "zprofile" == zprofile ]] && ZDOTDIR="$NOKTO_SHELL_DIR"
 true

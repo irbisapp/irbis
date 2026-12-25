@@ -3,18 +3,18 @@
 
   perf/measure.py                       every app it can find, idle with one tab
   perf/measure.py --app cue-electron    one app
-  perf/measure.py --app cue-native --path COPY   a copy, when your own Cue is open
+  perf/measure.py --app nokto-native --path COPY   a copy, when your own Nokto is open
   perf/measure.py --attach PID NAME     an app that is already running, no launching or quitting
 
 Memory is the physical footprint, the number Activity Monitor shows. Shells are counted on their own.
 Only processes this script started are ever stopped.
 """
 import argparse, json, os, plistlib, shutil, signal, statistics, subprocess, sys, tempfile, time
-HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); PROBE = os.path.join(tempfile.gettempdir(), f'cue-probe-{os.getuid()}')
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); PROBE = os.path.join(tempfile.gettempdir(), f'nokto-probe-{os.getuid()}')
 # The same app with the test driver built in. Scripted measurements need it; this file measures the app you use.
-DRIVER = ROOT + '/native/build/CueDriver.app'
+DRIVER = ROOT + '/native/build/NoktoDriver.app'
 APPS = {
-  'cue-native': [ROOT + '/build/Cue.app', ROOT + '/native/build/Cue.app'], 'cue-electron': [ROOT + '/release/mac-arm64/Cue.app'],
+  'nokto-native': [ROOT + '/build/Nokto.app', ROOT + '/native/build/Nokto.app'], 'cue-electron': [ROOT + '/release/mac-arm64/Cue.app'],
   'ghostty': ['/Applications/Ghostty.app'], 'cmux': ['/Applications/cmux.app'], 'warp': ['/Applications/Warp.app'], 'rex': ['/Applications/Rex.app'],
 }
 # Reports the moment the first prompt is ready, the same way in every terminal.
@@ -42,11 +42,11 @@ def exe(b): return f"{b}/Contents/MacOS/{plistlib.load(open(b + '/Contents/Info.
 def clean_env(home, name):
   e = {k: os.environ[k] for k in ('USER', 'LOGNAME', 'TMPDIR', 'LANG') if k in os.environ}
   e.update(HOME=home, SHELL='/bin/zsh', PATH='/usr/bin:/bin:/usr/sbin:/sbin'); 
-  if name == 'cue-native': e['CUE_PROJECT'] = home + '/project'
+  if name == 'nokto-native': e['NOKTO_PROJECT'] = home + '/project'
   if name == 'cue-electron': e['CUE_DATA_DIR'] = home + '/cue-data'
   return e
 def args(name, home):
-  # Ghostty starts shells through login, which would switch to the real home folder. Size and place match Cue's window.
+  # Ghostty starts shells through login, which would switch to the real home folder. Size and place match Nokto's window.
   if name == 'ghostty': return ['--window-width=173', '--window-height=49', '--window-position-x=40', '--window-position-y=60', '--window-save-state=never', '--font-family=Geist Mono', '--auto-update=off', '--quit-after-last-window-closed=true', f'--command=/usr/bin/env HOME={home} /bin/zsh -l']
   return ['-ApplePersistenceIgnoreState', 'YES']
 def launch(b, home, name):
@@ -68,13 +68,13 @@ def sample(pid, bundle, secs):
   app, other = split(pid, bundle); return dict(memory=mem(app), inside=mem(other), processes=len(app), cpu_percent=round((b - a) / d * 100, 2), wakeups_per_s=round((wb - wa) / d, 1))
 def prepare(home, name):
   open(home + '/.zshrc', 'w').write(ZSHRC); os.makedirs(home + '/project', exist_ok=True)
-  if name == 'cue-native': # a small repository, so the sidebar has something to show
+  if name == 'nokto-native': # a small repository, so the sidebar has something to show
     for i in range(12): open(f'{home}/project/file{i}.js', 'w').write(f'module.exports = {i}\n')
     for a in (['init', '-q'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x']): subprocess.run(['git', '-C', home + '/project', *a], check=True, stdout=subprocess.DEVNULL)
   if name == 'cue-electron': # the prototype opens a terminal once it has a project
     subprocess.run(['node', HERE + '/seed-electron.cjs', home], check=True, env={**os.environ, 'HOME': home}, stdout=subprocess.DEVNULL)
 def measure(name, b, runs, settle, secs):
-  home = tempfile.mkdtemp(prefix='cue-perf-')
+  home = tempfile.mkdtemp(prefix='nokto-perf-')
   try:
     prepare(home, name); starts, r = [], {}
     for i in range(runs + 1): # the first launch only warms the disk cache
