@@ -64,13 +64,13 @@ class Pane: NSView {
   }
 }
 /// A button. Pills for actions, chips for suggestions, plain ones for icons and rows of text.
-final class Button: Pane {
+class Button: Pane {
   enum Look { case main, plain, row, ghost }
   var title: String { didSet { if title != oldValue { needsDisplay = true; setAccessibilityLabel(title) } } }
   var look: Look, picture: NSImage?, color: NSColor?, go: () -> Void
   var on = false { didSet { needsDisplay = true } }
   var enabled = true { didSet { needsDisplay = true } }
-  private var over = false, down = false; var hover: () -> Void = {}, unhover: () -> Void = {}
+  fileprivate(set) var over = false, down = false; var hover: () -> Void = {}, unhover: () -> Void = {}
   init(_ t: String, _ l: Look = .plain, picture p: NSImage? = nil, label: String? = nil, go g: @escaping () -> Void) { title = t; look = l; picture = p; go = g; super.init(); setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(label ?? t); toolTip = label; focusRingType = .none }
   required init?(coder: NSCoder) { fatalError() }
   private var font: NSFont { T.ui(13) }

@@ -19,6 +19,8 @@ final class Renderer {
   init(scale: CGFloat) { glyphs = .shared(scale); generation = glyphs.generation }
   /// Cells to underline because the pointer is over a link.
   var links: [Int: ClosedRange<Int>] = [:]
+  /// The blinking cursor is in its dark half.
+  var off = false
   /// Gives back the pictures of a terminal nobody can see.
   func drop() { trim?.cancel(); targets = []; front = nil; rows = [] }
   private static func pack(_ c: RGB, _ a: UInt8 = 255) -> UInt32 { UInt32(c.b) | UInt32(c.g) << 8 | UInt32(c.r) << 16 | UInt32(a) << 24 }
@@ -45,11 +47,12 @@ final class Renderer {
     let W = Int(size.width), H = Int(size.height); guard W > 0, H > 0 else { return .unchanged }
     guard let target = free(W, H) else { return .retry }
     var staged: [(Int, [Cell], ClosedRange<Int>?)] = []; var f = s.frame(all: force) { y, c, sel in staged.append((y, c, sel)) }
+    if off, f.cursor.blinking { f.cursor.shown = false }
     if !f.changed, !force, f.cursor == last.cursor { return .unchanged }
     if rows.count != f.rows { rows = Array(repeating: Row(), count: f.rows); staged = staged.count == f.rows ? staged : [] }
     for (y, c, sel) in staged where y < rows.count { build(y, c, sel, f) }
     // The glyph store was emptied on the way, so rows built before that point at glyphs that are gone.
-    if glyphs.generation != generation { f = s.frame(all: true) { y, c, sel in if y < rows.count { build(y, c, sel, f) } }; generation = glyphs.generation }
+    if glyphs.generation != generation { f = s.frame(all: true) { y, c, sel in if y < rows.count { build(y, c, sel, f) } }; if off, f.cursor.blinking { f.cursor.shown = false }; generation = glyphs.generation }
     // The rows the cursor left and entered are drawn again.
     if f.cursor != last.cursor || force { version += 1; if rows.indices.contains(cursorRow) { rows[cursorRow].version = version }; if rows.indices.contains(f.cursor.y) { rows[f.cursor.y].version = version } }
     last = f; cursorRow = f.cursor.shown ? f.cursor.y : -1

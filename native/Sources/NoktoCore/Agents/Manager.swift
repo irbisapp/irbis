@@ -93,7 +93,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     if a.card.kind != .explain, info != nil { let m = try await background { Checks.needsModules(cwd) && !Disk.exists(cwd + "/node_modules") }; try fresh(a, token); if m { set(a) { $0.action = "Copying dependencies" }; _ = try await background { try Clone.modules(from: own.root, to: own.worktree) }; try fresh(a, token) } }
     let moved = try await reservePort(a, token)
     if info != nil, a.card.proof == nil, a.card.files.isEmpty { try await proveBefore(a, token) }
-    let env = try await environment(a), check = try await background { Checks.detect(cwd) }; try fresh(a, token); var prompt = Prompt.build(a.card, check: check)
+    let env = try await environment(a), mine = store.settings.checks[a.card.project], check = try await background { mine ?? Checks.detect(cwd) }; try fresh(a, token); var prompt = Prompt.build(a.card, check: check)
     if let message {
       let c = a.card; prompt = resume != nil ? message + (moved.map { "\n\nIf you start a dev server, use port \($0) now. The earlier port is taken." } ?? "") : Prompt.build(c, request: message, check: check) + "\n\nEarlier request, already worked on in this folder: \(c.request)" + (c.summary.map { "\nWhat was done so far: \($0)" } ?? "") + (c.files.isEmpty ? "" : "\nFiles changed so far: \(c.files.prefix(40).map(\.path).joined(separator: ", "))")
     }
@@ -196,7 +196,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let id = a.card.id, own = a.own, diff = store.folder(id) + "/change.diff", files = a.card.files; var c = CheckResult(); c.warnings = try await background { Checks.weakened(Disk.read(diff, max: 20_000_000) ?? "") }; try fresh(a, token)
     func none(_ n: String) { c.status = .none; c.note = n; set(a) { $0.checks = c } }; if files.isEmpty { return none("No files changed") }
     let sub = Disk.relative(cwd, to: own.worktree) ?? "", changed = files.filter { $0.status != .deleted }.compactMap { Disk.relative($0.path, to: sub).flatMap { $0.isEmpty ? nil : $0 } ?? (sub.isEmpty ? $0.path : nil) }
-    let found = try await background { () -> (String, Bool)? in guard let all = Checks.detect(cwd) else { return nil }; let ready = !Checks.needsModules(cwd) || Disk.exists(cwd + "/node_modules") || !["npm", "pnpm", "yarn", "bun", "npx"].contains(all.components(separatedBy: " ")[0]); return ((try? Checks.narrow(cwd, all, changed)) ?? all, ready) }; try fresh(a, token)
+    let mine = store.settings.checks[a.card.project]; let found = try await background { () -> (String, Bool)? in if let mine { return (mine, true) }; guard let all = Checks.detect(cwd) else { return nil }; let ready = !Checks.needsModules(cwd) || Disk.exists(cwd + "/node_modules") || !["npm", "pnpm", "yarn", "bun", "npx"].contains(all.components(separatedBy: " ")[0]); return ((try? Checks.narrow(cwd, all, changed)) ?? all, ready) }; try fresh(a, token)
     guard let (command, ready) = found else { return none("No check command found for this project") }; guard ready else { return none("Dependencies are not installed in your project, so the check could not run") }
     guard try await allowed(a, command, cwd, "Run this check on the change?", token) else { return none("You chose not to run \(command)") }
     c.status = .running; c.command = command; set(a) { $0.action = "Running \(command)"; $0.checks = c }; log(a, .info, "Nokto is checking: \(command)"); let env = try await environment(a)
@@ -232,7 +232,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       let key = Policy.repeatable(command, worktree: a.own.worktree); if let key, a.own.allow.contains(key) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
       let own = a.own, proof = a.card.proof
       Task { // the project's own check, and the proven command, need no question when they are harmless
-        let env = try await environment(a), free = try await background { (bare == Checks.detect(cwd) || (bare == proof?.command && Disk.resolve(own.worktree, proof!.folder) == cwd)) && (own.approved.contains(bare) || Rerun.risk(bare, cwd: cwd, root: own.worktree, env: env) == nil) }; guard a.token == token else { return }
+        let env = try await environment(a), mine = store.settings.checks[a.card.project], free = try await background { (bare == mine ?? Checks.detect(cwd) || (bare == proof?.command && Disk.resolve(own.worktree, proof!.folder) == cwd)) && (own.approved.contains(bare) || Rerun.risk(bare, cwd: cwd, root: own.worktree, env: env) == nil) }; guard a.token == token else { return }
         if let key, a.own.allow.contains(key) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) } // allowed while this one was being looked at
         if free { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
         a.asks.append(Ask(id: id, kind: .permission, command: Secrets.redact(command), reason: reason, risk: v.risk, canAlwaysAllow: key != nil)); a.keys[id] = key; show(a)
@@ -393,6 +393,11 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     if a.busy { try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token) }; settle(a); set(a) { $0.ask = nil; $0.action = nil; $0.position = nil; $0.waitsForMemory = nil; $0.conflicts = nil; $0.overlaps = [] }; store.save(a.card, a.own); store.flush()
     try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir + "/change.patch") { try TossBin(home: (dir as NSString).deletingLastPathComponent).toss(id) } else { try Data(String(now()).utf8).write(to: URL(fileURLWithPath: dir + "/tossed")) } }
     agents[id] = nil; if a.card.startedAt == nil { removed?(id) } else { a.card.state = .tossed; a.card.decidedAt = now(); gone[id] = Store.Saved(card: a.card, more: a.own); changed?(a.card) }; overlaps(a); pump()
+  }
+  /// Every agent of every project, its copy of the files and its saved change. What you kept stays in your projects.
+  public func clear(_ away: @escaping (URL) throws -> Void) async throws {
+    guard !agents.values.contains(where: \.busy) else { throw Problem("Stop the agents that are working first.") }; store.flush(); let home = store.worktrees, all = agents.values.map { ($0.card.id, $0.own) } + gone.values.map { ($0.card.id, $0.more) }; for a in agents.values { a.token += 1; settle(a); a.busy = true }
+    for (id, own) in all { let dir = store.folder(id); do { try await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir) { try away(URL(fileURLWithPath: dir)) } } } catch { for a in agents.values { a.busy = false }; throw error }; agents[id] = nil; gone[id] = nil; removed?(id) }
   }
   /// A tossed card returns with its change, ready to review again.
   public func bringBack(_ id: String) async throws {

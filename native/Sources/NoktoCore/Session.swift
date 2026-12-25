@@ -15,10 +15,24 @@ public struct Cell {
   public var bold: Bool { flags & 1 != 0 }; public var italic: Bool { flags & 2 != 0 }; public var faint: Bool { flags & 4 != 0 }; public var inverse: Bool { flags & 16 != 0 }
   public var hidden: Bool { flags & 32 != 0 }; public var strike: Bool { flags & 64 != 0 }; public var overline: Bool { flags & 128 != 0 }; public var underline: UInt16 { flags >> 8 & 7 }
 }
-public struct Cursor: Equatable { public var x = 0, y = 0, shown = false, wide = false, style = 1 } // 0 bar, 1 block, 2 underline, 3 hollow
+public struct Cursor: Equatable { public var x = 0, y = 0, shown = false, wide = false, style = 1, blinking = false } // 0 bar, 1 block, 2 underline, 3 hollow
 public struct Frame { public var cols = 0, rows = 0, full = false, changed = false, cursor = Cursor(), background = RGB(0), foreground = RGB(0), cursorColor: RGB?; public init() {} }
 public struct Theme { public var background = RGB(0x000000), foreground = RGB(0xF5F5F5), cursor = RGB(0xF5F5F5), ansi: [RGB]; public init(ansi: [UInt32]) { self.ansi = ansi.map(RGB.init) }
-  public static let nokto = Theme(ansi: [0x1F1F1F, 0xFF6B5E, 0x7BD88F, 0xF2C94C, 0x5B9DFF, 0xC792EA, 0x6FD3E0, 0xD4D4D4, 0x949494, 0xFF6B5E, 0x7BD88F, 0xF2C94C, 0x5B9DFF, 0xC792EA, 0x6FD3E0, 0xFFFFFF]) }
+  public static let nokto = Theme(ansi: [0x1F1F1F, 0xFF6B5E, 0x7BD88F, 0xF2C94C, 0x5B9DFF, 0xC792EA, 0x6FD3E0, 0xD4D4D4, 0x949494, 0xFF6B5E, 0x7BD88F, 0xF2C94C, 0x5B9DFF, 0xC792EA, 0x6FD3E0, 0xFFFFFF])
+  /// Text colors only. The background stays the see-through window.
+  public static let all: [(name: String, theme: Theme)] = [
+    ("Nokto", nokto),
+    ("Dracula", Theme(ansi: [0x21222C, 0xFF5555, 0x50FA7B, 0xF1FA8C, 0xBD93F9, 0xFF79C6, 0x8BE9FD, 0xF8F8F2, 0x6272A4, 0xFF6E6E, 0x69FF94, 0xFFFFA5, 0xD6ACFF, 0xFF92DF, 0xA4FFFF, 0xFFFFFF], text: 0xF8F8F2)),
+    ("Nord", Theme(ansi: [0x3B4252, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x88C0D0, 0xE5E9F0, 0x616E88, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x8FBCBB, 0xECEFF4], text: 0xD8DEE9)),
+    ("Gruvbox", Theme(ansi: [0x282828, 0xCC241D, 0x98971A, 0xD79921, 0x458588, 0xB16286, 0x689D6A, 0xA89984, 0x928374, 0xFB4934, 0xB8BB26, 0xFABD2F, 0x83A598, 0xD3869B, 0x8EC07C, 0xEBDBB2], text: 0xEBDBB2)),
+    ("Solarized", Theme(ansi: [0x073642, 0xDC322F, 0x859900, 0xB58900, 0x268BD2, 0xD33682, 0x2AA198, 0xEEE8D5, 0x586E75, 0xCB4B16, 0x859900, 0xB58900, 0x268BD2, 0x6C71C4, 0x2AA198, 0xFDF6E3], text: 0x93A1A1)),
+    ("One Dark", Theme(ansi: [0x282C34, 0xE06C75, 0x98C379, 0xE5C07B, 0x61AFEF, 0xC678DD, 0x56B6C2, 0xABB2BF, 0x5C6370, 0xE06C75, 0x98C379, 0xE5C07B, 0x61AFEF, 0xC678DD, 0x56B6C2, 0xFFFFFF], text: 0xABB2BF)),
+    ("Catppuccin", Theme(ansi: [0x45475A, 0xF38BA8, 0xA6E3A1, 0xF9E2AF, 0x89B4FA, 0xF5C2E7, 0x94E2D5, 0xBAC2DE, 0x6C7086, 0xF38BA8, 0xA6E3A1, 0xF9E2AF, 0x89B4FA, 0xF5C2E7, 0x94E2D5, 0xA6ADC8], text: 0xCDD6F4)),
+    ("Tokyo Night", Theme(ansi: [0x15161E, 0xF7768E, 0x9ECE6A, 0xE0AF68, 0x7AA2F7, 0xBB9AF7, 0x7DCFFF, 0xA9B1D6, 0x565F89, 0xF7768E, 0x9ECE6A, 0xE0AF68, 0x7AA2F7, 0xBB9AF7, 0x7DCFFF, 0xC0CAF5], text: 0xC0CAF5)),
+  ]
+  public static func named(_ n: String) -> Theme { all.first { $0.name == n }?.theme ?? nokto }
+  init(ansi: [UInt32], text: UInt32) { self.init(ansi: ansi); foreground = RGB(text); cursor = RGB(text) }
+}
 public struct Mods: OptionSet { public let rawValue: UInt16; public init(rawValue: UInt16) { self.rawValue = rawValue }; public static let shift = Mods(rawValue: 1), ctrl = Mods(rawValue: 2), alt = Mods(rawValue: 4), cmd = Mods(rawValue: 8), caps = Mods(rawValue: 16) }
 
 /// A shell and its screen. Output is parsed off the main thread. `changed` may be called on any thread.
@@ -38,10 +52,7 @@ public final class Session {
     self.cols = cols; rowCount = n
     check(ghostty_terminal_new(nil, &t, cols, n)); check(ghostty_render_state_new(nil, &rs)); check(ghostty_render_state_row_iterator_new(nil, &rows)); check(ghostty_render_state_row_cells_new(nil, &cells))
     check(ghostty_key_encoder_new(nil, &keys)); check(ghostty_key_event_new(nil, &keyEvent)); check(ghostty_mouse_encoder_new(nil, &mouse)); check(ghostty_mouse_event_new(nil, &mouseEvent))
-    var fg = theme.foreground.c, bg = theme.background.c, cur = theme.cursor.c, max = scrollbackBytes
-    check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cur)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &max))
-    var pal = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256); pal.withUnsafeMutableBytes { check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, $0.baseAddress!)) }
-    for (i, c) in theme.ansi.enumerated() { pal[i] = c.c }; pal.withUnsafeBytes { check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, $0.baseAddress!)) }
+    paint(theme, scrollbackBytes)
     // Joined emoji, such as a family, take one place on screen.
     var joined = GhosttyTerminalModeConfig(mode: ghostty_mode_new(2027, false), value: true); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, &joined))
     check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque()))
@@ -52,9 +63,32 @@ public final class Session {
       guard let me else { return }; let s = Unmanaged<Session>.fromOpaque(me).takeUnretainedValue(); var g = GhosttyString(); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_TITLE, &g))
       let v = g.ptr.map { String(decoding: UnsafeBufferPointer(start: $0, count: g.len), as: UTF8.self) } ?? ""; DispatchQueue.main.async { s.titleChanged?(v) }
     }
+    let ring: GhosttyTerminalBellFn = { _, me in if let me { Unmanaged<Session>.fromOpaque(me).takeUnretainedValue().ring() } }
+    check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_BELL, unsafeBitCast(ring, to: UnsafeRawPointer.self)))
     check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(reply, to: UnsafeRawPointer.self))); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(hold, to: UnsafeRawPointer.self))); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, unsafeBitCast(title, to: UnsafeRawPointer.self)))
   }
   deinit { pty?.hangUp(); if let search { ghostty_search_free(search) }; blocks.forEach(drop); if let anchor { ghostty_tracked_grid_ref_free(anchor) }; ghostty_mouse_event_free(mouseEvent); ghostty_mouse_encoder_free(mouse); ghostty_key_event_free(keyEvent); ghostty_key_encoder_free(keys); ghostty_render_state_row_cells_free(cells); ghostty_render_state_row_iterator_free(rows); ghostty_render_state_free(rs); ghostty_terminal_free(t) }
+  private func paint(_ theme: Theme, _ bytes: Int) {
+    var fg = theme.foreground.c, bg = theme.background.c, cur = theme.cursor.c, max = bytes
+    check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cur)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &max))
+    var pal = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256); pal.withUnsafeMutableBytes { check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, $0.baseAddress!)) }
+    for (i, c) in theme.ansi.enumerated() { pal[i] = c.c }; pal.withUnsafeBytes { check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, $0.baseAddress!)) }
+  }
+  private var shape = ""
+  /// Your settings, also for a terminal that is already open. A program that chose its own cursor keeps it.
+  public func apply(_ s: Settings) {
+    locked {
+      paint(Theme.named(s.colors), s.scrollbackBytes); optionIsAlt = s.optionKey != "Characters"; let k = "\(s.cursor) \(s.blink)"; guard k != shape else { return }; shape = k
+      var style = s.cursor == "Bar" ? GHOSTTY_CURSOR_STYLE_BAR : s.cursor == "Underline" ? GHOSTTY_CURSOR_STYLE_UNDERLINE : GHOSTTY_CURSOR_STYLE_BLOCK, blink = s.blink
+      check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &style)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink))
+      var screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY; check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen)); if screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY { let b = Array("\u{1b}[0 q".utf8); b.withUnsafeBytes { ghostty_terminal_vt_write(t, $0.baseAddress!.assumingMemoryBound(to: UInt8.self), b.count) } }
+    }
+    changed?()
+  }
+  private var optionIsAlt = true, rang = 0.0
+  /// The bell, at most twice a second. On the main thread.
+  public var bell: (() -> Void)?
+  private func ring() { let n = Date().timeIntervalSince1970; guard n - rang > 0.5 else { return }; rang = n; DispatchQueue.main.async { [weak self] in self?.bell?() } }
   private func locked<R>(_ f: () throws -> R) rethrows -> R { lock.lock(); defer { lock.unlock() }; return try f() }
 
   public func start(shell: String, cwd: String, env: [String: String]) throws {
@@ -177,7 +211,7 @@ public final class Session {
     check(ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty)); check(ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &c)); check(ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cur)); check(ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_COLS, &nc)); check(ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_ROWS, &nr))
     f.cols = Int(nc); f.rows = Int(nr); f.full = all || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL; f.changed = f.full || dirty != GHOSTTY_RENDER_STATE_DIRTY_FALSE
     f.background = RGB(c.background); f.foreground = RGB(c.foreground); f.cursorColor = c.cursor_has_value ? RGB(c.cursor) : nil
-    f.cursor = Cursor(x: Int(cur.viewport_x) - (cur.wide_tail ? 1 : 0), y: Int(cur.viewport_y), shown: cur.visible && cur.viewport_has_value, wide: cur.wide_tail, style: Int(cur.visual_style.rawValue))
+    f.cursor = Cursor(x: Int(cur.viewport_x) - (cur.wide_tail ? 1 : 0), y: Int(cur.viewport_y), shown: cur.visible && cur.viewport_has_value, wide: cur.wide_tail, style: Int(cur.visual_style.rawValue), blinking: cur.blinking)
     guard f.changed else { return f }
     check(ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows))
     var y = 0, line = [Cell](); line.reserveCapacity(f.cols)
@@ -220,7 +254,7 @@ public final class Session {
   /// `keyCode` is the macOS virtual key code. Returns what was sent.
   @discardableResult public func key(_ keyCode: UInt16, text: String, unshifted: UInt32, mods: Mods, down: Bool = true, repeating: Bool = false, composing: Bool = false) -> Data {
     let out: Data = locked {
-      ghostty_key_encoder_set_from_terminal(keys, t); var alt = GHOSTTY_OPTION_AS_ALT_TRUE; check(ghostty_key_encoder_set(keys, GHOSTTY_KEY_ENCODER_OPT_MACOS_OPTION_AS_ALT, &alt))
+      ghostty_key_encoder_set_from_terminal(keys, t); var alt = optionIsAlt ? GHOSTTY_OPTION_AS_ALT_TRUE : GHOSTTY_OPTION_AS_ALT_FALSE; check(ghostty_key_encoder_set(keys, GHOSTTY_KEY_ENCODER_OPT_MACOS_OPTION_AS_ALT, &alt))
       ghostty_key_event_set_action(keyEvent, !down ? GHOSTTY_KEY_ACTION_RELEASE : repeating ? GHOSTTY_KEY_ACTION_REPEAT : GHOSTTY_KEY_ACTION_PRESS); ghostty_key_event_set_key(keyEvent, KeyMap.key(keyCode)); ghostty_key_event_set_mods(keyEvent, mods.rawValue)
       ghostty_key_event_set_consumed_mods(keyEvent, text.isEmpty ? 0 : mods.intersection([.shift, .caps]).rawValue); ghostty_key_event_set_composing(keyEvent, composing); ghostty_key_event_set_unshifted_codepoint(keyEvent, unshifted)
       var s = text; return s.withUTF8 { u in

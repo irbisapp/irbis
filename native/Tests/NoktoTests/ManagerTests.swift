@@ -163,4 +163,12 @@ import XCTest
     let key = "sk-ant-api03-" + String(repeating: "aB3dE6gH", count: 6); try open(); var i = Item(kind: .text, label: "text", text: "before\nANTHROPIC_API_KEY=\(key)\nafter"); i.tail = "x \(key)"; var j = Item(kind: .text, label: "more", text: "hello"); j.command = "ANTHROPIC_API_KEY=\(key) node app.js"
     let id = try await ask("Go [write a.txt x]", [i, j]); try await until(id, .done); XCTAssertTrue(prompts.contains("before")); XCTAssertTrue(prompts.contains("node app.js")); XCTAssertFalse(prompts.contains(key)); XCTAssertFalse(m.card(id)!.items.contains { $0.text.contains(key) || $0.tail.contains(key) })
   }
+
+  func testClearingAgentsLeavesTheProjectAlone() async throws {
+    try open(); let a = try await ask("One [write a.txt x]"), b = try await ask("Two [write b.txt x]"); try await until(a, .done); try await until(b, .done); _ = try await m.keep(a); let c = try await ask("Three [sleep 60000]"); do { try await m.clear { try FileManager.default.removeItem(at: $0) }; XCTFail("one is working") } catch {}; XCTAssertNotNil(m.card(a)); await m.stop(c); try await m.toss(c)
+    try await m.clear { try FileManager.default.removeItem(at: $0) }; XCTAssertEqual(m.cards(dir), []); XCTAssertEqual(file("a.txt"), "x\n"); XCTAssertNil(file("b.txt")); XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: home + "/data/cards"), []); XCTAssertFalse(try Git.text(dir, ["for-each-ref"]).contains("nokto")); XCTAssertEqual(try Git.text(dir, ["worktree", "list"]).split(separator: "\n").count, 1); let d = try await ask("Again [write c.txt x]"); try await until(d, .done)
+  }
+  func testYourOwnCheckCommandIsUsed() async throws {
+    try open(); m.store.settings.checks[dir] = "node -e \"console.log('my check')\""; let id = try await ask("Go [write a.txt x]"); let end = Date().addingTimeInterval(20); while Date() < end, let c = m.card(id), c.state != .done { if let q = c.ask { m.decide(id, q.id, .once) }; try await Task.sleep(nanoseconds: 50_000_000) }; let c = try await until(id, .done); XCTAssertEqual(c.checks.command, "node -e \"console.log('my check')\""); XCTAssertEqual(c.checks.status, .passed); XCTAssertTrue(prompts.contains("my check"))
+  }
 }

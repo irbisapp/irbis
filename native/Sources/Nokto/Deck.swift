@@ -16,7 +16,7 @@ import NoktoCore
 
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; clip = c; always = a; history = History(s.home + "/history.jsonl"); super.init(); addSubview(strip); address.isHidden = true; addSubview(address); addSubview(runs); runs.isHidden = true; runs.hint = !s.settings.pointed; runs.jump = { [unowned self] at in guard let (id, _) = terms.first(where: { $0.value.session.jump(to: at) }) else { return false }; if let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }), tabs.list[i].id != tabs.active { go(i) }; return true }
-    strip.pick = { [unowned self] in go($0) }; strip.close = { [unowned self] in closeTab($0) }; strip.add = { [unowned self] in newTab() }
+    strip.pick = { [unowned self] in go($0) }; strip.close = { [unowned self] i in guard tabs.list.indices.contains(i) else { return }; let id = tabs.list[i].id; ask(tabs.list[i].root.leaves.map(\.id)) { [weak self] in if let n = self?.tabs.list.firstIndex(where: { $0.id == id }) { self?.closeTab(n) } } }; strip.add = { [unowned self] in newTab() }
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -35,11 +35,12 @@ import NoktoCore
 
   /// Restored tabs start their shell when they are first shown.
   private func make(_ id: String, _ folder: String?, _ r: NSRect) {
-    let s = Session(cols: 80, rows: 24), v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
+    let set = store.settings, s = Session(cols: 80, rows: 24, theme: .named(set.colors), scrollbackBytes: set.scrollbackBytes); s.apply(set); let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
     let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
     v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } }
     v.gotFocus = { [weak self] in self?.focused(id) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
     v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
+    s.bell = { [weak self] in self?.rang() }
     s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in self?.told(id) }
     s.commandStarted = { [weak self] c, d, at in self?.history.start(id, c, d, at: at) }; s.commandEnded = { [weak self] in self?.history.end(id, $0); if self?.tabs.pane == id { self?.recent() } }
     s.ended = { [weak self, weak v] code in
@@ -47,7 +48,7 @@ import NoktoCore
       // The last terminal stays, and so does one that failed at once, so you can read why.
       if Date().timeIntervalSince(self.born[id] ?? .distantPast) > 1, self.tabs.list.flatMap(\.root.leaves).count > 1 { self.close(id) } else { self.dead.insert(id); s.feed("\r\n\u{1b}[2mThe shell ended\(code == 0 ? "" : " with code \(code)"). Press Return for a new one.\u{1b}[0m") }
     }
-    let env = ProcessInfo.processInfo.environment; var dir: ObjCBool = false; let cwd = folder.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &dir) && dir.boolValue ? $0 : nil } ?? project; born[id] = Date()
+    var env = ProcessInfo.processInfo.environment; if !set.shell.isEmpty, FileManager.default.isExecutableFile(atPath: set.shell) { env["SHELL"] = set.shell }; var dir: ObjCBool = false; let cwd = folder.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &dir) && dir.boolValue ? $0 : nil } ?? project; born[id] = Date()
     do { try s.start(shell: env["SHELL"] ?? "/bin/zsh", cwd: cwd, env: ShellEnv.make(env, integration: Bundle.main.resourceURL.map { $0.path + "/shell" })) } catch { dead.insert(id); s.feed("Nokto could not start your shell: \(error)\r\nPress Return to try again.\r\n") }
   }
   /// A command started or ended, or the folder changed. Tab titles and saved folders follow.
@@ -65,6 +66,20 @@ import NoktoCore
   private func save() { if !project.isEmpty { store.save(tabs, project) } }
   private func focused(_ id: String) { guard tabs.pane != id, visible.contains(where: { $0 === terms[id] }) else { return }; tabs.pane = id; closeFind(); titled(terms[id]?.title ?? ""); told(id); recent(); save() }
 
+  // ---- your settings ----
+
+  func restyle() { history.on = store.settings.history; terms.values.forEach { $0.restyle() } }
+  func clearHistory() { history.clear(); recent() }
+  private(set) var bells = 0
+  private func rang() { bells += 1; guard !always else { return }; switch store.settings.bell { case "Sound": NSSound.beep(); case "Dock": if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }; default: break } }
+  /// What still runs in these terminals, as told by the shell.
+  private func running(_ ids: [String]) -> [String] { ids.compactMap { id in guard !dead.contains(id), let c = terms[id]?.session.lastCommand, c.exit == nil else { return nil }; return c.command } }
+  /// Closing by hand. Asks first when that would end a command.
+  private func ask(_ ids: [String], _ then: @escaping () -> Void) {
+    let r = running(ids); guard store.settings.closeWarning, let c = r.first, let w = window else { return then() }; let a = NSAlert(); a.messageText = r.count == 1 ? "End \(c.prefix(60))?" : "End \(r.count) running commands?"; a.informativeText = "Closing this terminal stops what runs in it."; a.addButton(withTitle: "Close"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { if $0 == .alertFirstButtonReturn { then() } }
+  }
+  func closeByHand() { let id = tabs.pane; ask([id]) { [weak self] in self?.close(id) } }
+
   // ---- tabs and splits ----
 
   private func show() { closeFind(); place(); strip.show(tabs); save(); titled(term?.title ?? ""); recent(); focus() }
@@ -81,7 +96,7 @@ import NoktoCore
     putFind()
   }
   override func setFrameSize(_ n: NSSize) { let old = bounds.size; super.setFrameSize(n); if n != old { place() } }
-  func newTab() { guard !project.isEmpty else { return }; let t = fresh(project); tabs.list.append(t); tabs.active = t.id; tabs.pane = t.root.leaves[0].id; show() }
+  func newTab() { guard !project.isEmpty else { return }; let t = fresh(store.settings.newTab == "Same folder" ? term?.session.cwd ?? project : project); tabs.list.append(t); tabs.active = t.id; tabs.pane = t.root.leaves[0].id; show() }
   func split(row: Bool) {
     guard let i = tab, let v = term else { return }; guard row ? v.frame.width >= 240 : v.frame.height >= 140 else { return toast("There is no room to split this terminal.", false) }
     let id = UUID().uuidString, f = v.session.cwd ?? project; tabs.list[i].root = tabs.list[i].root.map(tabs.pane) { .split(row: row, ratio: 0.5, a: $0, b: .term(id: id, folder: f)) } ?? tabs.list[i].root; tabs.pane = id; show()

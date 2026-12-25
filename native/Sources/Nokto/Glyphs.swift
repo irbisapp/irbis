@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import NoktoCore
 
 /// Draws each glyph once with Core Text and keeps the pixels.
 final class Glyphs {
@@ -13,11 +14,16 @@ final class Glyphs {
   private(set) var generation = 0
 
   /// Every terminal on a screen shares one store of drawn letters.
-  static func shared(_ scale: CGFloat) -> Glyphs { if let g = made[scale]?.g { return g }; let g = Glyphs(family: "Geist Mono", size: 13, scale: scale); made[scale] = Weak(g: g); return g }
-  private struct Weak { weak var g: Glyphs? }; private static var made: [CGFloat: Weak] = [:]
+  static func shared(_ scale: CGFloat) -> Glyphs { let k = "\(scale) \(style)"; if let g = made[k]?.g { return g }; made = made.filter { $0.value.g != nil }; let g = Glyphs(family: style.family, size: style.size, line: style.line, scale: scale); made[k] = Weak(g: g); return g }
+  private struct Weak { weak var g: Glyphs? }; private static var made: [String: Weak] = [:]
+  /// Your font, its size and the line height. Terminals take it the next time they are fitted.
+  static var style: (family: String, size: CGFloat, line: CGFloat) = (Settings.ownFont, 13, 1.08)
+  static func has(_ family: String) -> Bool { family == Settings.ownFont || NSFontManager.shared.availableMembers(ofFontFamily: family)?.isEmpty == false }
+  /// Every font on this Mac whose letters are all the same width.
+  static func families() -> [String] { let m = NSFontManager.shared; return [Settings.ownFont] + Set((m.availableFontNames(with: .fixedPitchFontMask) ?? []).compactMap { NSFont(name: $0, size: 12)?.familyName }).filter { !$0.hasPrefix(".") && $0 != Settings.ownFont && !$0.contains("Emoji") }.sorted() }
 
   static func register() { for n in ["GeistMono-Regular", "GeistMono-Bold", "GeistMono-Italic", "GeistMono-BoldItalic", "Geist-Regular", "Geist-Medium"] { if let u = Bundle.main.url(forResource: n, withExtension: "ttf") { CTFontManagerRegisterFontsForURL(u as CFURL, .process, nil) } } }
-  init(family: String, size: CGFloat, scale: CGFloat) {
+  init(family: String, size: CGFloat, line high: CGFloat = 1.08, scale: CGFloat) {
     self.scale = scale
     // Prompt symbols come from a Nerd Font when one is installed.
     let extra = ["GeistMono NFM", "GeistMonoNFM-Regular", "Symbols Nerd Font Mono", "SymbolsNFM", "MesloLGS NF", "Menlo"].map { CTFontDescriptorCreateWithNameAndSize($0 as CFString, 0) }
@@ -26,7 +32,7 @@ final class Glyphs {
     fonts = [regular, styled(.traitBold), styled(.traitItalic), styled([.traitBold, .traitItalic])]
     var ch: UniChar = 48, g: CGGlyph = 0, adv = CGSize.zero; CTFontGetGlyphsForCharacters(regular, &ch, &g, 1); CTFontGetAdvancesForGlyphs(regular, .horizontal, &g, &adv, 1)
     ascent = CTFontGetAscent(regular); descent = CTFontGetDescent(regular); let natural = ascent + descent + CTFontGetLeading(regular)
-    cellW = max(1, Int(adv.width.rounded())); cellH = max(1, Int((natural * 1.08).rounded(.up))); pad = Int(2 * scale); line = max(1, Int((CTFontGetUnderlineThickness(regular)).rounded()))
+    cellW = max(1, Int(adv.width.rounded())); cellH = max(1, Int((natural * high).rounded(.up))); pad = Int(2 * scale); line = max(1, Int((CTFontGetUnderlineThickness(regular)).rounded()))
     let spare = (CGFloat(cellH) - ascent - descent) / 2; underlineY = min(cellH - line, Int((spare + ascent - CTFontGetUnderlinePosition(regular)).rounded()))
     scratch = CGContext(data: nil, width: cellW * 2 + pad * 2, height: cellH, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
   }

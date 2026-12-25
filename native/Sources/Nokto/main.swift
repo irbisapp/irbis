@@ -30,7 +30,8 @@ import NoktoCore
   @objc func quit(_ s: Any?) { if let q = window?.attachedSheet { window.endSheet(q, returnCode: .cancel) }; DispatchQueue.main.async { NSApp.terminate(nil) } }
   @objc func point(_ s: Any?) { shell.togglePoint() }; @objc func settings(_ s: Any?) { shell.settings() }; @objc func openProject(_ s: Any?) { shell.openPanel() }; @objc func side(_ s: Any?) { shell.toggleSide() }; @objc func agents(_ s: Any?) { shell.toList() }; @objc func details(_ s: Any?) { shell.toggleDetails() }; @objc func jump(_ s: NSMenuItem) { shell.jump(s.tag) }
   @objc func usage(_ s: Any?) { shell.usage() }
-  @objc func close(_ s: Any?) { if shell.panel != nil { shell.usage() } else if shell.point != nil { shell.closePoint() } else if shell.sheet != nil { shell.settings() } else if shell.details.what != nil, !(window.firstResponder is TermView) { shell.details.leave() } else if shell.project != nil { shell.deck.close() } else { window.performClose(nil) } }
+  @objc func larger(_ s: Any?) { shell.zoom(1) }; @objc func smaller(_ s: Any?) { shell.zoom(-1) }; @objc func normal(_ s: Any?) { shell.zoom(0) }
+  @objc func close(_ s: Any?) { if shell.panel != nil { shell.usage() } else if shell.point != nil { shell.closePoint() } else if shell.sheet != nil { shell.settings() } else if shell.details.what != nil, !(window.firstResponder is TermView) { shell.details.leave() } else if shell.project != nil { shell.deck.closeByHand() } else { window.performClose(nil) } }
   @objc func newTab(_ s: Any?) { deck { $0.newTab() } }; @objc func splitRight(_ s: Any?) { deck { $0.split(row: true) } }; @objc func splitDown(_ s: Any?) { deck { $0.split(row: false) } }; @objc func nextPane(_ s: Any?) { deck { $0.nextPane() } }; @objc func nextTab(_ s: Any?) { deck { $0.step(1) } }; @objc func previousTab(_ s: Any?) { deck { $0.step(-1) } }; @objc func search(_ s: Any?) { deck { $0.openFind() } }
   private func deck(_ f: (Deck) -> Void) { shell.closePoint(); shell.focusTerm(); f(shell.deck) }
   func windowDidEndLiveResize(_ n: Notification) { keepFrame() }; func windowDidMove(_ n: Notification) { keepFrame() }
@@ -52,8 +53,10 @@ import NoktoCore
     ("Edit", [item("Copy", #selector(TermView.copy(_:)), "c"), item("Paste", #selector(TermView.paste(_:)), "v"), item("Select All", #selector(NSResponder.selectAll(_:)), "a")]),
     ("Agents", [item("Point", #selector(App.point(_:)), "k")] + (1...9).map { item("Jump to Agent \($0)", #selector(App.jump(_:)), "\($0)", tag: $0) }),
     ("Terminal", [item("New Tab", #selector(App.newTab(_:)), "t"), item("Split Right", #selector(App.splitRight(_:)), "d"), item("Split Down", #selector(App.splitDown(_:)), "D"), item("Next Pane", #selector(App.nextPane(_:)), "]"), item("Next Tab", #selector(App.nextTab(_:)), "}"), item("Previous Tab", #selector(App.previousTab(_:)), "{"), item("Search…", #selector(App.search(_:)), "f")]),
-    ("View", [item("Agents and Files", #selector(App.side(_:)), "b"), item("Go to the List", #selector(App.agents(_:)), "j"), item("Agent Details", #selector(App.details(_:)), "i"), item("Usage", #selector(App.usage(_:)), "u")]),
+    ("View", [item("Agents and Files", #selector(App.side(_:)), "b"), item("Go to the List", #selector(App.agents(_:)), "j"), item("Agent Details", #selector(App.details(_:)), "i"), item("Usage", #selector(App.usage(_:)), "u"), item("Larger Text", #selector(App.larger(_:)), "+"), item("Smaller Text", #selector(App.smaller(_:)), "-"), item("Normal Text Size", #selector(App.normal(_:)), "0")]),
     ("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "F")])] { let m = NSMenu(title: t); items.forEach(m.addItem); let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }
+  // Command and = is the same key as Command and + without Shift.
+  let same = item("Larger Text", #selector(App.larger(_:)), "="); same.isHidden = true; same.allowsKeyEquivalentWhenHidden = true; bar.items.first { $0.submenu?.title == "View" }?.submenu?.addItem(same)
   return bar
 }
 // After a crash macOS would otherwise stop the launch to ask about reopening windows.

@@ -28,6 +28,18 @@ final class TermView: NSView, NSTextInputClient {
   override var acceptsFirstResponder: Bool { true }; override var isFlipped: Bool { true }; override var isOpaque: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+  // ---- your settings ----
+
+  /// The same for every terminal.
+  static var prefs = Settings()
+  func restyle() { session.apply(Self.prefs); renderer.glyphs = .shared(scale); if window != nil { fit(); drawNow(force: true) }; beat() }
+  private var blink: Timer?
+  /// The cursor only costs time while it blinks: when you turned it on, in the terminal you type in, on a visible window.
+  private func beat() {
+    let on = Self.prefs.blink && renderer.focused && renderer.cursor.blinking && visible; guard on != (blink != nil) else { return }; blink?.invalidate(); blink = nil; renderer.off = false; guard on else { return }
+    let t = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.renderer.off.toggle(); self.drawNow() } }; t.tolerance = 0.1; RunLoop.main.add(t, forMode: .common); blink = t
+  }
+
   // ---- drawing only when something changed ----
 
   /// Scripted tests also draw while the screen is locked or the window is covered.
@@ -37,7 +49,7 @@ final class TermView: NSView, NSTextInputClient {
   /// Any thread. Many calls before the next frame cost one hop to the main thread.
   private func poke() { flag.lock(); let had = queued; queued = true; flag.unlock(); if !had { DispatchQueue.main.asyncAfter(deadline: .now() + (asleep ? 2 : 0)) { [weak self] in self?.wake() } } }
   private func wake() {
-    flag.lock(); queued = false; flag.unlock(); dirty = true; quietFrames = 0; if under != nil { hover(nil, draw: false); forceNext = true }
+    flag.lock(); queued = false; flag.unlock(); dirty = true; quietFrames = 0; renderer.off = false; if under != nil { hover(nil, draw: false); forceNext = true }
     guard visible else { return pack() }
     if frames == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); frames = l; l.isPaused = true }
     // The first change after a pause is drawn right away. What follows is paced by the screen.
@@ -46,7 +58,7 @@ final class TermView: NSView, NSTextInputClient {
   @objc private func tick() { if dirty { drawNow(); quietFrames = 0 } else { quietFrames += 1; if quietFrames > 2 { frames?.isPaused = true; rest() } } }
   private func drawNow(force: Bool = false) {
     guard let layer, window != nil, !isHiddenOrHasHiddenAncestor else { dirty = true; return }; dirty = false; let all = force || forceNext; forceNext = false
-    if renderer.draw(session, into: layer, size: pixels, force: all, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; frames?.isPaused = false } else { glance() }
+    if renderer.draw(session, into: layer, size: pixels, force: all, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; frames?.isPaused = false } else { glance(); beat() }
   }
   private var pixels: CGSize { CGSize(width: (bounds.width * scale).rounded(.down), height: (bounds.height * scale).rounded(.down)) }
   func redraw() { drawNow(force: true) }
@@ -54,13 +66,13 @@ final class TermView: NSView, NSTextInputClient {
   private func rest() { idle?.cancel(); let i = DispatchWorkItem { [weak self] in self?.pack() }; idle = i; DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: i) }
   private func pack() { guard frames?.isPaused != false else { return }; if session.compress() { DispatchQueue.main.async { [weak self] in self?.pack() } } }
   /// A terminal out of sight looks at its output every two seconds, only to pack it away.
-  @objc func visibilityChanged() { let on = visible; flag.lock(); asleep = !on; if on { queued = false }; flag.unlock(); if on { if dirty { drawNow() } } else { frames?.isPaused = true; rest() } }
+  @objc func visibilityChanged() { let on = visible; beat(); flag.lock(); asleep = !on; if on { queued = false }; flag.unlock(); if on { if dirty { drawNow() } } else { frames?.isPaused = true; rest() } }
   /// macOS keeps the last picture of a layer that is out of sight, about 10 MB, for as long as the layer lives. So it gets a new one.
   override func viewDidHide() { visibilityChanged(); renderer.drop(); layer = Self.blank() }
   override func viewDidUnhide() { visibilityChanged(); if window != nil { layer?.contentsScale = scale; fit(); drawNow(force: true) } }
   override func viewDidMoveToWindow() { if window == nil { viewDidHide() } else { viewDidUnhide() } }
   /// The screen timer holds on to this view, so it must be ended.
-  func stop() { frames?.invalidate(); frames = nil; idle?.cancel(); session.changed = nil; renderer.drop(); layer?.contents = nil }
+  func stop() { blink?.invalidate(); blink = nil; frames?.invalidate(); frames = nil; idle?.cancel(); session.changed = nil; renderer.drop(); layer?.contents = nil }
 
   func grid(_ s: CGSize) -> (UInt16, UInt16) { let p = Int(Self.pad * scale) * 2; return (UInt16(max(2, (Int(s.width * scale) - p) / renderer.glyphs.cellW)), UInt16(max(1, (Int(s.height * scale) - p) / renderer.glyphs.cellH))) }
   /// Where these visible rows are, for pointing at them.
@@ -75,7 +87,9 @@ final class TermView: NSView, NSTextInputClient {
   /// What the key types with nothing held down.
   private func plain(_ e: NSEvent) -> UInt32 { let s = e.characters(byApplyingModifiers: []) ?? ""; return (s.isEmpty ? e.charactersIgnoringModifiers ?? "" : s).unicodeScalars.first?.value ?? 0 }
   override func keyDown(with e: NSEvent) {
-    if e.keyCode == 36, closed() { return }; NSCursor.setHiddenUntilMouseMoves(true); let m = mods(e), had = !renderer.marked.isEmpty; var text = ""
+    if e.keyCode == 36, closed() { return }; NSCursor.setHiddenUntilMouseMoves(true); var m = mods(e); let had = !renderer.marked.isEmpty; var text = ""
+    // Option types the symbols on your keyboard, such as @ or {, instead of acting as Alt.
+    let symbols = Self.prefs.optionKey == "Characters" && m.contains(.alt) && m.isDisjoint(with: [.ctrl, .cmd]); if symbols { m.remove(.alt) }
     if m.isDisjoint(with: [.ctrl, .alt, .cmd]) || had {
       typed = []; interpretKeyEvents([e]); text = (typed ?? []).joined(); typed = nil
       if had || !renderer.marked.isEmpty { if !text.isEmpty { session.send(text) }; return }
@@ -93,14 +107,14 @@ final class TermView: NSView, NSTextInputClient {
   func firstRect(forCharacterRange r: NSRange, actualRange: NSRangePointer?) -> NSRect { let c = renderer.cursor, w = CGFloat(renderer.glyphs.cellW) / scale, h = CGFloat(renderer.glyphs.cellH) / scale; return window?.convertToScreen(convert(NSRect(x: Self.pad + CGFloat(c.x) * w, y: Self.pad + CGFloat(c.y) * h, width: w, height: h), to: nil)) ?? .zero }
   override func becomeFirstResponder() -> Bool { focus(true); gotFocus(); return true }
   override func resignFirstResponder() -> Bool { focus(false); return true }
-  func focus(_ on: Bool) { guard renderer.focused != on else { return }; renderer.focused = on; session.focus(on); redraw() }
+  func focus(_ on: Bool) { guard renderer.focused != on else { return }; renderer.focused = on; session.focus(on); redraw(); beat() }
 
   // ---- copy and paste ----
 
   @objc func copy(_ s: Any?) { guard let t = session.selectedText, !t.isEmpty else { return }; board.clearContents(); board.setString(t, forType: .string) }
   @objc func paste(_ s: Any?) {
     guard let t = board.string(forType: .string), !t.isEmpty else { return }
-    if !session.pasteIsSafe(t), let w = window { let a = NSAlert(); a.messageText = "Paste \(t.split(separator: "\n").count) lines?"; a.informativeText = "This text has line breaks, so your shell may run it right away."; a.addButton(withTitle: "Paste"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { [session] in if $0 == .alertFirstButtonReturn { session.paste(t) } } } else { session.paste(t) }
+    if Self.prefs.pasteWarning, !session.pasteIsSafe(t), let w = window { let a = NSAlert(); a.messageText = "Paste \(t.split(separator: "\n").count) lines?"; a.informativeText = "This text has line breaks, so your shell may run it right away."; a.addButton(withTitle: "Paste"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { [session] in if $0 == .alertFirstButtonReturn { session.paste(t) } } } else { session.paste(t) }
   }
   @objc override func selectAll(_ s: Any?) { session.selectAll() }
 
@@ -117,7 +131,7 @@ final class TermView: NSView, NSTextInputClient {
   override func flagsChanged(with e: NSEvent) { if let w = window, let m = NSEvent.mouseEvent(with: .mouseMoved, location: w.mouseLocationOutsideOfEventStream, modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { look(m) } }
   override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self); if e.modifierFlags.contains(.command) { let (x, y, _, _) = place(e); if let l = session.link(x: x, y: y) { return link(l.url) } }; if toProgram(e) { pressed = true; report(.down, .left, e); return }; dragging = true; let (x, y, _, _) = place(e); unit = e.clickCount == 1 ? .cell : e.clickCount == 2 ? .word : .line; session.beginSelection(x: x, y: y, unit: unit) }
   override func mouseDragged(with e: NSEvent) { if pressed { report(.move, .left, e); return }; guard dragging else { return }; let (x, y, _, _) = place(e); if y < 0 { session.scroll(-1) } else if y >= Int(session.rowCount) { session.scroll(1) }; session.extendSelection(x: x, y: y, unit: unit, rectangle: e.modifierFlags.contains(.option)) }
-  override func mouseUp(with e: NSEvent) { if pressed { report(.up, .left, e); pressed = false }; dragging = false }
+  override func mouseUp(with e: NSEvent) { if pressed { report(.up, .left, e); pressed = false }; if dragging, Self.prefs.copyOnSelect { copy(nil) }; dragging = false }
   override func rightMouseDown(with e: NSEvent) { if toProgram(e) { report(.down, .right, e) } }; override func rightMouseUp(with e: NSEvent) { if toProgram(e) { report(.up, .right, e) } }
   override func scrollWheel(with e: NSEvent) {
     wheel += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY * scale / CGFloat(renderer.glyphs.cellH) : e.scrollingDeltaY * 3; let n = Int(wheel.rounded(.towardZero)); guard n != 0 else { return }; wheel -= CGFloat(n); scrollLines(-n, e)

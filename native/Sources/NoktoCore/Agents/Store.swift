@@ -6,6 +6,13 @@ struct Private: Codable { var root: String, project: String, worktree: String, b
 public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil
   /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.
   public var budget = 2_000_000, saver = false, notify = true, muted: [String] = [], windows: [String: Int] = [:]; public init() {}
+  // The terminal. Flat, because a saved file is laid over these defaults one key at a time.
+  public var font = Settings.ownFont, fontSize = 13.0, lineHeight = 1.08, colors = "Nokto", cursor = "Block", blink = false, scrollback = 10, shell = "", optionKey = "Alt", copyOnSelect = false, bell = "Off", pasteWarning = true, closeWarning = true, newTab = "Project folder"
+  /// A fixed model instead of the last one you used, your own check command per project, and whether finished commands are remembered.
+  public var defaultModel: String? = nil, checks: [String: String] = [:], history = true
+  public static let ownFont = "Geist Mono", sizes = 8.0...32.0, lines = 1.0...1.8, scrollbacks = [2, 10, 50, 200]
+  /// Whatever the file says, these stay usable.
+  public var safeSize: Double { fontSize.isFinite ? min(32, max(8, fontSize)) : 13 }; public var safeLine: Double { lineHeight.isFinite ? min(1.8, max(1, lineHeight)) : 1.08 }; public var scrollbackBytes: Int { min(1000, max(1, scrollback)) * 1_000_000 }
   /// 1 to 8 agents at once, whatever the file says.
   public var limit: Int { min(saver ? 2 : 8, max(1, agents)) } }
 

@@ -39,4 +39,15 @@ final class LayoutTests: XCTestCase {
     XCTAssertEqual(r.count, 2); XCTAssertEqual(r[0].command, "API_TOKEN=[hidden] npm test"); XCTAssertEqual(r[0].exit, 1); XCTAssertNotNil(r[0].endedAt); XCTAssertEqual(r[0].commit?.count, 40); XCTAssertEqual(r[0].lock?.count, 64); XCTAssertEqual(r[1].command, "npm run dev"); XCTAssertNil(r[1].exit)
     XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: d + "/h.jsonl")[.posixPermissions]) as? Int, 0o600)
   }
+
+  func testOddSettingsStayUsable() throws {
+    let h = try tempFolder(["settings.json": #"{"font":"Nope","fontSize":900,"lineHeight":-2,"scrollback":0,"colors":"Gone","budget":5,"new":1}"#]); defer { try? FileManager.default.removeItem(atPath: h) }
+    let s = Store(h).settings; XCTAssertEqual(s.font, "Nope"); XCTAssertEqual(s.safeSize, 32); XCTAssertEqual(s.safeLine, 1); XCTAssertEqual(s.scrollbackBytes, 1_000_000); XCTAssertEqual(Theme.named(s.colors).ansi, Theme.nokto.ansi); XCTAssertTrue(s.closeWarning); XCTAssertEqual(Set(Theme.all.map(\.name)).count, 8); for t in Theme.all { XCTAssertEqual(t.theme.ansi.count, 16, t.name) }
+  }
+  func testColorsAndCursorChangeInAnOpenSession() {
+    let t = Session(cols: 20, rows: 4); t.feed("\u{1b}[31mx"); func look() -> (RGB?, Frame) { var c: RGB?; let f = t.frame(all: true) { y, l, _ in if y == 0 { c = l[0].fg } }; return (c, f) }; XCTAssertEqual(look().0, Theme.nokto.ansi[1])
+    var s = Settings(); s.colors = "Nord"; s.cursor = "Underline"; s.blink = true; t.apply(s); XCTAssertEqual(look().0, Theme.named("Nord").ansi[1]); XCTAssertEqual(look().1.cursor.style, 2); XCTAssertTrue(look().1.cursor.blinking); XCTAssertEqual(look().1.foreground, Theme.named("Nord").foreground)
+    t.feed("\u{1b}[2 q"); t.apply(s); XCTAssertEqual(look().1.cursor.style, 1, "the program chose"); var rang = 0; let e = expectation(description: "bell"); t.bell = { rang += 1; e.fulfill() }; t.feed("\u{7}\u{7}\u{7}"); wait(for: [e], timeout: 2); XCTAssertEqual(rang, 1)
+    XCTAssertEqual(t.key(0, text: "", unshifted: 97, mods: .alt), Data([27, 97])); s.optionKey = "Characters"; t.apply(s); XCTAssertEqual(t.key(0, text: "å", unshifted: 97, mods: []), Data("å".utf8))
+  }
 }

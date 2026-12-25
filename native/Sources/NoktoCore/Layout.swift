@@ -43,7 +43,11 @@ public final class History {
   public init(_ file: String) { self.file = file; work.async { [self] in trim() } }
   private static let locks = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "requirements.txt", "Gemfile.lock", "go.sum", "composer.lock"]
 
+  /// Off means nothing new is written. What is there stays until you clear it.
+  public var on = true
+  public func clear() { work.sync { open = [:]; try? FileManager.default.removeItem(atPath: file) } }
   public func start(_ term: String, _ command: String, _ cwd: String?, at: Double = Date().timeIntervalSince1970) {
+    guard on else { return }
     // The usual shell habit: a leading space means "do not remember this".
     guard let cwd, let c = command.first, !c.isWhitespace else { work.async { self.open[term] = nil }; return }
     work.async { [self] in let s = Self.state(cwd); open[term] = Row(command: String(Secrets.redact(command).prefix(10_000)), cwd: cwd, startedAt: at, endedAt: nil, exit: nil, commit: s.commit, lock: s.lock) }
