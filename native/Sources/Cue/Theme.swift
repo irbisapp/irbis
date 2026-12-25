@@ -11,7 +11,11 @@ enum T {
   static func mono(_ s: CGFloat = 12) -> NSFont { NSFont(name: "GeistMono-Regular", size: s) ?? .monospacedSystemFont(ofSize: s, weight: .regular) }
   static let fast = 0.14, launch = 0.23, ease = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
   static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+  #if CUE_DRIVER
   static var opaque: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || ProcessInfo.processInfo.environment["CUE_OPAQUE"] != nil }
+  #else
+  static var opaque: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
+  #endif
 
   /// Text with a fixed line height, so rows line up the way they were designed.
   static func str(_ s: String, _ f: NSFont, _ c: NSColor, line: CGFloat = 20, wrap: Bool = false, center: Bool = false, chars: Bool = false) -> NSAttributedString {
@@ -24,7 +28,7 @@ enum T {
   // ---- pictures ----
   private static let shapes: [String: String] = [
     "fix": #"<path d="M10.5 2.5a3 3 0 0 0-3.8 3.8L2.5 10.5a1.8 1.8 0 0 0 2.5 2.5L9.2 8.8A3 3 0 0 0 13 5l-1.9 1.9-2-2z"/>"#, "build": #"<path d="M8 3v10M3 8h10"/>"#, "test": #"<path d="M3 8.5l3.5 3.5L13 4.5"/>"#,
-    "explain": #"<circle cx="8" cy="8" r="5.5"/><path d="M6.5 6.5a1.5 1.5 0 1 1 2 1.5c-.4.2-.5.5-.5 1M8 11v.1"/>"#, "chevron": #"<path d="M6 4l4 4-4 4"/>"#, "down": #"<path d="M4 6l4 4 4-4"/>"#, "close": #"<path d="M4 4l8 8M12 4l-8 8"/>"#,
+    "explain": #"<circle cx="8" cy="8" r="5.5"/><path d="M6.5 6.5a1.5 1.5 0 1 1 2 1.5c-.4.2-.5.5-.5 1M8 11v.1"/>"#, "chevron": #"<path d="M6 4l4 4-4 4"/>"#, "up": #"<path d="M4 10l4-4 4 4"/>"#, "down": #"<path d="M4 6l4 4 4-4"/>"#, "close": #"<path d="M4 4l8 8M12 4l-8 8"/>"#,
     "file": #"<path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3"/>"#, "other": #"<rect x="3" y="3" width="10" height="10" rx="2.5"/><circle cx="8" cy="8" r="1.5"/>"#]
   private static var made: [String: NSImage] = [:]
   /// Drawn once at the size it is shown, then kept as plain pixels.
@@ -66,13 +70,13 @@ final class Button: Pane {
   var look: Look, picture: NSImage?, color: NSColor?, go: () -> Void
   var on = false { didSet { needsDisplay = true } }
   var enabled = true { didSet { needsDisplay = true } }
-  private var over = false, down = false; var hover: () -> Void = {}
+  private var over = false, down = false; var hover: () -> Void = {}, unhover: () -> Void = {}
   init(_ t: String, _ l: Look = .plain, picture p: NSImage? = nil, label: String? = nil, go g: @escaping () -> Void) { title = t; look = l; picture = p; go = g; super.init(); setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(label ?? t); toolTip = label; focusRingType = .none }
   required init?(coder: NSCoder) { fatalError() }
   private var font: NSFont { T.ui(13) }
   var wanted: NSSize { let p = picture.map { $0.size.width + (title.isEmpty ? 0 : 6) } ?? 0; return NSSize(width: (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + p + (look == .ghost ? (title.isEmpty ? 10 : 16) : look == .main ? 26 : 20), height: look == .ghost ? 24 : 28) }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  override func mouseEntered(with e: NSEvent) { over = look != .row; needsDisplay = true; hover() }; override func mouseExited(with e: NSEvent) { over = false; down = false; needsDisplay = true }
+  override func mouseEntered(with e: NSEvent) { over = look != .row; needsDisplay = true; hover() }; override func mouseExited(with e: NSEvent) { unhover(); over = false; down = false; needsDisplay = true }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { down = enabled; needsDisplay = true }
   override func mouseUp(with e: NSEvent) { let was = down; down = false; needsDisplay = true; if was, bounds.contains(convert(e.locationInWindow, from: nil)) { go() } }

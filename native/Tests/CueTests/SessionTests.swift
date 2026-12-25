@@ -60,4 +60,22 @@ final class SessionTests: XCTestCase {
     let s = Session(cols: 80, rows: 40), t = "✖ adds up (0.5ms)\r\n  TypeError: x is undefined\r\n      at total (/a/cart.js:4:39)\r\n"; s.feed("\u{1b}]633;E;npm test\u{7}\u{1b}]133;C\u{7}" + t + "\r\nℹ tests 1\r\n\r\n✖ failing tests:\r\n\r\ntest at cart.test.js:5:1\r\n" + t + "\u{1b}]133;D;1\u{7}$ ")
     let e = s.spots(); XCTAssertEqual(e.count, 1, "\(e.map(\.item.label))"); XCTAssertGreaterThan(e.first?.rows.lowerBound ?? 0, 5)
   }
+
+  private func look(_ s: Session, _ w: String) -> (Int?, Int) { var r: (Int?, Int) = (nil, 0); let e = expectation(description: w); s.find(w) { r = ($0, $1); e.fulfill() }; wait(for: [e], timeout: 5); return r }
+  private func step(_ s: Session, _ older: Bool) -> (Int?, Int) { var r: (Int?, Int) = (nil, 0); let e = expectation(description: "step"); s.findStep(older: older) { r = ($0, $1); e.fulfill() }; wait(for: [e], timeout: 5); return r }
+  func testSearchGoesThroughScrollbackBothWays() {
+    let s = Session(cols: 40, rows: 10); s.feed("first Needle here\r\n" + (1...3000).map { "line \($0)\r\n" }.joined() + "last needle\r\n"); var r = look(s, "needle"); XCTAssertEqual(r.0, 0); XCTAssertEqual(r.1, 2); XCTAssertEqual(s.selectedText, "needle")
+    r = step(s, true); XCTAssertEqual(r.0, 1); XCTAssertEqual(s.selectedText, "Needle"); r = step(s, true); XCTAssertEqual(r.0, 0, "it starts over"); r = step(s, false); XCTAssertEqual(r.0, 1)
+    r = look(s, "nothing like it"); XCTAssertEqual(r.1, 0); XCTAssertNil(s.selectedText); while s.compress() {}; r = look(s, "line 1234"); XCTAssertEqual(r.1, 1, "packed scrollback is searched too"); s.endFind()
+  }
+  func testSearchWhileOutputGoesOn() {
+    let s = Session(cols: 80, rows: 24), done = expectation(description: "out"); DispatchQueue.global().async { for i in 0..<20_000 { s.feed("row \(i) of plenty\r\n") }; done.fulfill() }
+    for w in ["row 1", "plenty", "", "row 199", "of"] { _ = look(s, w); _ = step(s, true) }; wait(for: [done], timeout: 20); XCTAssertEqual(look(s, "row 19999").1, 1); s.endFind(); s.find("x") { _, _ in }
+  }
+  func testLinks() {
+    let s = Session(cols: 30, rows: 12); s.feed("see https://a.dev/x_(y), ok\r\n(http://b.dev/p?q=1&r=2).\r\nhttps://long.dev/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/end next\r\n\u{1b}]8;;https://real.dev/z\u{1b}\\click me\u{1b}]8;;\u{1b}\\ \u{1b}]8;;file:///etc/passwd\u{1b}\\bad\u{1b}]8;;\u{1b}\\\r\n漢字 https://c.dev/é done\r\nftp://no.dev javascript:alert(1)")
+    XCTAssertEqual(s.link(x: 6, y: 0), .init(url: "https://a.dev/x_(y)", spans: [0: 4...22], hidden: false)); XCTAssertNil(s.link(x: 23, y: 0), "the comma is not part of it"); XCTAssertNil(s.link(x: 1, y: 0)); XCTAssertEqual(s.link(x: 5, y: 1)?.url, "http://b.dev/p?q=1&r=2")
+    let l = s.link(x: 3, y: 3); XCTAssertEqual(l?.url, "https://long.dev/" + String(repeating: "a", count: 31) + "/end"); XCTAssertEqual(l?.spans, [2: 0...29, 3: 0...21]); XCTAssertEqual(s.link(x: 5, y: 2), l)
+    XCTAssertEqual(s.link(x: 0, y: 4), .init(url: "https://real.dev/z", spans: [4: 0...7], hidden: true)); XCTAssertNil(s.link(x: 10, y: 4), "only web addresses"); XCTAssertEqual(s.link(x: 6, y: 5)?.spans, [5: 5...19]); XCTAssertNil(s.link(x: 2, y: 6)); XCTAssertNil(s.link(x: 15, y: 6)); XCTAssertNil(s.link(x: 99, y: 99))
+  }
 }

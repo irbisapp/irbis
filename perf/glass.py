@@ -2,7 +2,7 @@
 """See-through on against off, taking turns: memory, processor time and energy of Cue, plus the processor time of macOS's window server, which does the blurring."""
 import json, os, shutil, statistics, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import measure as m
-b = m.ROOT + '/native/build/Cue.app'; subprocess.run(['swiftc', '-O', m.HERE + '/probe.swift', '-o', m.PROBE], check=True); res = {'on': [], 'off': []}
+b = m.ROOT + '/native/build/CueDriver.app'; subprocess.run(['swiftc', '-O', m.HERE + '/probe.swift', '-o', m.PROBE], check=True); res = {'on': [], 'off': []}
 def ws(): t = m.sh('/bin/ps', '-axo', 'time=,comm=').splitlines(); t = next(l for l in t if l.endswith('/WindowServer')).split()[0].split(':'); return sum(float(x) * 60 ** i for i, x in enumerate(reversed(t)))
 clean = m.clean_env
 for r in range(2):

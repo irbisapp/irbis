@@ -32,7 +32,7 @@ public final class Session {
   // Commands and folders, as told by the shell. See Blocks.swift.
   private var carry = Data(), typed = "", blocks: [Block] = [], folder: String?
   /// On the main thread, after a command starts or ends or the folder changes.
-  public var shellChanged: (() -> Void)?
+  public var shellChanged: (() -> Void)?, commandStarted: ((String, String?) -> Void)?, commandEnded: ((Int32) -> Void)?
 
   public init(cols: UInt16, rows n: UInt16, theme: Theme = .cue, scrollbackBytes: Int = 10_000_000) {
     self.cols = cols; rowCount = n
@@ -54,7 +54,7 @@ public final class Session {
     }
     check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(reply, to: UnsafeRawPointer.self))); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(hold, to: UnsafeRawPointer.self))); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, unsafeBitCast(title, to: UnsafeRawPointer.self)))
   }
-  deinit { pty?.hangUp(); blocks.forEach(drop); if let anchor { ghostty_tracked_grid_ref_free(anchor) }; ghostty_mouse_event_free(mouseEvent); ghostty_mouse_encoder_free(mouse); ghostty_key_event_free(keyEvent); ghostty_key_encoder_free(keys); ghostty_render_state_row_cells_free(cells); ghostty_render_state_row_iterator_free(rows); ghostty_render_state_free(rs); ghostty_terminal_free(t) }
+  deinit { pty?.hangUp(); if let search { ghostty_search_free(search) }; blocks.forEach(drop); if let anchor { ghostty_tracked_grid_ref_free(anchor) }; ghostty_mouse_event_free(mouseEvent); ghostty_mouse_encoder_free(mouse); ghostty_key_event_free(keyEvent); ghostty_key_encoder_free(keys); ghostty_render_state_row_cells_free(cells); ghostty_render_state_row_iterator_free(rows); ghostty_render_state_free(rs); ghostty_terminal_free(t) }
   private func locked<R>(_ f: () throws -> R) rethrows -> R { lock.lock(); defer { lock.unlock() }; return try f() }
 
   public func start(shell: String, cwd: String, env: [String: String]) throws {
@@ -93,8 +93,8 @@ public final class Session {
   private func mark(_ m: String) {
     if m.hasPrefix("633;E;") { typed = String(m.dropFirst(6)); for x in Self.hex.all(typed) { typed = typed.replacingOccurrences(of: x[0]!, with: String(UnicodeScalar(UInt8(x[1]!, radix: 16)!))) }; typed = typed.replacingOccurrences(of: "\\\\", with: "\\"); return }
     if m.hasPrefix("7;file://") { let r = m.dropFirst(9); if let i = r.firstIndex(of: "/") { let p = String(r[i...]); folder = p.removingPercentEncoding ?? p } }
-    else if m == "133;C" { let b = Block(typed, folder); b.start = here(); blocks.append(b); typed = "" }
-    else if m.hasPrefix("133;D"), let b = blocks.last, b.end == nil { b.end = here(); b.exit = Int32(m.dropFirst(6)) ?? 0 } else { return }
+    else if m == "133;C" { let b = Block(typed, folder); b.start = here(); blocks.append(b); typed = ""; DispatchQueue.main.async { [weak self] in self?.commandStarted?(b.command, b.cwd) } }
+    else if m.hasPrefix("133;D"), let b = blocks.last, b.end == nil { b.end = here(); let c = Int32(m.dropFirst(6)) ?? 0; b.exit = c; DispatchQueue.main.async { [weak self] in self?.commandEnded?(c) } } else { return }
     // `clear` or very long output can remove a start. The end still matters, and so does a command that is running.
     let last = blocks.last; blocks = blocks.filter { b in let keep = row(b.start) != nil || (b.end != nil ? row(b.end) != nil : b === last); if !keep { drop(b) }; return keep }; while blocks.count > 300 { drop(blocks.removeFirst()) }
     DispatchQueue.main.async { [weak self] in self?.shellChanged?() }
@@ -282,6 +282,53 @@ public final class Session {
     var yes = true; ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &yes); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_TRIM, &yes); if let sel { ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_SELECTION, sel) }
     var p: UnsafeMutablePointer<UInt8>?, n = 0; guard ghostty_formatter_format_alloc(f, nil, &p, &n) == GHOSTTY_SUCCESS else { return nil }; defer { ghostty_free(nil, p, n) }; return p.map { String(decoding: UnsafeBufferPointer(start: $0, count: n), as: UTF8.self) } ?? ""
   }
+
+  // ---- search ----
+
+  /// Searching happens on its own queue in small pieces, so typing and output go on.
+  private let hunt = DispatchQueue(label: "cue.search", qos: .userInitiated); private var search: GhosttySearch?, asked = 0
+  private func found() -> (Int?, Int) { var i = 0, n = 0; guard let search else { return (nil, 0) }; ghostty_search_get(search, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &n); return (ghostty_search_get(search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &i) == GHOSTTY_SUCCESS ? i : nil, n) }
+  /// Selects the newest match, and scrolls to it. Calls back on the main thread with its place and how many there are.
+  public func find(_ s: String, _ then: @escaping (Int?, Int) -> Void) {
+    let me: Int = locked { asked += 1; return asked }
+    hunt.async { [self] in
+      let go: Bool = locked { guard me == asked else { return false }; if search == nil { check(ghostty_search_new(nil, &search, t)) }; var u = Array(s.utf8); u.withUnsafeMutableBufferPointer { b in var g = GhosttyString(); g.ptr = UnsafePointer(b.baseAddress); g.len = b.count; check(ghostty_search_set(search, GHOSTTY_SEARCH_OPT_NEEDLE, &g)) }; return true }; guard go, let search else { return }
+      var st = GHOSTTY_SEARCH_STATUS_FEED_REQUIRED
+      while !s.isEmpty, st != GHOSTTY_SEARCH_STATUS_COMPLETE { if st == GHOSTTY_SEARCH_STATUS_FEED_REQUIRED { guard locked({ me == asked && ghostty_search_feed(search) == GHOSTTY_SUCCESS }) else { return } }; guard ghostty_search_tick(search, &st) == GHOSTTY_SUCCESS else { return } }
+      if s.isEmpty { clearSelection(); DispatchQueue.main.async { then(nil, 0) } } else { pick(older: true, then) }
+    }
+  }
+  public func findStep(older: Bool, _ then: @escaping (Int?, Int) -> Void) { hunt.async { [self] in if search != nil { pick(older: older, then) } } }
+  private func pick(older: Bool, _ then: @escaping (Int?, Int) -> Void) {
+    let r: (Int?, Int) = locked { let ok = (older ? ghostty_search_select_next(search) : ghostty_search_select_prev(search)) == GHOSTTY_SUCCESS; var m = GhosttySelection(); if ok, ghostty_search_get(search, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &m) == GHOSTTY_SUCCESS { check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SELECTION, &m)) } else { check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SELECTION, nil)) }; return found() }
+    changed?(); DispatchQueue.main.async { then(r.0, r.1) }
+  }
+  public func endFind() { locked { asked += 1 }; hunt.async { [self] in locked { if let search { ghostty_search_free(search) }; search = nil } } }
+
+  // ---- links ----
+
+  public struct Link: Equatable { public var url: String, spans: [Int: ClosedRange<Int>], hidden: Bool }
+  private static let web = Rx(#"https?://[^\s<>"'`{}|\\^\x{2500}-\x{257F}]+"#, .caseInsensitive)
+  /// The web address under a visible cell, also when it goes on over several rows. `hidden` means its text says something else.
+  public func link(x: Int, y: Int) -> Link? { locked {
+    guard x >= 0, y >= 0, x < cols, y < rowCount else { return nil }; var bar = GhosttyTerminalScrollbar(); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar)); let top = Int(bar.offset), here = top + y
+    func ref(_ y: Int) -> GhosttyGridRef? { guard y >= 0 else { return nil }; var p = GhosttyPoint(), g = GhosttyGridRef(); p.tag = GHOSTTY_POINT_TAG_SCREEN; p.value.coordinate = GhosttyPointCoordinate(x: 0, y: UInt32(y)); return ghostty_terminal_grid_ref(t, p, &g) == GHOSTTY_SUCCESS ? g : nil }
+    func wraps(_ y: Int) -> Bool { var r: GhosttyRow = 0, w = false; guard var g = ref(y), ghostty_grid_ref_row(&g, &r) == GHOSTTY_SUCCESS else { return false }; check(ghostty_row_get(r, GHOSTTY_ROW_DATA_WRAP, &w)); return w }
+    func uri(_ at: (Int, Int)) -> String? { guard var g = ref(at.0) else { return nil }; g.x = UInt16(at.1); var n = 0; guard ghostty_grid_ref_hyperlink_uri(&g, nil, 0, &n) == GHOSTTY_OUT_OF_SPACE, n < 8192 else { return nil }; var b = [UInt8](repeating: 0, count: n); return ghostty_grid_ref_hyperlink_uri(&g, &b, n, &n) == GHOSTTY_SUCCESS ? String(decoding: b, as: UTF8.self) : nil }
+    var a = here, z = here; while here - a < 40, wraps(a - 1) { a -= 1 }; while z - here < 40, wraps(z) { z += 1 }
+    var text: [UInt16] = [], at: [(Int, Int)] = []
+    for r in a...z { guard var g = ref(r) else { break }; for c in 0..<cols { g.x = c; var q: GhosttyCell = 0, code: UInt32 = 0, w = GHOSTTY_CELL_WIDE_NARROW; guard ghostty_grid_ref_cell(&g, &q) == GHOSTTY_SUCCESS else { break }; if q != 0 { check(ghostty_cell_get(q, GHOSTTY_CELL_DATA_WIDE, &w)); check(ghostty_cell_get(q, GHOSTTY_CELL_DATA_CODEPOINT, &code)) }; if w == GHOSTTY_CELL_WIDE_SPACER_TAIL || w == GHOSTTY_CELL_WIDE_SPACER_HEAD { if r == here, Int(c) == x { return nil }; continue }; for u in String(Character(Unicode.Scalar(code == 0 ? 32 : code) ?? " ")).utf16 { text.append(u); at.append((r, Int(c))) } } }
+    guard let i = at.firstIndex(where: { $0 == (here, x) }) else { return nil }
+    func made(_ u: String, _ r: ClosedRange<Int>, _ hidden: Bool) -> Link? { guard let s = URL(string: u)?.scheme?.lowercased(), s == "http" || s == "https" else { return nil }; var spans: [Int: ClosedRange<Int>] = [:]; for k in r { let (row, c) = at[k]; if (top..<(top + Int(rowCount))).contains(row) { spans[row - top] = min(spans[row - top]?.lowerBound ?? c, c)...max(spans[row - top]?.upperBound ?? c, c) } }; return Link(url: u, spans: spans, hidden: hidden) }
+    if let u = uri(at[i]) { var lo = i, hi = i; while lo > 0, uri(at[lo - 1]) == u { lo -= 1 }; while hi + 1 < at.count, uri(at[hi + 1]) == u { hi += 1 }; return made(u, lo...hi, String(decoding: text[lo...hi], as: UTF16.self) != u) }
+    let s = String(decoding: text, as: UTF16.self)
+    for m in Self.web.re.matches(in: s, range: NSRange(location: 0, length: text.count)) where NSLocationInRange(i, m.range) {
+      // A period or bracket after an address belongs to the sentence around it.
+      var u = Array((s as NSString).substring(with: m.range)); while let c = u.last, ".,;:!?*".contains(c) || (c == ")" && u.filter { $0 == ")" }.count > u.filter { $0 == "(" }.count) || (c == "]" && u.filter { $0 == "]" }.count > u.filter { $0 == "[" }.count) { u.removeLast() }
+      let n = String(u).utf16.count; return i < m.range.location + n ? made(String(u), m.range.location...(m.range.location + n - 1), false) : nil
+    }
+    return nil
+  } }
 
   // ---- memory ----
 

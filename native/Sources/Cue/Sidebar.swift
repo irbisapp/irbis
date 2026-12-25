@@ -35,7 +35,7 @@ final class Sidebar: Pane {
   private var top: CGFloat = 0
   private func place() {
     let w = bounds.width - 1, H = bounds.height; let need: CGFloat = !(project?.ready ?? false) ? 36 : project?.git == nil ? 36 + 60 + 12 + 28 + 16 : changes.count == 0 ? 72 : 36 + CGFloat(changes.count) * 26 + 8
-    let h = min(need, max(130, H * 0.4)); top = H - h; tree.frame = NSRect(x: 0, y: 36, width: w, height: max(0, top - 36)); changes.frame = NSRect(x: 0, y: top + 36, width: w, height: max(0, h - 36)); changes.isHidden = changes.count == 0; let s = setUp.wanted; setUp.frame = NSRect(x: 16, y: top + 36 + 72, width: s.width, height: s.height)
+    let h = min(need, max(130, H * 0.4)); top = H - h; tree.frame = NSRect(x: 0, y: 36, width: w, height: max(0, top - 36)); changes.frame = NSRect(x: 0, y: top + 36, width: w, height: max(0, h - 36)); changes.isHidden = changes.count == 0; let s = setUp.wanted; setUp.frame = NSRect(x: 6, y: top + 36 + 72, width: s.width, height: s.height)
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place(); needsDisplay = true }
   override func draw(_ d: NSRect) {

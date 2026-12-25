@@ -64,6 +64,14 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | 1. Memory peak | 34 to 38 MB | 82 to 84 MB | 36 to 38 MB | 1.4 to 3.1 ms, 8 to 14 ms | 0.22 s | 0.04% | not built |
 | 2. Git safety | not measured | | | | | | not built |
 | 3. Real window and core loop, see-through on | 43 to 44 MB | 73 MB (one 40 MB print, not the 5 s burst) | 44 MB | 1.4 ms, 4 ms | 0.22 s | 0.06 to 0.15% | 60 MB, 44% CPU |
+| 4. Tabs, splits, search, links | 39 to 45 MB | 69 to 74 MB (one 40 MB print) | 40 to 45 MB | 1.2 to 2.0 ms, 5 to 6 ms | 0.25 s | 0.06% | 60 MB, 45% CPU |
+
+Step 4, on AC power (`perf/tabs.py`, `perf/load.py`, `perf/measure.py`):
+
+- Tabs, each with 2,000 printed lines: 1 tab 45 MB, 4 tabs 48 MB, 8 tabs 55 MB. The 8 shells use another 19 MB of their own. After closing 7 tabs: 55 MB, so that part does not come back within 5 s.
+- The first version used 122 MB for 8 tabs and gave nothing back. Closed terminals were kept alive by a closure, and macOS kept the last picture of every hidden terminal, about 10 MB each. Hidden terminals now leave the window and get a new layer.
+- Idle CPU with 8 tabs: 0.0 to 0.2% over 5 s.
+- Printing speed 121 to 127 MB/s, as before.
 
 Step 3, measured on battery with the screen unlocked:
 
@@ -104,7 +112,6 @@ Printing speed. Ghostty prints about 1.6 times as fast. What was learned:
 
 - Warp and Rex are not installed.
 - cmux was running and in use, so it was left alone.
-- 8 tabs in the native app, which has no tabs yet.
 - A long battery run. Only short energy readings exist, see step 3.
 - A true cold start, right after a reboot.
 

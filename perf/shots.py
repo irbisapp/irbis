@@ -22,4 +22,4 @@ S = {
 }[sys.argv[1] if len(sys.argv) > 1 else 'main']
 open(home + '/steps', 'w').write('\n'.join(map(json.dumps, S + [['quit']])))
 env = {'HOME': home, 'SHELL': '/bin/zsh', 'PATH': node + ':/usr/bin:/bin', 'USER': os.environ['USER'], 'CUE_PROJECT': P, 'CUE_SCRIPT': home + '/steps', 'CUE_OUT': home + '/out', 'CUE_FAKE_AGENT': R + '/tests/fake-agent.mjs', 'CUE_FAKE_NODE': node + '/node', 'CUE_FAKE_DIR': home + '/fake'}
-p = subprocess.run([R + '/native/build/Cue.app/Contents/MacOS/Cue'], env=env, cwd=home, timeout=80); print('exit', p.returncode, home); print(open(home + '/out').read())
+p = subprocess.run([R + '/native/build/CueDriver.app/Contents/MacOS/Cue'], env=env, cwd=home, timeout=80); print('exit', p.returncode, home); print(open(home + '/out').read())

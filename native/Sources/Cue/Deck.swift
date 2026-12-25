@@ -1,0 +1,153 @@
+import AppKit
+import CueCore
+
+/// The terminals of one project: a strip of tabs, and splits inside each tab.
+@MainActor final class Deck: Pane {
+  private let store: Store, clip: NSPasteboard, always: Bool, strip = Strip(), address = Hint(), history: History
+  private(set) var tabs = Tabs(list: [], active: "", pane: ""), terms: [String: TermView] = [:], bars: [Divider] = [], find: Find?, opened: [String] = []
+  private var project = "", born: [String: Date] = [:], dead: Set<String> = []
+  var toast: (String, Bool) -> Void = { _, _ in }, titled: (String) -> Void = { _ in }
+  private var tab: Int? { tabs.list.firstIndex { $0.id == tabs.active } }
+  /// The terminal that has the keyboard, or had it last.
+  var term: TermView? { terms[tabs.pane] }
+  var visible: [TermView] { tab.map { tabs.list[$0].root.leaves.compactMap { terms[$0.id] } } ?? [] }
+
+  init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
+    store = s; clip = c; always = a; history = History(s.home + "/history.jsonl"); super.init(); addSubview(strip); address.isHidden = true; addSubview(address)
+    strip.pick = { [unowned self] in go($0) }; strip.close = { [unowned self] in closeTab($0) }; strip.add = { [unowned self] in newTab() }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  // ---- open, save, quit ----
+
+  func open(_ path: String) {
+    shut(); project = path; tabs = store.tabs(path) ?? { let t = fresh(path); return Tabs(list: [t], active: t.id, pane: t.root.leaves[0].id) }(); show()
+  }
+  private func fresh(_ folder: String?) -> Tab { Tab(title: ((folder ?? project) as NSString).lastPathComponent, root: .term(id: UUID().uuidString, folder: folder)) }
+  /// Ends every shell of this project.
+  func shut() { closeFind(); for id in Array(terms.keys) { drop(id) } }
+  func quit() { shut(); history.flush() }
+  private func drop(_ id: String) { guard let v = terms.removeValue(forKey: id) else { return }; history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); v.session.hangUp(); v.removeFromSuperview() }
+
+  // ---- shells ----
+
+  /// Restored tabs start their shell when they are first shown.
+  private func make(_ id: String, _ folder: String?, _ r: NSRect) {
+    let s = Session(cols: 80, rows: 24), v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
+    v.gotFocus = { [weak self] in self?.focused(id) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
+    v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
+    s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in self?.told(id) }
+    s.commandStarted = { [weak self] c, d in self?.history.start(id, c, d) }; s.commandEnded = { [weak self] in self?.history.end(id, $0) }
+    s.ended = { [weak self, weak v] code in
+      guard let self, self.terms[id] === v else { return }; self.history.end(id, nil)
+      // The last terminal stays, and so does one that failed at once, so you can read why.
+      if Date().timeIntervalSince(self.born[id] ?? .distantPast) > 1, self.tabs.list.flatMap(\.root.leaves).count > 1 { self.close(id) } else { self.dead.insert(id); s.feed("\r\n\u{1b}[2mThe shell ended\(code == 0 ? "" : " with code \(code)"). Press Return for a new one.\u{1b}[0m") }
+    }
+    let env = ProcessInfo.processInfo.environment; var dir: ObjCBool = false; let cwd = folder.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &dir) && dir.boolValue ? $0 : nil } ?? project; born[id] = Date()
+    do { try s.start(shell: env["SHELL"] ?? "/bin/zsh", cwd: cwd, env: ShellEnv.make(env, integration: Bundle.main.resourceURL.map { $0.path + "/shell" })) } catch { dead.insert(id); s.feed("Cue could not start your shell: \(error)\r\nPress Return to try again.\r\n") }
+  }
+  /// A command started or ended, or the folder changed. Tab titles and saved folders follow.
+  private func told(_ id: String) {
+    guard let v = terms[id], let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }) else { return }; var t = tabs.list[i]; let f = v.session.cwd
+    if let f { t.root = t.root.map(id) { _ in .term(id: id, folder: f) } ?? t.root }; if t.id != tabs.active || tabs.pane == id { t.title = name(v) }; if t != tabs.list[i] { tabs.list[i] = t; strip.show(tabs); save() }
+  }
+  private func name(_ v: TermView) -> String { let c = v.session.lastCommand, run = c?.exit == nil ? c?.command.split(whereSeparator: \.isWhitespace).prefix(2).joined(separator: " ") : nil; return String((run?.isEmpty == false ? run! : (v.session.cwd as NSString?)?.lastPathComponent ?? "Terminal").prefix(60)) }
+  private func save() { if !project.isEmpty { store.save(tabs, project) } }
+  private func focused(_ id: String) { guard tabs.pane != id, visible.contains(where: { $0 === terms[id] }) else { return }; tabs.pane = id; closeFind(); titled(terms[id]?.title ?? ""); told(id); save() }
+
+  // ---- tabs and splits ----
+
+  private func show() { closeFind(); place(); strip.show(tabs); save(); titled(term?.title ?? ""); focus() }
+  func focus() { if let t = term, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(t) } }
+  func place() {
+    strip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 36); guard bounds.width > 60, bounds.height > 60, let i = tab else { return }
+    let p = tabs.list[i].root.place(NSRect(x: 0, y: 36, width: bounds.width, height: bounds.height - 36)), folders = Dictionary(uniqueKeysWithValues: tabs.list[i].root.leaves.map { ($0.id, $0.folder) })
+    // Taken out of the window, not just hidden: macOS keeps the picture of a hidden view, about 10 MB each.
+    for (id, v) in terms where folders[id] == nil && v.superview != nil { v.removeFromSuperview() }
+    for (id, r) in p.terms { if let v = terms[id] { if v.frame != r { v.frame = r }; if v.superview == nil { addSubview(v, positioned: .below, relativeTo: nil) } } else { make(id, folders[id] ?? nil, r) } }
+    while bars.count > p.bars.count { bars.removeLast().removeFromSuperview() }; while bars.count < p.bars.count { let d = Divider(); bars.append(d); addSubview(d, positioned: .below, relativeTo: strip) }
+    for (d, b) in zip(bars, p.bars) { d.row = b.row; d.frame = b.rect.insetBy(dx: b.row ? -3 : 0, dy: b.row ? 0 : -3); d.moved = { [unowned self] q, end in let q = convert(q, from: nil), at = b.row ? (q.x - b.whole.minX) / b.whole.width : (q.y - b.whole.minY) / b.whole.height; if let i = tab { tabs.list[i].root = tabs.list[i].root.resized(b.path[...], at); place(); if end { save() } } } }
+    putFind()
+  }
+  override func setFrameSize(_ n: NSSize) { let old = bounds.size; super.setFrameSize(n); if n != old { place() } }
+  func newTab() { guard !project.isEmpty else { return }; let t = fresh(project); tabs.list.append(t); tabs.active = t.id; tabs.pane = t.root.leaves[0].id; show() }
+  func split(row: Bool) {
+    guard let i = tab, let v = term else { return }; guard row ? v.frame.width >= 240 : v.frame.height >= 140 else { return toast("There is no room to split this terminal.", false) }
+    let id = UUID().uuidString, f = v.session.cwd ?? project; tabs.list[i].root = tabs.list[i].root.map(tabs.pane) { .split(row: row, ratio: 0.5, a: $0, b: .term(id: id, folder: f)) } ?? tabs.list[i].root; tabs.pane = id; show()
+  }
+  func close(_ id: String? = nil) {
+    let id = id ?? tabs.pane; guard let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }) else { return }; drop(id)
+    if let r = tabs.list[i].root.map(id, { _ in nil }) { tabs.list[i].root = r; if tabs.pane == id { tabs.pane = r.leaves[0].id } }
+    else { let t = tabs.list.remove(at: i); if tabs.list.isEmpty { tabs.list = [fresh(project)] }; if t.id == tabs.active { let n = tabs.list[min(max(0, i - 1), tabs.list.count - 1)]; tabs.active = n.id; tabs.pane = n.root.leaves[0].id } }
+    if let i = tab, let v = term { tabs.list[i].title = name(v) }; show()
+  }
+  func closeTab(_ i: Int) { guard tabs.list.indices.contains(i) else { return }; for l in tabs.list[i].root.leaves { close(l.id) } }
+  func go(_ i: Int) { guard tabs.list.indices.contains(i) else { return }; let t = tabs.list[i]; if t.id != tabs.active { tabs.active = t.id; tabs.pane = t.root.leaves[0].id }; show() }
+  func step(_ n: Int) { if let i = tab { go((i + n + tabs.list.count) % tabs.list.count) } }
+  func nextPane() { guard let i = tab else { return }; let l = tabs.list[i].root.leaves, k = l.firstIndex { $0.id == tabs.pane } ?? 0; if let v = terms[l[(k + 1) % l.count].id] { window?.makeFirstResponder(v) } }
+
+  // ---- links ----
+
+  /// Only web addresses are ever opened, whatever a program prints.
+  private func follow(_ s: String) { guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }; if always { opened.append(s) } else { NSWorkspace.shared.open(u) } }
+  /// Shows where a link goes when its text does not say.
+  private func show(_ u: String?, _ v: TermView) { address.isHidden = u == nil; if let u { address.text = u.replacingOccurrences(of: "**", with: "* *"); let s = address.wanted, f = v.frame; address.frame = NSRect(x: f.minX + 12, y: f.maxY - 48, width: min(s.width, f.width - 24), height: 36) } }
+
+  // ---- search ----
+
+  func openFind() { if find == nil, let v = term { let f = Find(v.session); f.done = { [unowned self] in closeFind(); focus() }; find = f; addSubview(f); putFind(); f.appear() }; find?.focus() }
+  func closeFind() { guard let f = find else { return }; find = nil; f.end(); f.removeFromSuperview() }
+  private func putFind() { if let f = find, let v = term { let w = min(340, v.frame.width - 24); f.frame = NSRect(x: v.frame.maxX - w - 12, y: v.frame.minY + 8, width: w, height: 38) } }
+}
+
+/// The line between two terminals. Wider than it looks, so it is easy to grab.
+final class Divider: Pane {
+  var row = true { didSet { if row != oldValue { window?.invalidateCursorRects(for: self); needsDisplay = true } } }; var moved: (NSPoint, Bool) -> Void = { _, _ in }
+  override func draw(_ d: NSRect) { T.border.setFill(); (row ? NSRect(x: 3, y: 0, width: 1, height: bounds.height) : NSRect(x: 0, y: 3, width: bounds.width, height: 1)).fill() }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); needsDisplay = true }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: row ? .resizeLeftRight : .resizeUpDown) }
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+  override func mouseDown(with e: NSEvent) {}
+  override func mouseDragged(with e: NSEvent) { moved(e.locationInWindow, false) }; override func mouseUp(with e: NSEvent) { moved(e.locationInWindow, true) }
+}
+
+final class Strip: Pane {
+  var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }, add: () -> Void = {}
+  private var items: [(tab: Button, close: Button)] = [], now = Tabs(list: [], active: "", pane: ""), over = -1
+  private lazy var plus = Button("", .ghost, label: "New tab") { [weak self] in self?.add() }
+  override init() { super.init(); plus.picture = T.icon("build", 14, T.dim); plus.toolTip = "New tab  ⌘T"; addSubview(plus); setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityLabel("Terminal tabs") }
+  required init?(coder: NSCoder) { fatalError() }
+  func show(_ t: Tabs) {
+    now = t; while items.count > t.list.count { let i = items.removeLast(); i.tab.removeFromSuperview(); i.close.removeFromSuperview() }
+    while items.count < t.list.count { let k = items.count, b = Button("", .row) { [unowned self] in pick(k) }, c = Button("", .ghost) { [unowned self] in close(k) }; c.picture = T.icon("close", 10, T.dim); b.hover = { [unowned self] in over = k; lay() }; b.unhover = { [unowned self] in if over == k { over = -1; lay() } }; b.setAccessibilityRole(.radioButton); addSubview(b); addSubview(c); items.append((b, c)) }
+    for (i, x) in t.list.enumerated() { let on = x.id == t.active; items[i].tab.title = x.title; items[i].tab.on = on && t.list.count > 1; items[i].tab.color = on ? T.text : T.dim; items[i].tab.setAccessibilityValue(on ? 1 : 0); items[i].close.setAccessibilityLabel("Close \(x.title)") }; lay()
+  }
+  private func lay() {
+    let n = CGFloat(max(1, items.count)), w = max(44, min(180, ((bounds.width - 48) / n).rounded(.down))); var x: CGFloat = 6
+    for (i, b) in items.enumerated() { b.tab.frame = NSRect(x: x, y: 5, width: w - 2, height: 26); b.close.frame = NSRect(x: x + w - 25, y: 8, width: 20, height: 20); b.close.isHidden = w < 70 || items.count == 1 || !(i == over || now.list.indices.contains(i) && now.list[i].id == now.active); x += w }
+    plus.frame = NSRect(x: min(x + 2, bounds.width - 34), y: 5, width: 26, height: 26)
+  }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); lay() }
+}
+
+/// Searches one terminal, scrollback included. Enter goes back in time, Shift Enter forward.
+final class Find: Pane {
+  private let s: Session, input = Field("Search", label: "Search the terminal"); private(set) var note = ""; var done: () -> Void = {}
+  private lazy var up = Button("", .ghost, label: "Older match") { [weak self] in self?.step(true) }
+  private lazy var down = Button("", .ghost, label: "Newer match") { [weak self] in self?.step(false) }
+  private lazy var x = Button("", .ghost, label: "Close search") { [weak self] in self?.done() }
+  init(_ s: Session) {
+    self.s = s; super.init(); fill = T.rgb(0x2C2C2C); layer?.cornerRadius = 10; layer?.shadowOpacity = 0.4; layer?.shadowRadius = 12; layer?.shadowOffset = CGSize(width: 0, height: 4); up.picture = T.icon("up", 12, T.dim); down.picture = T.icon("down", 12, T.dim); x.picture = T.icon("close", 11, T.dim); [input, up, down, x].forEach(addSubview)
+    input.typed = { [unowned self] in s.find(input.stringValue) { [weak self] in self?.tell($0, $1) } }
+    input.key = { [unowned self] c, f in switch c { case #selector(NSResponder.insertNewline(_:)): step(!f.contains(.shift)); return true; case #selector(NSResponder.cancelOperation(_:)): done(); return true; case #selector(NSResponder.moveUp(_:)): step(true); return true; case #selector(NSResponder.moveDown(_:)): step(false); return true; default: return false } }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  private func step(_ older: Bool) { if !input.stringValue.isEmpty { s.findStep(older: older) { [weak self] in self?.tell($0, $1) } } }
+  private func tell(_ i: Int?, _ n: Int) { note = input.stringValue.isEmpty ? "" : n == 0 ? "None" : "\((i ?? 0) + 1) of \(n)"; needsDisplay = true; if !note.isEmpty { NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: note, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) } }
+  func focus() { input.focus() }
+  func end() { s.endFind() }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); let w = n.width; layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 10, cornerHeight: 10, transform: nil); x.frame = NSRect(x: w - 32, y: 7, width: 24, height: 24); down.frame = NSRect(x: w - 58, y: 7, width: 24, height: 24); up.frame = NSRect(x: w - 84, y: 7, width: 24, height: 24); input.frame = NSRect(x: 12, y: 10, width: max(40, w - 180), height: 18); needsDisplay = true }
+  override func draw(_ d: NSRect) { let t = T.str(note, T.ui(12), T.dim, line: 18), n = min(80, t.size().width.rounded(.up)); T.draw(t, NSRect(x: bounds.width - 90 - n, y: 10, width: n + 1, height: 18)) }
+  override func mouseDown(with e: NSEvent) { focus() }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+}

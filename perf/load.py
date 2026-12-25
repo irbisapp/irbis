@@ -7,7 +7,7 @@ Both windows are put on the Retina screen at the same size. Typing delay runs fr
 """
 import json, os, shutil, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import measure as m
-which = sys.argv[1]; home = os.path.realpath(tempfile.mkdtemp(prefix='cue-load-')); b = next(x for x in m.APPS['cue-' + which] if os.path.exists(x))
+which = sys.argv[1]; home = os.path.realpath(tempfile.mkdtemp(prefix='cue-load-')); b = m.DRIVER if which == 'native' else next(x for x in m.APPS['cue-' + which] if os.path.exists(x))
 subprocess.run(['swiftc', '-O', m.HERE + '/probe.swift', '-o', m.PROBE], check=True)
 BLAST = 'zmodload zsh/datetime; a=$EPOCHREALTIME; cat ~/big; print $((EPOCHREALTIME-a)) > ~/took.tmp; mv ~/took.tmp ~/took\n'
 try:

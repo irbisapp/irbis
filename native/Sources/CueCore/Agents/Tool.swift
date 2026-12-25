@@ -18,8 +18,12 @@ public struct ToolStatus: Codable, Equatable { public var id: String, name: Stri
 public protocol AgentTool { var id: String { get }; var name: String { get }; func detect() -> ToolStatus; func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun }
 
 public enum Tools {
-  /// A scripted agent for tests. Only there when CUE_FAKE_AGENT points at the script.
+  #if CUE_DRIVER
+  /// A scripted agent, only in the test build and only when CUE_FAKE_AGENT points at its script.
   public static let all: [AgentTool] = ProcessInfo.processInfo.environment["CUE_FAKE_AGENT"].map { [Fake(script: $0)] } ?? [Claude()]
+  #else
+  public static let all: [AgentTool] = [Claude()]
+  #endif
   public static func find(_ id: String) -> AgentTool? { all.first { $0.id == id } }
 }
 
@@ -34,6 +38,7 @@ final class JSONLines {
 func shorten(_ s: String, _ n: Int = 100) -> String { let o = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); return o.count > n ? String(o.prefix(n - 1)) + "…" : o }
 func json(_ o: Any) -> Data { ((try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)) + Data("\n".utf8) }
 
+#if CUE_DRIVER
 final class Fake: AgentTool {
   let id = "fake", name = "Fake agent", script: String; init(script: String) { self.script = script }
   func detect() -> ToolStatus {
@@ -63,3 +68,4 @@ final class Fake: AgentTool {
     func stop() { over = true; t.stop() }
   }
 }
+#endif

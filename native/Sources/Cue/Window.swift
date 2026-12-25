@@ -4,13 +4,14 @@ import CueCore
 /// Everything in the window, and what the shortcuts do.
 @MainActor final class Shell: Pane {
   let store: Store, manager: Manager, bar = TopBar(), side = Sidebar(), cards: CardList, viewer: Viewer, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
-  private(set) var term: TermView?, project: Project?, point: Point?, sheet: SettingsSheet?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, renderer: Renderer?, dead = false, finding = false
+  let deck: Deck; var term: TermView? { deck.term }
+  private(set) var project: Project?, point: Point?, sheet: SettingsSheet?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
-    store = s; manager = Manager(s); cards = CardList(manager); viewer = Viewer(s); clip = c; always = a; super.init()
-    back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; [back, tint, ground, bar, side, cards, viewer, welcome].forEach(addSubview); viewer.isHidden = true; glass()
+    store = s; manager = Manager(s); cards = CardList(manager); viewer = Viewer(s); clip = c; always = a; deck = Deck(s, clip: c, always: a); super.init()
+    back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; [back, tint, ground, bar, side, cards, deck, viewer, welcome].forEach(addSubview); viewer.isHidden = true; glass()
     manager.changed = { [unowned self] c in if c.project == project?.path { cards.put(c, arriving: false); if viewer.what?.card == c.id, c.state == .done || c.state == .kept, case .log? = viewer.what {} else if viewer.what?.card == c.id, let w = viewer.what { viewer.show(w, project, c) } }; count() }
     manager.removed = { [unowned self] id in cards.remove(id); if viewer.what?.card == id { closeViewer() }; count() }; manager.filesChanged = { [unowned self] in project?.refresh() }
-    let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; cards.toast = toast; side.toast = toast; cards.open = { [unowned self] in view($0) }; cards.back = { [unowned self] in focusTerm() }; cards.recheck = { [unowned self] in findTools(force: true) }
+    let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; cards.toast = toast; side.toast = toast; deck.toast = toast; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? "Cue" : t }; cards.open = { [unowned self] in view($0) }; cards.back = { [unowned self] in focusTerm() }; cards.recheck = { [unowned self] in findTools(force: true) }
     cards.resize = { [unowned self] w, end in width = w; place(); if end { store.settings.cardsWidth = Double(w) } }; width = CGFloat(s.settings.cardsWidth)
     side.tree.show = { [unowned self] in view(.file($0)) }; side.changes.show = { [unowned self] in view(.change($0)) }; viewer.close = { [unowned self] in closeViewer() }; bar.openProject = { [unowned self] in pick() }; welcome.open = { [unowned self] in if let p = $0 { open(p) } else { pick() } }
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(looksChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -26,7 +27,7 @@ import CueCore
   func place() {
     let w = bounds.width, h = bounds.height, H = max(0, h - 40), on = project != nil, s = on && store.settings.sidebar ? CGFloat(store.settings.sidebarWidth) : 0, c = on && store.settings.cards ? min(width, max(280, w - s - 240)) : 0
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; cards.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: 0, y: 40, width: s, height: H) }; if c > 0 { cards.frame = NSRect(x: w - c, y: 40, width: c, height: H) }
-    let mid = NSRect(x: s, y: 40, width: max(100, w - s - c), height: H); if term?.frame != mid { term?.frame = mid }; viewer.frame = mid; ground.frame = mid; ground.isHidden = !on; welcome.isHidden = on; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; putToast()
+    let mid = NSRect(x: s, y: 40, width: max(100, w - s - c), height: H); if deck.frame != mid { deck.frame = mid }; deck.isHidden = !on || !viewer.isHidden; viewer.frame = mid; ground.frame = mid; ground.isHidden = !on; welcome.isHidden = on; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; putToast()
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if point != nil { closePoint() }; place(); lights() }
   /// The three window buttons sit in the middle of the 40 point bar.
@@ -43,22 +44,15 @@ import CueCore
   func boot(_ path: String?) { welcome.recents = store.settings.projects; place(); if let p = path ?? store.settings.projects.first { open(p) }; Task { await manager.restore(); if let p = project { cards.reset(manager.cards(p.path)) }; count(); findTools() } }
   private func pick() { let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false; o.prompt = "Open"; if let w = window { o.beginSheetModal(for: w) { [weak self] in if $0 == .OK, let u = o.url { self?.open(u.path) } } } }
   func open(_ path: String) {
-    do { let p = try Project(path); project = p; closeViewer(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in self?.side.refresh(); self?.count(); if case .change? = self?.viewer.what, let s = self { s.viewer.show(s.viewer.what!, s.project, nil) } }; side.open(p); cards.reset(manager.cards(p.path)); shell(); place(); count(); p.refresh() }
+    do { let p = try Project(path); project = p; closeViewer(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in self?.side.refresh(); self?.count(); if case .change? = self?.viewer.what, let s = self { s.viewer.show(s.viewer.what!, s.project, nil) } }; side.open(p); cards.reset(manager.cards(p.path)); place(); deck.open(p.path); count(); p.refresh() }
     catch { store.settings.projects.removeAll { $0 == path }; welcome.recents = store.settings.projects; say("\(error)", bad: true) }
   }
-  private func shell() {
-    guard let p = project else { return }; term?.session.hangUp(); term?.removeFromSuperview(); let r = renderer ?? Renderer(scale: window?.backingScaleFactor ?? 2, size: 13); renderer = nil; let s = Session(cols: 80, rows: 24), v = TermView(session: s, renderer: r, board: clip, frame: NSRect(x: 0, y: 0, width: 800, height: 600)); v.always = always; dead = false
-    term = v; addSubview(v, positioned: .below, relativeTo: viewer); place(); v.fit(); v.redraw(); let env = ProcessInfo.processInfo.environment
-    s.titleChanged = { [weak self, weak v] t in if let self, self.term === v { self.window?.title = t.isEmpty ? "Cue" : t } }
-    s.ended = { [weak self, weak v] code in guard let self, self.term === v else { return }; self.dead = true; s.feed("\r\n\u{1b}[2mThe shell ended\(code == 0 ? "" : " with code \(code)"). Press Return for a new one.\u{1b}[0m") }; v.closed = { [weak self] in guard let self, self.dead else { return false }; self.shell(); self.focusTerm(); return true }
-    do { try s.start(shell: env["SHELL"] ?? "/bin/zsh", cwd: p.path, env: ShellEnv.make(env, integration: Bundle.main.resourceURL.map { $0.path + "/shell" })) } catch { dead = true; s.feed("Cue could not start your shell: \(error)\r\nPress Return to try again.\r\n") }; focusTerm()
-  }
-  func focusTerm() { if let t = term, !t.isHidden { window?.makeFirstResponder(t) } }
+  func focusTerm() { deck.focus() }
 
   // ---- viewer ----
 
-  func view(_ w: Viewer.What) { viewer.show(w, project, w.card.flatMap(manager.card)); if viewer.isHidden { viewer.isHidden = false; viewer.appear(); term?.isHidden = true }; window?.makeFirstResponder(viewer.body) }
-  func closeViewer() { guard !viewer.isHidden else { return }; viewer.isHidden = true; viewer.stop(); term?.isHidden = false; focusTerm() }
+  func view(_ w: Viewer.What) { viewer.show(w, project, w.card.flatMap(manager.card)); if viewer.isHidden { viewer.isHidden = false; viewer.appear(); deck.closeFind(); deck.isHidden = true }; window?.makeFirstResponder(viewer.body) }
+  func closeViewer() { guard !viewer.isHidden else { return }; viewer.isHidden = true; viewer.stop(); deck.isHidden = false; focusTerm() }
 
   // ---- agents ----
 
@@ -69,7 +63,7 @@ import CueCore
   private func ready() { cards.missing = store.tools.isEmpty || store.tools.contains(where: \.signedIn) ? nil : store.tools.first }
   func togglePoint(_ again: Item? = nil) {
     if point != nil { return closePoint() }; guard let p = project, sheet == nil else { return }; _ = p; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
-    if viewer.isHidden, let v = term { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } }
+    if viewer.isHidden { for v in deck.visible { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } } }
     if store.settings.sidebar { for i in side.tree.shown { let r = side.tree.rect(i); if r.minY >= -1, r.maxY <= side.tree.bounds.height + 1 { let e = side.tree.rows[i].e; t.append(.init(item: Item(kind: .path, label: e.path, path: e.path, dir: e.dir), rect: convert(r, from: side.tree))) } }
       for i in side.changes.shown where !side.changes.isHidden { let r = side.changes.rect(i); if r.minY >= -1, r.maxY <= side.changes.bounds.height + 1 { let q = side.changes.list[i].path; t.append(.init(item: Item(kind: .path, label: q, path: q, dir: q.hasSuffix("/")), rect: convert(r, from: side.changes))) } } }
     if store.settings.cards { for id in cards.order { if let v = cards.views[id], [.done, .kept].contains(v.c.state) { let r = v.visibleRect; if r.height > 60 { var i = Item(kind: .card, label: v.c.request, text: (try? String(contentsOfFile: store.folder(id) + "/change.diff", encoding: .utf8)).map { String($0.prefix(200_000)) } ?? v.c.answer ?? ""); i.card = id; i.request = v.c.request; t.append(.init(item: i, rect: convert(r, from: v))) } } } }

@@ -16,7 +16,11 @@ final class Renderer {
   var focused = true, padding = 0, marked = ""
   private(set) var frames = 0
   var cursor: Cursor { last.cursor }
-  init(scale: CGFloat, size: CGFloat) { glyphs = Glyphs(family: "Geist Mono", size: size, scale: scale) }
+  init(scale: CGFloat) { glyphs = .shared(scale); generation = glyphs.generation }
+  /// Cells to underline because the pointer is over a link.
+  var links: [Int: ClosedRange<Int>] = [:]
+  /// Gives back the pictures of a terminal nobody can see.
+  func drop() { trim?.cancel(); targets = []; front = nil; rows = [] }
   private static func pack(_ c: RGB, _ a: UInt8 = 255) -> UInt32 { UInt32(c.b) | UInt32(c.g) << 8 | UInt32(c.r) << 16 | UInt32(a) << 24 }
 
   private func build(_ y: Int, _ cells: [Cell], _ sel: ClosedRange<Int>?, _ f: Frame) {
@@ -56,7 +60,7 @@ final class Renderer {
     for y in rows.indices where target.versions[y] != rows[y].version {
       let top = padding + y * h; guard top + h <= H else { break }; let line = base + top * stride
       cue_fill(line, stride, Int32(W), Int32(h), ground); func put(_ a: [Inst]) { for i in a { paint(i, line, stride, W) } }
-      put(rows[y].back); put(rows[y].front); if y == cursorRow { put(over) }; target.versions[y] = rows[y].version
+      put(rows[y].back); put(rows[y].front); if let l = links[y] { cue_fill(line + glyphs.underlineY * stride + (padding + l.lowerBound * glyphs.cellW) * 4, stride, Int32(max(0, min(l.count * glyphs.cellW, W - padding - l.lowerBound * glyphs.cellW))), Int32(glyphs.line), 0xFFF5F5F5) }; if y == cursorRow { put(over) }; target.versions[y] = rows[y].version
     }
     IOSurfaceUnlock(target.surface, [], nil); frames += 1
     CATransaction.begin(); CATransaction.setDisableActions(true); layer.contents = target.surface; CATransaction.commit(); front = target; settle(); shown?()
@@ -74,7 +78,7 @@ final class Renderer {
     switch style { case 0: r(x, 0, t, h, col); case 2: r(x, h - t * 2, cw, t * 2, col); case 3: r(x, 0, cw, t, col); r(x, h - t, cw, t, col); r(x, 0, t, h, col); r(x + cw - t, 0, t, h, col)
     default: r(x, 0, cw, h, col); for var g in rows[cur.y].front where Int(g.col) == cur.x { if !g.picture { g.color = Self.pack(f.background) }; over.append(g) } }
     var mx = x
-    for ch in marked { let k = Glyphs.Key(code: ch.unicodeScalars.first!.value, cluster: ch.unicodeScalars.count > 1 ? String(ch) : nil, style: 0, wide: ch.unicodeScalars.first!.value > 0x2E7F), mw = k.wide ? w * 2 : w; r(mx, 0, mw, h, 0xFF333333); if let g = glyphs.slot(k) { over.append(Inst(x: Int32(mx - glyphs.pad), y: 0, w: Int32(g.w), h: Int32(h), glyph: g.pixels, picture: g.color, color: 0xFFFFFFFF)) }; r(mx, glyphs.underlineY, mw, glyphs.line, 0xFFFFFFFF); mx += mw }
+    for ch in marked { let k = Glyphs.Key(code: ch.unicodeScalars.first!.value, cluster: ch.unicodeScalars.count > 1 ? String(ch) : nil, style: 0, wide: ch.unicodeScalars.first!.value > 0x2E7F), mw = k.wide ? w * 2 : w; r(mx, 0, mw, h, 0xFF333333); if let g = glyphs.slot(k, keep: true) { over.append(Inst(x: Int32(mx - glyphs.pad), y: 0, w: Int32(g.w), h: Int32(h), glyph: g.pixels, picture: g.color, color: 0xFFFFFFFF)) }; r(mx, glyphs.underlineY, mw, glyphs.line, 0xFFFFFFFF); mx += mw }
     return over
   }
   /// Up to three surfaces while busy. After a second of quiet only the visible one is kept.

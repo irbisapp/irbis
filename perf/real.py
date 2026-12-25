@@ -10,7 +10,7 @@ g('init', '-q', '-b', 'main'); g('add', '.'); g('commit', '-qm', 'x')
 model = sys.argv[1] if len(sys.argv) > 1 else 'Claude Haiku 5.5'
 steps = [['wait', 9000], ['type', 'npm test'], ['key', 'return'], ['ran'], ['wait', 300], ['cmd', 'k'], ['key', 'return'], ['model', model], ['wait', 100], ['state'], ['ui', OUT + '/real-say.png'], ['key', 'return'], ['card', 'Fixed', 150], ['wait', 300], ['ui', OUT + '/real-fixed.png'], ['state'], ['press', 'Keep'], ['card', 'Kept'], ['wait', 800], ['state'], ['shell', 'git -C "%s" diff --stat; git -C "%s" diff --cached --stat; cd "%s" && node --test 2>&1 | grep -E "pass|fail"' % (P, P, P)], ['press', 'Undo Keep'], ['card', 'Fixed'], ['wait', 800], ['state'], ['shell', 'git -C "%s" status --short | wc -l' % P], ['quit']]
 open(D + '/steps', 'w').write('\n'.join(map(json.dumps, steps)))
-subprocess.run([R + '/native/build/Cue.app/Contents/MacOS/Cue'], env={**os.environ, 'CUE_DATA': D + '/data', 'CUE_PROJECT': P, 'CUE_SCRIPT': D + '/steps', 'CUE_OUT': D + '/out'}, cwd=D, timeout=200)
+subprocess.run([R + '/native/build/CueDriver.app/Contents/MacOS/Cue'], env={**os.environ, 'CUE_DATA': D + '/data', 'CUE_PROJECT': P, 'CUE_SCRIPT': D + '/steps', 'CUE_OUT': D + '/out'}, cwd=D, timeout=200)
 for l in open(D + '/out'):
   d = json.loads(l); print(json.dumps({k: d[k] for k in ('cards', 'covers', 'changes', 'failed', 'text', 'shell') if k in d}))
 print(D)

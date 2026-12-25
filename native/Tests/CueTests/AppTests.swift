@@ -1,19 +1,21 @@
 import XCTest
 @testable import CueCore
 
-/// Runs the built app (build.sh first) in a real window with real key and mouse events, a throwaway home and its own clipboard.
+/// Runs the built app (build.sh driver) in a real window with real key and mouse events, a throwaway home and its own clipboard.
 final class AppTests: XCTestCase {
+  struct Failed: Error { let why: String }
   static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
-  func run(_ steps: [[Any]], home extra: [String: String] = [:], agent: Bool = false, setup: ((String) throws -> Void)? = nil) throws -> [[String: Any]] {
+  func run(_ steps: [[Any]], home extra: [String: String] = [:], agent: Bool = false, env: [String: String] = [:], setup: ((String) throws -> Void)? = nil) throws -> [[String: Any]] {
     let home = NSTemporaryDirectory() + "cue-app-" + UUID().uuidString, fm = FileManager.default; try fm.createDirectory(atPath: home, withIntermediateDirectories: true); defer { try? fm.removeItem(atPath: home) }
     var files = extra; files[".zshrc"] = "PROMPT='%% '\n" + (extra[".zshrc"] ?? ""); files["steps"] = try (steps + [["quit"]]).map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }.joined(separator: "\n")
     for (n, t) in files { try t.write(toFile: home + "/" + n, atomically: true, encoding: .utf8) }
-    let p = Process(); p.executableURL = URL(fileURLWithPath: Self.root + "/build/Cue.app/Contents/MacOS/Cue"); p.environment = ["HOME": home, "SHELL": "/bin/zsh", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "CUE_SCRIPT": home + "/steps", "CUE_OUT": home + "/out", "CUE_PROJECT": home, "USER": NSUserName()]
+    let p = Process(); p.executableURL = URL(fileURLWithPath: Self.root + "/build/CueDriver.app/Contents/MacOS/Cue"); p.environment = ["HOME": home, "SHELL": "/bin/zsh", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "CUE_SCRIPT": home + "/steps", "CUE_OUT": home + "/out", "CUE_PROJECT": home, "USER": NSUserName()]
     if agent { let node = try XCTUnwrap(["/opt/homebrew/bin/node", "/usr/local/bin/node"].first { fm.isExecutableFile(atPath: $0) } ?? LoginEnv.which("node")); p.environment!.merge(["CUE_FAKE_AGENT": (Self.root as NSString).deletingLastPathComponent + "/tests/fake-agent.mjs", "CUE_FAKE_NODE": node, "CUE_FAKE_DIR": home, "CUE_PROJECT": home + "/shop", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"]) { $1 } }
-    try setup?(home)
-    try p.run(); let end = Date().addingTimeInterval(40); while p.isRunning, Date() < end { Thread.sleep(forTimeInterval: 0.02) }; if p.isRunning { p.terminate(); XCTFail("The app did not finish") }; XCTAssertEqual(p.terminationStatus, 0)
+    p.environment!.merge(env) { $1 }; try setup?(home)
+    try p.run(); let end = Date().addingTimeInterval(40); while p.isRunning, Date() < end { Thread.sleep(forTimeInterval: 0.02) }; if p.isRunning { p.terminate(); p.waitUntilExit(); throw Failed(why: "The app did not finish") }
     let out = try String(contentsOfFile: home + "/out", encoding: .utf8).split(separator: "\n").map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
-    for o in out { if let f = o["failed"] { XCTFail("\(f)\n\(o["text"] ?? "")") } }; return out
+    // Stops the test here. Going on would read results that are not there and crash the test itself.
+    guard p.terminationStatus == 0 else { throw Failed(why: "The app ended with \(p.terminationStatus) after \(out.count) results") }; for o in out { if let f = o["failed"] { throw Failed(why: "\(f)\n\(o["text"] ?? "")") } }; return out
   }
   func shot(_ n: String) -> [Any] { try? FileManager.default.createDirectory(atPath: Self.root + "/build/shots", withIntermediateDirectories: true); return ["shot", Self.root + "/build/shots/\(n).png"] }
   let prompt: [Any] = ["until", "% ?$"]
@@ -68,4 +70,43 @@ final class AppTests: XCTestCase {
     XCTAssertEqual(o[0]["covers"] as? Bool, false); XCTAssertEqual(o[1]["point"] as? Bool, true); XCTAssertEqual(o[1]["covers"] as? Bool, false); XCTAssertEqual((o[2]["cards"] as! [[String: Any]]).first?["request"] as? String, "Explain why this happens")
   }
   func shotUI(_ n: String) -> [Any] { ["ui", Self.root + "/build/shots/\(n).png"] }
+
+  // ---- tabs, splits, search, links ----
+  func testTabsAndSplits() throws {
+    let o = try run([prompt, ["type", "echo one"], ["key", "return"], ["until", "\none\n"], ["cmd", "d"], prompt, ["tabs"], ["type", "cd /usr/lib"], ["key", "return"], ["wait", 200], ["cmd", "D"], prompt, ["type", "pwd"], ["key", "return"], ["until", "\n/usr/lib\n"], ["tabs"], ["bar", -120, 0], ["tabs"], shotUI("splits"), ["cmd", "]"], ["tabs"], ["cmd", "t"], prompt, ["type", "sleep 30"], ["key", "return"], ["wait", 200], ["tabs"], shotUI("tabs"), ["cmd", "{"], ["wait", 100], ["tabs"], ["cmd", "w"], ["cmd", "w"], ["cmd", "w"], ["wait", 100], ["tabs"], ["cmd", "w"], prompt, ["tabs"], ["type", "echo fresh"], ["key", "return"], ["until", "\nfresh\n"]])
+    func i(_ n: Int, _ k: String) -> Int { o[n][k] as! Int }; XCTAssertEqual(i(0, "panes"), 2); XCTAssertEqual(i(0, "pane"), 1); XCTAssertEqual(o[0]["focus"] as? Bool, true); XCTAssertEqual(i(1, "panes"), 3); XCTAssertEqual(o[1]["folder"] as? String, "/usr/lib", "a split opens in the same folder")
+    XCTAssertLessThan((o[2]["sizes"] as! [[Int]])[0][0], (o[1]["sizes"] as! [[Int]])[0][0]); XCTAssertEqual(i(3, "pane"), 0); XCTAssertEqual((o[4]["titles"] as! [String])[1], "sleep 30"); XCTAssertEqual(i(4, "active"), 1); XCTAssertEqual(i(4, "shells"), 4); XCTAssertEqual(i(5, "active"), 0); XCTAssertEqual(i(5, "panes"), 3); XCTAssertEqual(i(6, "shells"), 1); XCTAssertEqual(i(7, "shells"), 1, "closing the last one gives a new one")
+  }
+  func testExitClosesThePaneAndTheLastOneStays() throws { let o = try run([prompt, ["cmd", "d"], prompt, ["wait", 1100], ["type", "exit"], ["key", "return"], ["wait", 500], ["tabs"], ["wait", 800], ["type", "exit 3"], ["key", "return"], ["until", "ended with code 3"], ["key", "return"], prompt, ["tabs"], ["type", "echo back"], ["key", "return"], ["until", "\nback\n"]]); XCTAssertEqual(o[0]["panes"] as? Int, 1); XCTAssertEqual(o[0]["focus"] as? Bool, true); XCTAssertEqual(o[1]["shells"] as? Int, 1) }
+  func testHiddenTabsKeepWorking() throws { let o = try run([prompt, ["type", "sleep 0.5; seq 1 5000; echo finished"], ["key", "return"], ["cmd", "t"], prompt, ["wait", 1200], ["cmd", "{"], ["until", "\n5000\nfinished\n"], ["wait", 100], shotUI("back"), ["text"], ["type", "echo typed"], ["key", "return"], ["until", "\ntyped\n"]]); XCTAssertGreaterThan(o[0]["frames"] as! Int, 0) }
+  func testSearchBar() throws {
+    let o = try run([prompt, ["type", "seq 1 2000"], ["key", "return"], ["until", "\n2000\n"], ["cmd", "f"], ["type", "199"], ["wait", 300], ["tabs"], ["key", "return"], ["wait", 150], ["tabs"], shotUI("search"), ["type", "zz"], ["wait", 200], ["tabs"], ["key", "escape"], ["wait", 100], ["type", "echo ok"], ["key", "return"], ["until", "\nok\n"], ["tabs"]])
+    XCTAssertEqual(o[0]["found"] as? String, "1 of 12"); XCTAssertEqual(o[0]["picked"] as? String, "199"); XCTAssertEqual(o[1]["found"] as? String, "2 of 12"); XCTAssertEqual(o[2]["found"] as? String, "None"); XCTAssertEqual(o[3]["found"] as? String, ""); XCTAssertEqual(o[3]["focus"] as? Bool, true)
+  }
+  func testLinksOpenWithCommandClick() throws {
+    let o = try run([prompt, ["type", "clear; printf 'go https://cue.test/a now\\n\\e]8;;https://cue.test/hidden\\e\\\\here\\e]8;;\\e\\\\\\n'"], ["key", "return"], ["wait", 300], ["over-link", 5, 0], shotUI("link"), ["over-link", 1, 1], shotUI("link-hidden"), ["open-link", 5, 0], ["open-link", 1, 1], ["open-link", 0, 0], ["tabs"], ["type", "echo ok"], ["key", "return"], ["until", "\nok\n"]]); XCTAssertEqual(o[0]["opened"] as? [String], ["https://cue.test/a", "https://cue.test/hidden"])
+  }
+  func testTabsComeBackAfterARestart() throws {
+    let data = NSTemporaryDirectory() + "cue-data-" + UUID().uuidString; defer { try? FileManager.default.removeItem(atPath: data) }; let keep = ["CUE_DATA": data, "CUE_PROJECT": Self.root]
+    let a = try run([prompt, ["cmd", "d"], prompt, ["type", "cd /usr/share"], ["key", "return"], ["wait", 200], ["cmd", "t"], prompt, ["type", "cd /usr/bin"], ["key", "return"], ["wait", 200], ["cmd", "{"], ["wait", 200], ["cmd", "]"], ["wait", 100], ["tabs"]], env: keep), b = try run([prompt, ["tabs"], ["cmd", "}"], prompt, ["wait", 200], ["tabs"]], env: keep)
+    XCTAssertEqual(b[0]["titles"] as? [String], a[0]["titles"] as? [String]); XCTAssertEqual(b[0]["panes"] as? Int, 2); XCTAssertEqual(b[0]["shells"] as? Int, 2, "the other tab waits until it is opened"); XCTAssertEqual(b[0]["pane"] as? Int, a[0]["pane"] as? Int); XCTAssertEqual(b[0]["folder"] as? String, a[0]["folder"] as? String); XCTAssertEqual(b[1]["folder"] as? String, "/usr/bin"); XCTAssertEqual(b[1]["shells"] as? Int, 3)
+    let h = History(data + "/history.jsonl").read(); XCTAssertEqual(h.map(\.command), ["cd /usr/share", "cd /usr/bin"]); XCTAssertEqual(h.map(\.exit), [0, 0])
+  }
+
+  // ---- real programs ----
+  func testLess() throws { let o = try run([prompt, ["type", "seq 1 500 | less"], ["key", "return"], ["until", "1\n2\n3\n(.|\n)*:"], ["type", " "], ["wait", 100], ["type", "/321"], ["key", "return"], ["wait", 200], ["text"], shot("less"), ["type", "q"], ["until", "% ?$"], ["wait", 100], ["text"]]); XCTAssertTrue((o[0]["text"] as! String).contains("321")); XCTAssertFalse((o[1]["text"] as! String).contains("321"), "less leaves nothing behind") }
+  func testTopRedrawsAndEnds() throws { let o = try run([prompt, ["type", "top -s 1"], ["key", "return"], ["until", "Processes:(.|\n)*PID"], ["wait", 2300], shot("top"), ["text"], ["size", 1100, 600], ["wait", 1300], shot("top-small"), ["type", "q"], ["until", "% ?$"], ["type", "echo out"], ["key", "return"], ["until", "\nout\n"]]); XCTAssertTrue((o[0]["text"] as! String).contains("CPU usage")) }
+  func testALongRunningServerSurvivesTabsAndEndsWithThem() throws {
+    let mark = "71.\(getpid())\(Int.random(in: 1000...9999))", o = try run([prompt, ["type", "sh server.sh"], ["key", "return"], ["until", "tick 3"], ["cmd", "t"], prompt, ["wait", 2200], ["cmd", "{"], ["until", "tick 1[0-9]"], ["shell", "pgrep -xf 'sleep \(mark)' | wc -l"], ["cmd", "w"], ["wait", 500], ["shell", "pgrep -xf 'sleep \(mark)' | wc -l"]], home: ["server.sh": "sleep \(mark) &\ni=0; while [ $i -lt 200 ]; do i=$((i+1)); echo tick $i; sleep 0.25; done\n"])
+    let n = o.compactMap { ($0["shell"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } }; XCTAssertGreaterThanOrEqual(n[0], 1); XCTAssertEqual(n[1], 0, "closing the tab ends the server and what it started")
+  }
+  /// The real ssh client. The far side is a small server from the Twisted library that talks through a pipe, so no port is opened. macOS's own sshd needs root.
+  func testSSH() throws {
+    let py = ["/opt/anaconda3/bin/python", "/usr/bin/python3"].first { p in FileManager.default.isExecutableFile(atPath: p) && (try? Exec.run(p, ["-W", "ignore", "-c", "import twisted.conch.ssh.session"], cwd: "/", env: [:]).code) == 0 }; guard let py else { throw XCTSkip("Twisted is not installed") }
+    let o = try run([prompt, ["type", "sh connect.sh"], ["key", "return"], ["until", "remote% ?$"], ["type", "stty size; tput colors"], ["key", "return"], ["until", "\n256\n"], ["text"], ["type", "vim -u NONE -N far.txt"], ["key", "return"], ["until", "far.txt"], ["type", "ihello far"], ["key", "escape"], ["wait", 100], shot("ssh-vim"), ["type", ":wq"], ["key", "return"], ["until", "remote% ?$"], ["size", 1000, 600], ["wait", 400], ["type", "stty size; cat far.txt; echo resized"], ["key", "return"], ["until", "\nresized\n"], ["text"], ["type", "sleep 20"], ["key", "return"], ["wait", 200], ["ctrl", "c"], ["type", "exit"], ["key", "return"], ["until", "left the server"]], home: ["connect.sh": """
+      cd "$HOME"; umask 077; ssh-keygen -q -t ed25519 -N '' -f host; ssh-keygen -q -t ed25519 -N '' -f me
+      ssh -F none -tt -i me -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile="$HOME/known" -o StrictHostKeyChecking=accept-new -o ProxyCommand="\(py) -W ignore \(Self.root)/Tests/ssh_server.py $HOME" throwaway
+      echo left the server
+      """]); let a = o[0], b = o[1]; XCTAssertTrue((a["text"] as! String).contains("\(a["rows"]!) \(a["cols"]!)"), a["text"] as! String); XCTAssertNotEqual(a["cols"] as? Int, b["cols"] as? Int); XCTAssertTrue((b["text"] as! String).contains("\(b["rows"]!) \(b["cols"]!)\nhello far"), "a new size reaches the far side: " + (b["text"] as! String))
+  }
 }

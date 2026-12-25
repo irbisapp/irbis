@@ -2,7 +2,7 @@
 """Cue with four fake agents printing at once, then after they finish. The agents' own processes are listed apart."""
 import json, os, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import measure as m
-home = os.path.realpath(tempfile.mkdtemp(prefix='cue-agents-')); b = m.ROOT + '/native/build/Cue.app'; subprocess.run(['swiftc', '-O', m.HERE + '/probe.swift', '-o', m.PROBE], check=True); node = shutil.which('node')
+home = os.path.realpath(tempfile.mkdtemp(prefix='cue-agents-')); b = m.ROOT + '/native/build/CueDriver.app'; subprocess.run(['swiftc', '-O', m.HERE + '/probe.swift', '-o', m.PROBE], check=True); node = shutil.which('node')
 try:
   m.prepare(home, 'cue-native'); os.makedirs(home + '/fake'); json.dump({f'Job {i}': f'[write out{i}.txt x] [flood 24000]' for i in range(4)}, open(home + '/fake/plan.json', 'w'))
   one = lambda i: [['cmd', 'k'], ['file-row', f'file{i}.js'], ['type', f'Job {i}'], ['key', 'return'], ['wait', 300]]

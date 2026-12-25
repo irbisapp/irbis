@@ -1,8 +1,9 @@
+import CryptoKit
 import Foundation
 
 /// What only Cue needs to know about a card.
 struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage() }
-public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, cards = true, cardsWidth = 360.0, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0; public init() {} }
+public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, cards = true, cardsWidth = 360.0, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil; public init() {} }
 
 /// Plain files in one folder: settings, and one folder per card with its state, change and log.
 public final class Store {
@@ -25,6 +26,12 @@ public final class Store {
   func forget(_ id: String) { waiting[id] = nil }
   public func flush() { push(); disk.sync { writeLines() } }
   func cards() -> [Saved] { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/cards")) ?? []).filter { !Disk.exists(folder($0) + "/tossed") }.compactMap { Self.load(folder($0) + "/card.json") }.sorted { $0.card.createdAt < $1.card.createdAt } }
+
+  // ---- terminal tabs, one file per project ----
+
+  private func tabFile(_ project: String) -> String { home + "/tabs/" + SHA256.hash(data: Data(project.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".json" }
+  public func tabs(_ project: String) -> Tabs? { disk.sync {}; let t: Tabs? = Self.load(tabFile(project)); return t?.sound == true ? t : nil }
+  public func save(_ t: Tabs, _ project: String) { write(t, tabFile(project)) }
 
   // ---- logs: straight to disk, read only while one is open ----
 

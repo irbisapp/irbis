@@ -12,6 +12,10 @@ final class Glyphs {
   /// Goes up when the glyphs were cleared, so rows must be built again.
   private(set) var generation = 0
 
+  /// Every terminal on a screen shares one store of drawn letters.
+  static func shared(_ scale: CGFloat) -> Glyphs { if let g = made[scale]?.g { return g }; let g = Glyphs(family: "Geist Mono", size: 13, scale: scale); made[scale] = Weak(g: g); return g }
+  private struct Weak { weak var g: Glyphs? }; private static var made: [CGFloat: Weak] = [:]
+
   static func register() { for n in ["GeistMono-Regular", "GeistMono-Bold", "GeistMono-Italic", "GeistMono-BoldItalic", "Geist-Regular", "Geist-Medium"] { if let u = Bundle.main.url(forResource: n, withExtension: "ttf") { CTFontManagerRegisterFontsForURL(u as CFURL, .process, nil) } } }
   init(family: String, size: CGFloat, scale: CGFloat) {
     self.scale = scale
@@ -26,7 +30,7 @@ final class Glyphs {
     let spare = (CGFloat(cellH) - ascent - descent) / 2; underlineY = min(cellH - line, Int((spare + ascent - CTFontGetUnderlinePosition(regular)).rounded()))
     scratch = CGContext(data: nil, width: cellW * 2 + pad * 2, height: cellH, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
   }
-  func slot(_ k: Key) -> Slot? { if let s = slots[k] { return s }; if slots.count > 4000 { reset() }; let s = draw(k); slots[k] = .some(s); return s }
+  func slot(_ k: Key, keep: Bool = false) -> Slot? { if let s = slots[k] { return s }; if slots.count > 4000, !keep { reset() }; let s = draw(k); slots[k] = .some(s); return s }
   private func reset() { for s in slots.values { s?.pixels.deallocate() }; slots.removeAll(); generation += 1 }
   deinit { for s in slots.values { s?.pixels.deallocate() } }
 

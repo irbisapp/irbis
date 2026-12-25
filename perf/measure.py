@@ -10,6 +10,8 @@ Only processes this script started are ever stopped.
 """
 import argparse, json, os, plistlib, shutil, signal, statistics, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); PROBE = os.path.join(tempfile.gettempdir(), f'cue-probe-{os.getuid()}')
+# The same app with the test driver built in. Scripted measurements need it; this file measures the app you use.
+DRIVER = ROOT + '/native/build/CueDriver.app'
 APPS = {
   'cue-native': [ROOT + '/build/Cue.app', ROOT + '/native/build/Cue.app'], 'cue-electron': [ROOT + '/release/mac-arm64/Cue.app'],
   'ghostty': ['/Applications/Ghostty.app'], 'cmux': ['/Applications/cmux.app'], 'warp': ['/Applications/Warp.app'], 'rex': ['/Applications/Rex.app'],
