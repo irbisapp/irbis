@@ -25,11 +25,11 @@ final class Meter: Pane {
   }
   override func draw(_ d: NSRect) {
     if over { T.hover.setFill(); bounds.round(6).fill() }; T.logo(.claude, 14)?.at(8, 6); let rows = limits?.rows(now) ?? [], old = limits?.stale(now) ?? false; var x: CGFloat = 30
-    guard !rows.isEmpty else { return T.draw(T.str("Usage", T.ui(12), T.dim, line: 18), NSRect(x: x, y: 4, width: 60, height: 18)) }
-    for r in rows { let ink = old || r.over ? T.quiet : r.tone.color
+    // Both bars are always there. Until Claude reports a number, they are empty with a dash.
+    for name in ["5h", "Week"] { let r = rows.first { $0.name == name }, full = r?.tone == .reached, ink = r.map { old || $0.over ? T.quiet : $0.tone.color } ?? T.quiet
       func put(_ s: String, _ c: NSColor) { let t = T.str(s, T.ui(11), c, line: 18), w = t.size().width.rounded(.up) + 1; T.draw(t, NSRect(x: x, y: 4, width: w, height: 18)); x += w }
-      put(r.name, T.dim); x += 5; T.white(0.16).setFill(); NSRect(x: x, y: 11.5, width: 28, height: 3).round(1.5).fill(); if let u = r.tone == .reached ? 1 : r.used, u > 0 { ink.setFill(); NSRect(x: x, y: 11.5, width: max(3, 28 * min(1, u)), height: 3).round(1.5).fill() }
-      x += 33; put(r.over ? "–" : percent(r.used) ?? "Full", ink); x += 10 }
+      put(name, T.dim); x += 5; T.white(0.16).setFill(); NSRect(x: x, y: 11.5, width: 28, height: 3).round(1.5).fill(); if let u = full ? 1 : r?.used, u > 0 { ink.setFill(); NSRect(x: x, y: 11.5, width: max(3, 28 * min(1, u)), height: 3).round(1.5).fill() }
+      x += 33; put(r?.over == true ? "–" : percent(r?.used) ?? (full ? "Full" : "–"), ink); x += 10 }
   }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   override func mouseEntered(with e: NSEvent) { over = true; needsDisplay = true }; override func mouseExited(with e: NSEvent) { over = false; needsDisplay = true }

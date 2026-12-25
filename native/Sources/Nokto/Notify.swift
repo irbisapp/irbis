@@ -2,12 +2,18 @@ import AppKit
 import NoktoCore
 import UserNotifications
 
-/// Hands grouped news to macOS. macOS asks you for permission the first time there is something to say.
+/// Hands grouped news to macOS. macOS asks you for permission when you start an agent or send a test.
 final class Banner: NSObject, UNUserNotificationCenterDelegate {
   private let open: (String) -> Void; init(open f: @escaping (String) -> Void) { open = f; super.init(); UNUserNotificationCenter.current().delegate = self }
+  func ask(_ then: @escaping (Bool) -> Void = { _ in }) { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { ok, _ in DispatchQueue.main.async { then(ok) } } }
+  /// You said no, or macOS did.
+  func blocked(_ then: @escaping (Bool) -> Void) { UNUserNotificationCenter.current().getNotificationSettings { s in let no = s.authorizationStatus == .denied || (s.authorizationStatus == .authorized && s.alertSetting == .disabled); DispatchQueue.main.async { then(no) } } }
+  static func settings() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")!) }
+  /// News is only sent while Nokto is in the background. What still arrives in front, such as a test, is shown.
+  func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner, .list, .sound]) }
   func show(_ n: Note) {
     let c = UNMutableNotificationContent(); c.title = n.title; c.body = n.body; c.sound = [.needsMe, .stuck].contains(n.kind) ? .default : nil; if let id = n.card { c.userInfo = ["card": id] }; let r = UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)
-    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { ok, _ in if ok { UNUserNotificationCenter.current().add(r) } }
+    ask { if $0 { UNUserNotificationCenter.current().add(r) } }
   }
   func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) { let id = r.notification.request.content.userInfo["card"] as? String; DispatchQueue.main.async { NSApp.activate(); if let id { self.open(id) }; done() } }
 }

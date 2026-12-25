@@ -34,13 +34,14 @@ enum T {
     let s = from.size, f = w / max(s.width, s.height); from.draw(in: NSRect(x: (w - s.width * f) / 2, y: (w - s.height * f) / 2, width: s.width * f, height: s.height * f)); NSGraphicsContext.restoreGraphicsState(); let i = NSImage(size: rep.size); i.addRepresentation(rep); made[k] = i; return i
   }
   static func icon(_ n: String, _ c: NSColor = text, _ w: CGFloat = 16) -> NSImage? {
-    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return logo(m, w) }
     let p = c.usingColorSpace(.sRGB)!, hex = String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255))
+    // CLAUDE.md and GEMINI.md: the shape of the logo in the color of the icons around it.
+    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return bake("\(n) \(hex)", w) { logo(m, w).map { i in NSImage(size: i.size, flipped: false) { r in i.draw(in: r); p.setFill(); r.fill(using: .sourceAtop); return true } } } }
     return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="\#(hex)" stroke-width="\#(1.5 * Icons.box / w)" stroke-linecap="round" stroke-linejoin="round">\#(Icons.shapes[n]!)</svg>"#.utf8)) }
   }
   /// "NOKTO", w points wide, in the middle of a square w points high. The drawing is one file: Resources/brand/wordmark.svg.
   static func wordmark(_ w: CGFloat) -> NSImage? { bake("wordmark", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) } } }
-  /// Company logos as they come. Never redrawn, never tinted.
+  /// Company logos as they come, next to a model's name. Only file icons are tinted.
   static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? {
     guard m != .other else { return icon("bot", dim, w) }; let zoom: CGFloat = m == .openai ? 1.75 : 1
     return bake("logo \(m.rawValue)", w) { guard let u = Bundle.main.resourceURL, let i = NSImage(contentsOf: u.appendingPathComponent("logos/\(m.rawValue)." + (m == .deepseek ? "png" : "svg"))) else { return nil }; if zoom == 1 { return i }
