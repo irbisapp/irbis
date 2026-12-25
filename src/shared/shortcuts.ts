@@ -3,6 +3,7 @@ export interface Shortcut { keys: string; label: string; command?: string; combo
 export const SHORTCUTS: Shortcut[] = [
   { keys: '⌘K', label: 'Point', command: 'point', combo: { key: 'k' } },
   { keys: '⌘P', label: 'Command palette', command: 'palette', combo: { key: 'p' } },
+  { keys: '⌘U', label: 'Usage and limits', command: 'usage', combo: { key: 'u' } },
   { keys: '⌘1 to ⌘9', label: 'Jump to a card' },
   { keys: '⌘T', label: 'New tab', command: 'new-tab', combo: { key: 't' } },
   { keys: '⌘D', label: 'Split right', command: 'split-right', combo: { key: 'd' } },

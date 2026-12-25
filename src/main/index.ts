@@ -1,7 +1,9 @@
-import { app, BrowserWindow, ipcMain, Menu, Notification, screen, session, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, Notification, screen, session, systemPreferences, type MenuItemConstructorOptions } from 'electron'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createApi, type Api } from './api'
+import { Notifier } from './notify'
+import type { NotifyType } from '../shared/types'
 import { History } from './history'
 import { Manager } from './agents/manager'
 import { dataDir, loginEnv, setDataDir } from './paths'
@@ -16,6 +18,8 @@ import type { CueEvents } from '../shared/types'
 app.setName('Cue')
 if (process.env.CUE_DATA_DIR) app.setPath('userData', process.env.CUE_DATA_DIR)
 setDataDir(app.getPath('userData'))
+// Cue restores its own tabs and cards. After a crash, macOS would otherwise block the launch with a question about reopening windows.
+if (app.isPackaged) systemPreferences.setUserDefault('ApplePersistenceIgnoreState', 'boolean', true)
 if (!app.requestSingleInstanceLock()) app.exit()
 
 const page = path.join(__dirname, '../renderer/index.html'), pageUrl = pathToFileURL(page).href
@@ -28,11 +32,13 @@ const projects = new Projects(store, p => emit('project', p))
 const terms = new Terminals(shellDir, (id, data) => emit('pty-data', { id, data }), (id, code) => emit('pty-exit', { id, code }))
 const api = createApi({ win: () => win, store, manager, projects, history: new History(store), terms, emitClis: c => emit('clis', c) })
 manager.on('card', c => emit('card', c)); manager.on('card-removed', c => emit('card-removed', c)); manager.on('log', l => emit('log', l)); manager.on('files-changed', () => void projects.refresh())
-manager.on('attention', card => {
-  if (win?.isFocused() || !store.settings().notifications || !Notification.isSupported()) return
-  const n = new Notification({ title: card.state === 'needs_me' ? 'An agent needs you' : card.state === 'failed' ? 'An agent failed' : 'An agent finished', body: `${card.model.name}: ${card.request}`.slice(0, 200), silent: true })
-  n.on('click', () => { win?.show(); win?.focus(); emit('focus-card', { id: card.id }) }); n.show()
+const notes = new Notifier({
+  settings: () => store.settings(), focused: () => !!win?.isFocused(),
+  show: g => { if (!Notification.isSupported()) return; const n = new Notification({ title: g.title, body: g.body, silent: true }); n.on('click', () => { win?.show(); win?.focus(); if (g.cardId) emit('focus-card', { id: g.cardId }) }); n.show() }
 })
+const TITLES: Partial<Record<NotifyType, string>> = { done: 'An agent finished', failed: 'An agent failed', needs_me: 'An agent needs you', stuck: 'An agent may be stuck', budget: 'An agent used 80% of its budget' }
+manager.on('attention', (card, type: NotifyType) => notes.add({ type, title: TITLES[type]!, body: `${card.model.name}: ${card.request}`.slice(0, 200), cardId: card.id }))
+manager.on('limits', l => emit('limits', l)); manager.on('limit-note', n => notes.add(n))
 
 // Every message must come from Cue's own page and match its schema.
 ipcMain.handle('cue', async (e, method: unknown, args: unknown) => {
@@ -50,7 +56,7 @@ function menu() {
     { label: 'Cue', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
     { label: 'File', submenu: [by('open-project', 'Cmd+O'), { type: 'separator' }, by('new-tab', 'Cmd+T'), by('split-right', 'Cmd+D'), by('split-down', 'Cmd+Shift+D'), by('close-pane', 'Cmd+W')] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, by('find', 'Cmd+F')] },
-    { label: 'Go', submenu: [by('point', 'Cmd+K'), by('palette', 'Cmd+P'), { type: 'separator' }, by('next-pane', 'Cmd+]'), by('next-tab', 'Cmd+Shift+]'), by('prev-tab', 'Cmd+Shift+[')] },
+    { label: 'Go', submenu: [by('point', 'Cmd+K'), by('palette', 'Cmd+P'), by('usage', 'Cmd+U'), { type: 'separator' }, by('next-pane', 'Cmd+]'), by('next-tab', 'Cmd+Shift+]'), by('prev-tab', 'Cmd+Shift+[')] },
     { label: 'View', submenu: [by('toggle-sidebar', 'Cmd+B'), by('toggle-cards', 'Cmd+J'), { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' }, { role: 'help', submenu: [by('shortcuts', 'Cmd+/')] }
   ]))
@@ -60,7 +66,7 @@ async function createWindow() {
   const s = store.get<Saved>('window', { width: 1440, height: 900 })
   const seen = s.x !== undefined && screen.getAllDisplays().some(d => s.x! < d.bounds.x + d.bounds.width - 100 && s.x! + s.width > d.bounds.x + 100 && s.y! >= d.bounds.y && s.y! < d.bounds.y + d.bounds.height - 60)
   win = new BrowserWindow({
-    width: s.width, height: s.height, ...(seen ? { x: s.x, y: s.y } : {}), minWidth: 900, minHeight: 560, backgroundColor: '#000000', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 14 }, show: false,
+    width: s.width, height: s.height, ...(seen ? { x: s.x, y: s.y } : {}), minWidth: 900, minHeight: 560, backgroundColor: '#00000000', vibrancy: 'under-window', visualEffectState: 'active', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 14 }, show: false,
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false }
   })
   if (s.max) win.maximize()
@@ -84,7 +90,7 @@ app.on('window-all-closed', () => app.quit())
 app.on('second-instance', () => { win?.show(); win?.focus() })
 void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(p === 'clipboard-sanitized-write'))
-  void loginEnv(); menu(); await manager.restore()
+  nativeTheme.themeSource = 'dark'; void loginEnv(); menu(); await manager.restore()
   const last = store.project(store.get('lastProject', '')); if (last) await projects.open(last.path).catch(() => {})
   await createWindow(); void api.detectClis.run(undefined)
 })

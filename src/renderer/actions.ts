@@ -36,6 +36,7 @@ export function run(name: string) {
   switch (name) {
     case 'point': return set({ point: !s.point && !!s.project, sheet: null })
     case 'palette': return set({ sheet: s.sheet === 'palette' ? null : 'palette' }); case 'shortcuts': return set({ sheet: s.sheet === 'shortcuts' ? null : 'shortcuts' })
+    case 'usage': return set({ sheet: s.sheet === 'usage' ? null : 'usage' })
     case 'new-tab': return newTab(); case 'split-right': return split('row'); case 'split-down': return split('col')
     case 'close-pane': return s.viewer ? closeViewer() : closePane()
     case 'next-pane': { const t = s.tabs.find(x => x.id === s.tab); if (!t) return; const l = leaves(t.root), n = l[(l.findIndex(x => x.id === s.pane) + 1) % l.length]!; set({ pane: n.id }); return focusTerm(n.id) }

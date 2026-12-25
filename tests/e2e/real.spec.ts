@@ -26,6 +26,13 @@ test('real Claude: a denied install does not happen, and Redirect continues the 
   await p.getByRole('button', { name: 'Redirect' }).click(); await p.getByLabel('New message').fill('Now add a comment line above the function in cart.js naming the package I denied.'); await p.keyboard.press('Enter'); await expect(card(p, 'done')).toContainText('cart.js', { timeout: 60_000 })
   await card(p, 'done').getByRole('button', { name: /cart\.js/ }).click(); await expect(p.locator('.ln.add', { hasText: 'left-pad' })).toBeVisible(); await c.quit()
 })
+test('real Claude: limits appear, a tiny budget pauses it safely, Continue finishes, Compact works', async () => {
+  const c = await real(), { page: p } = c; await p.evaluate(() => window.cue.invoke('saveUi', { taskBudget: 5000 })); await p.reload(); await p.waitForSelector('body[data-ready]')
+  await ask(p, 'Read cart.js, then add a one-line comment above the function saying what it does.', 'cart.js'); await expect(card(p, 'needs_me')).toContainText('Paused at its budget', { timeout: 60_000 }); await expect(p.locator('.meter [data-tone]')).toHaveCount(2); await shot(p, 'real-budget')
+  await p.evaluate(() => window.cue.invoke('saveUi', { taskBudget: 2_000_000 })); await p.getByRole('button', { name: 'Continue' }).click(); await expect(card(p, 'done')).toContainText('cart.js', { timeout: 60_000 })
+  const id = await card(p, 'done').getAttribute('data-card'); const r = await p.evaluate(id => window.cue.invoke('compact', { id }), id); expect(r.error).toBeUndefined(); await expect(card(p, 'done')).toBeVisible()
+  await p.keyboard.press('Meta+u'); await expect(p.getByRole('dialog', { name: 'Usage' })).toContainText('Resets in'); await shot(p, 'real-usage'); await c.quit()
+})
 test('real Claude: explain answers without a Keep button', async () => {
   const c = await real(), { page: p } = c; await ask(p, 'Explain what this file does', 'cart.js'); await expect(card(p, 'done')).toContainText('Answered', { timeout: 60_000 }); await expect(p.getByRole('button', { name: 'Keep' })).toHaveCount(0); await shot(p, 'real-explain'); await c.quit()
 })

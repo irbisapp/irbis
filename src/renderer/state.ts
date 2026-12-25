@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Api, ApiArgs, ApiResult } from '../main/api'
 import type { Card, CliStatus, CueEvents, ModelInfo, PaneNode, Project, Settings, TabState } from '../shared/types'
+import type { Limits } from '../shared/guard'
 import { DEFAULT_SETTINGS } from '../shared/types'
 
 declare global { interface Window { cue: { invoke(m: string, a: unknown): Promise<{ ok?: unknown; error?: string }>; on(fn: (name: string, payload: unknown) => void): () => void }; __cue?: unknown } }
@@ -14,10 +15,10 @@ export const act = <T,>(p: Promise<T>): Promise<T | undefined> => p.catch(e => {
 type Viewer = { type: 'file' | 'change'; path: string } | { type: 'log' | 'diff' | 'check'; cardId: string }
 export interface State {
   ready: boolean; project: Project | null; settings: Settings; cards: Record<string, Card>; clis: CliStatus[]; clisReady: boolean; recents: string[]
-  tabs: TabState[]; tab: string; pane: string; sheet: 'palette' | 'shortcuts' | null; viewer: Viewer | null; point: boolean; find: boolean
-  arriving: string | null; toast: { text: string; tone: 'info' | 'error' } | null; redirecting: string | null
+  tabs: TabState[]; tab: string; pane: string; limits: Limits | null; sheet: 'palette' | 'shortcuts' | 'usage' | null; viewer: Viewer | null; point: boolean; find: boolean
+  arriving: string | null; toast: { text: string; tone: 'info' | 'error' } | null; redirecting: string | null; /** The next message starts a new session with a short handoff */ fresh: boolean
 }
-let state: State = { ready: false, project: null, settings: DEFAULT_SETTINGS, cards: {}, clis: [], clisReady: false, recents: [], tabs: [], tab: '', pane: '', sheet: null, viewer: null, point: false, find: false, arriving: null, toast: null, redirecting: null }
+let state: State = { ready: false, project: null, settings: DEFAULT_SETTINGS, cards: {}, clis: [], clisReady: false, recents: [], tabs: [], tab: '', pane: '', sheet: null, viewer: null, point: false, find: false, arriving: null, toast: null, redirecting: null, fresh: false, limits: null }
 const subs = new Set<() => void>()
 export const get = () => state
 export const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach(f => f()) }

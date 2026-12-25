@@ -49,7 +49,7 @@ export function detectErrors(lines: string[]): DetectedError[] {
 
   function jest(i: number): DetectedError | null {
     // Jest: "  ● suite › name"   Vitest: " FAIL  file > suite > name"   node:test: "✖ name (1.2ms)" with a location
-    const j = at(i).match(/^\s*● (.+)$/)
+    const j = at(i).match(/^\s*● ([^●•\s].*)$/)
     const v = at(i).match(/^\s*(?:FAIL|❯ FAIL)\s+(?:\|[^|]+\|\s+)?(\S+\.[cm]?[jt]sx?)(?: > (.+))?\s*$/)
     const n = at(i).match(/^\s*✖ (.+?)(?: \([\d.]+m?s\))?\s*$/)
     if (!j && !v && !n) return null
@@ -62,7 +62,8 @@ export function detectErrors(lines: string[]): DetectedError[] {
       if (!detail && /(Error|expect|Expected)/.test(at(k))) detail = at(k).trim()
       if (at(k).trim()) end = k
     }
-    if (n && end === i) return null
+    if ((n || j) && end === i) return null
+    if (j && !detail && line === undefined) return null // a bullet, not a failing test
     if (detail) title = `${title}: ${detail}`
     return { start: i, end, tool: j ? 'Jest' : v ? 'Vitest' : 'Node test', title, file, line }
   }

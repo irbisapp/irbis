@@ -1,3 +1,5 @@
+import type { Hold, Limits } from './guard'
+
 export type Maker = 'claude' | 'openai' | 'gemini' | 'deepseek' | 'minimax' | 'other'
 export type AdapterId = 'claude' | 'codex' | 'gemini' | 'opencode' | 'fake'
 export type TaskKind = 'fix' | 'build' | 'test' | 'explain'
@@ -30,7 +32,7 @@ export interface CliStatus {
 }
 
 export type ContextItem =
-  | { type: 'error'; label: string; text: string; file?: string; line?: number; command?: string; exitCode?: number; tail: string }
+  | { type: 'error'; label: string; text: string; file?: string; line?: number; command?: string; exitCode?: number; tail: string; /** Whole output on its way in. Saved to logFile, then dropped. */ log?: string; logFile?: string }
   | { type: 'text'; label: string; text: string; command?: string }
   | { type: 'path'; label: string; path: string; dir: boolean }
   | { type: 'test'; label: string; name: string; file: string; result?: TestResult; output?: string }
@@ -66,8 +68,9 @@ export interface Question { question: string; options: { label: string; descript
 export type PendingRequest =
   | { id: string; type: 'permission'; command: string; reason?: string; risk?: string; canAlwaysAllow: boolean }
   | { id: string; type: 'question'; questions: Question[] }
+  | { id: string; type: 'pause'; why: 'budget' | 'stuck'; message: string }
 
-export interface Usage { inputTokens?: number; outputTokens?: number; costUsd?: number }
+export interface Usage { inputTokens?: number; outputTokens?: number; costUsd?: number; /** What the model is holding right now */ contextTokens?: number; contextWindow?: number }
 
 export type FailureKind = 'crash' | 'auth' | 'limit' | 'network' | 'interrupted' | 'stopped' | 'git'
 export interface Failure { kind: FailureKind; message: string; output?: string }
@@ -96,6 +99,11 @@ export interface Card {
   failure?: Failure
   conflicts?: string[]
   queuePosition?: number
+  /** Why it waits, when that is a plan limit */
+  hold?: Hold
+  /** Tokens this task may use. 0 means no limit. */
+  budget?: number
+  budgetNear?: boolean
   sessionId?: string
   canResume: boolean
   canAskPermission: boolean
@@ -138,21 +146,29 @@ export interface Project {
 
 export interface FileEntry { path: string; name: string; dir: boolean }
 
+export type NotifyType = 'done' | 'failed' | 'needs_me' | 'stuck' | 'budget' | 'limit75' | 'limit90' | 'reset'
 export interface Settings {
   agentLimit: number
   defaultModel: string | null
   fontSize: number
   notifications: boolean
+  notify: Record<NotifyType, boolean>
+  taskBudget: number
+  saver: boolean
+  /** Reset time of the limit the Saver offer was last answered for */
+  saverAnswered: number
   cuePrompt: boolean
   promptOffered: boolean
   firstRunDone: boolean
   sidebar: boolean
   cards: boolean
   cardsWidth: number
+  /** Percent of the desktop that shows through the window */
+  seeThrough: number
 }
 export const DEFAULT_SETTINGS: Settings = {
-  agentLimit: 4, defaultModel: null, fontSize: 13, notifications: true, cuePrompt: false, promptOffered: false,
-  firstRunDone: false, sidebar: true, cards: true, cardsWidth: 360
+  agentLimit: 4, defaultModel: null, fontSize: 13, notifications: true, notify: { done: true, failed: true, needs_me: true, stuck: true, budget: true, limit75: true, limit90: true, reset: true }, taskBudget: 2_000_000, saver: false, saverAnswered: 0, cuePrompt: false, promptOffered: false,
+  firstRunDone: false, sidebar: true, cards: true, cardsWidth: 360, seeThrough: 65
 }
 
 export interface SplitTask { request: string; kind: TaskKind }
@@ -182,5 +198,6 @@ export interface CueEvents {
   'preview-open': { url: string; cardId?: string }
   'console-error': { text: string; url: string }
   clis: CliStatus[]
+  limits: Limits | null
   toast: { text: string; tone: 'info' | 'error' }
 }

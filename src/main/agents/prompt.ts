@@ -1,10 +1,11 @@
 import crypto from 'node:crypto'
+import { trimOutput } from '../../shared/trim'
 import type { Card, ContextItem } from '../../shared/types'
 
 function body(i: ContextItem): string {
   switch (i.type) {
-    case 'error': return [`Error text:\n${i.text}`, i.file && `File: ${i.file}${i.line ? `:${i.line}` : ''}`, i.command && `Command: ${i.command}`, i.exitCode !== undefined && `Exit code: ${i.exitCode}`, `Last lines of output:\n${i.tail}`].filter(Boolean).join('\n\n')
-    case 'text': return [i.command && `From the command: ${i.command}`, i.text].filter(Boolean).join('\n\n')
+    case 'error': return [`Error text:\n${trimOutput(i.text)}`, i.file && `File: ${i.file}${i.line ? `:${i.line}` : ''}`, i.command && `Command: ${i.command}`, i.exitCode !== undefined && `Exit code: ${i.exitCode}`, `Output of the command, shortened:\n${trimOutput(i.tail, 400)}`, i.logFile && `Full output, if you need more: ${i.logFile}`].filter(Boolean).join('\n\n')
+    case 'text': return [i.command && `From the command: ${i.command}`, trimOutput(i.text, 400)].filter(Boolean).join('\n\n')
     case 'path': return `${i.dir ? 'Folder' : 'File'}: ${i.path}`
     case 'test': return [`Test: ${i.name}`, `File: ${i.file}`, `Last result: ${i.result?.status ?? 'not run'}`, i.output && `Output:\n${i.output}`].filter(Boolean).join('\n')
     case 'diff': return `File: ${i.file}\nLines: ${i.start} to ${i.end}\n${i.lines}`

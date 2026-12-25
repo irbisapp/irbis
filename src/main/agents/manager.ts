@@ -16,20 +16,29 @@ import { adapter } from './adapters'
 import type { AgentEvent, AgentRun } from './adapters/types'
 import { allowKey, judge, NO_PUSH_ENV } from './policy'
 import { buildPrompt } from './prompt'
+import { trimOutput } from '../../shared/trim'
 import { makerOf } from '../../shared/makers'
-import type { Card, CliStatus, ContextItem, KeepResult, LogLine, ModelInfo, PendingRequest, SplitTask, TaskKind, TossedInfo } from '../../shared/types'
+import { agentCap, budgetFor, budgetName, budgetStep, crossed, holdFor, Loop, parseLimits, type Limits } from '../../shared/guard'
+import type { Card, CliStatus, ContextItem, KeepResult, LogLine, ModelInfo, PendingRequest, SplitTask, TaskKind, TossedInfo, Usage } from '../../shared/types'
 
 interface Internal {
   root: string; project: string; worktree: string; base?: string; result?: string
   allow: string[]; paused?: boolean; next?: { message?: string; resume?: string }
+  /** Start even though a plan limit is near or reached */
+  force?: boolean
+  /** Tokens and cost of earlier sessions, and of the current one so far */
+  past?: Sum; session?: Sum
 }
-interface Agent { card: Card; in: Internal; run?: AgentRun; asks: PendingRequest[]; poll?: NodeJS.Timeout; busy: boolean; token: number; check?: Tracked; server?: Tracked | http.Server }
+interface Sum { in: number; out: number; cost: number }
+const ZERO: Sum = { in: 0, out: 0, cost: 0 }
+interface Agent { card: Card; in: Internal; run?: AgentRun; asks: PendingRequest[]; poll?: NodeJS.Timeout; busy: boolean; token: number; check?: Tracked; server?: Tracked | http.Server; loop?: Loop; pause?: { why: 'budget' | 'stuck'; message: string }; before?: Sum }
 
 const DAY = 86_400_000
 const RUNNING = new Set(['working', 'needs_me'])
 export interface StartRequest { request: string; kind: TaskKind; items: ContextItem[]; model: ModelInfo; compareId?: string }
 
-/** Events: card, card-removed, log, attention, preview, files-changed */
+const isClaude = (m: ModelInfo) => m.adapter === 'claude' || (m.adapter === 'fake' && m.maker === 'claude')
+/** Events: card, card-removed, log, attention (card, type), limits, limit-note, files-changed */
 export class Manager extends EventEmitter {
   private agents = new Map<string, Agent>()
   private logs = new Map<string, LogLine[]>()
@@ -38,13 +47,15 @@ export class Manager extends EventEmitter {
   private ports = new Set<number>()
   private closing = false
   clis: CliStatus[] = []
-  constructor(private store: Store) { super() }
+  limits: Limits | null
+  private resetTimer?: NodeJS.Timeout
+  constructor(private store: Store) { super(); this.limits = store.get<Limits | null>('limits:claude', null); this.watchReset() }
 
   /** Brings back every card. Work that was cut off is marked, and its leftover processes are ended. */
   async restore() {
     for (const { card, internal } of this.store.agents<Internal>()) {
       const a: Agent = { card, in: internal, asks: [], busy: false, token: 0 }
-      if (RUNNING.has(card.state)) {
+      if (RUNNING.has(card.state) && card.pending?.type !== 'pause') { // a paused agent has nothing running
         await killOwner(card.id) // before Resume can start a new run
         Object.assign(card, { state: 'failed', pending: undefined, action: undefined, doneAt: Date.now(), failure: { kind: 'interrupted', message: 'Cue closed while this was running.' } })
       }
@@ -68,32 +79,69 @@ export class Manager extends EventEmitter {
 
   // ---- starting ---------------------------------------------------------------------------------
 
+  /** Claude reported how much of the plan is used. */
+  private gotLimits(info: unknown) {
+    const next = parseLimits(info, Date.now(), this.limits); if (!next || next === this.limits) return
+    const lines = crossed(this.limits, next); this.limits = next; this.store.set('limits:claude', next); this.emit('limits', next); this.watchReset()
+    for (const l of lines) this.emit('limit-note', { type: l.at === 90 ? 'limit90' : 'limit75', title: `Claude is at ${l.at}% or more`, body: `${l.key === 'five' ? '5 hour' : 'Weekly'} limit` })
+    this.pump()
+  }
+  /** Wakes the queue when a limit resets. */
+  private watchReset() {
+    clearTimeout(this.resetTimer); const now = Date.now(), next = (['five', 'week'] as const).flatMap(k => { const w = this.limits?.[k]; return w?.resetsAt && w.resetsAt > now ? [{ k, w }] : [] }).sort((a, b) => a.w.resetsAt! - b.w.resetsAt!)[0]
+    if (!next) return
+    this.resetTimer = setTimeout(() => {
+      if (Date.now() >= next.w.resetsAt!) { this.emit('limits', this.limits); if (next.w.reached || (next.w.used ?? 0) >= .75) this.emit('limit-note', { type: 'reset', title: 'A Claude limit has reset', body: next.k === 'five' ? '5 hour limit' : 'Weekly limit' }) }
+      this.watchReset(); this.pump()
+    }, Math.min(next.w.resetsAt! - now + 500, 6 * 3_600_000)); this.resetTimer.unref()
+  }
+
   async start(project: { id: string; path: string }, r: StartRequest): Promise<Card> {
     const root = await repoRoot(project.path)
     if (!root && r.kind !== 'explain') throw new Error('Agents that edit files need a git repository. Open the project menu to set one up.')
     const id = crypto.randomBytes(5).toString('hex'), ad = adapter(r.model.adapter)
-    const items = r.items.map(i => { if (i.type !== 'card') return i; const o = this.agents.get(i.cardId); return { ...i, request: o?.card.request, summary: o?.card.summary ?? o?.card.answer, diff: o ? this.patchText(o) : '' } })
+    const items = r.items.map((i, n) => {
+      if (i.type === 'error' && i.log) { const { log, ...rest } = i, f = path.join(this.logDir(id), `output-${n + 1}.txt`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, redact(log)); return { ...rest, tail: trimOutput(log), logFile: f } }
+      if (i.type !== 'card') return i; const o = this.agents.get(i.cardId); return { ...i, request: o?.card.request, summary: o?.card.summary ?? o?.card.answer, diff: o ? this.patchText(o) : '' } })
     const card: Card = {
       id, projectId: project.id, compareId: r.compareId, state: 'queued', kind: r.kind, request: r.request, items, model: r.model, reported: false, files: [], overlaps: [], leftOut: [], notices: [],
-      checks: { status: 'none', warnings: [] }, canResume: !!ad?.canResume, canAskPermission: !!ad?.canAskPermission, createdAt: Date.now(), redirects: []
+      checks: { status: 'none', warnings: [] }, canResume: !!ad?.canResume, canAskPermission: !!ad?.canAskPermission, createdAt: Date.now(), redirects: [], budget: budgetFor(this.store.settings().taskBudget, this.store.settings().saver)
     }
     const a: Agent = { card, in: { root: root ?? project.path, project: project.path, worktree: path.join(dirs.worktrees(), id), allow: [] }, asks: [], busy: false, token: 0 }
     this.agents.set(id, a); this.store.decide('started', card); this.save(a); this.pump()
     return card
   }
+  private logDir(id: string) { return path.join(dirs.cards(id), 'output') }
   private running() { return [...this.agents.values()].filter(a => a.busy).length }
   pump() {
     if (this.closing) return
     const waiting = [...this.agents.values()].filter(a => a.card.state === 'queued')
-    for (const a of waiting) { if (a.in.paused) continue; if (this.running() >= this.store.settings().agentLimit) break; void this.launch(a) }
+    const s = this.store.settings(), cap = agentCap(s.agentLimit, s.saver)
+    for (const a of waiting) {
+      if (a.in.paused) continue
+      const others = [...this.agents.values()].filter(b => b.busy && isClaude(b.card.model)).length, hold = isClaude(a.card.model) && !a.in.force ? holdFor(this.limits, Date.now(), others) : null
+      if (JSON.stringify(hold) !== JSON.stringify(a.card.hold ?? null)) this.set(a, { hold: hold ?? undefined })
+      if (!hold && this.running() < cap) void this.launch(a)
+    }
     waiting.filter(a => a.card.state === 'queued').forEach((a, i) => { if (a.card.queuePosition !== i + 1) this.set(a, { queuePosition: i + 1 }) })
   }
-  startNow(id: string) { const a = this.must(id); if (a.card.state === 'queued') { a.in.paused = false; void this.launch(a) } }
+  startNow(id: string) { const a = this.must(id); if (a.card.state === 'queued') { a.in.paused = false; a.in.force = true; void this.launch(a) } }
+  setBudget(id: string, budget: number) { const a = this.must(id); this.set(a, { budget, budgetNear: budgetStep(this.used(a), budget) !== 'ok' }) }
+  /** Moves waiting or failed work to another model. Files so far stay. */
+  switchModel(id: string, model: ModelInfo) {
+    const a = this.must(id); if (a.busy || !['queued', 'failed'].includes(a.card.state)) throw new Error('Only waiting or failed work can change models.')
+    const ran = !!a.card.sessionId, ad = adapter(model.adapter)
+    a.in.next = ran ? { message: a.in.next?.message ?? 'Continue the task. Another model started it, and its files are already here.' } : a.in.next && { message: a.in.next.message }
+    this.set(a, { model, reported: false, sessionId: undefined, canResume: !!ad?.canResume, canAskPermission: !!ad?.canAskPermission, state: 'queued', failure: undefined, hold: undefined }); this.pump()
+  }
 
   private async launch(a: Agent) {
     const { card } = a, token = ++a.token, stale = () => a.token !== token
-    const next = a.in.next; a.in.next = undefined; a.in.paused = false; a.busy = true; a.asks = []
-    this.set(a, { state: 'working', action: 'Copying your files', queuePosition: undefined, startedAt: Date.now(), doneAt: undefined, failure: undefined, conflicts: undefined, pending: undefined, notices: card.notices.filter(n => n !== 'Paused when Cue closed') })
+    const next = a.in.next; a.in.next = undefined; a.in.paused = a.in.force = false; a.busy = true; a.asks = []; a.loop = new Loop(); a.pause = undefined
+    // A resumed session keeps counting. A new one starts from zero on top of what earlier ones used.
+    if (!next?.resume) { const u = card.usage; a.in.past = { in: u?.inputTokens ?? 0, out: u?.outputTokens ?? 0, cost: u?.costUsd ?? 0 }; a.in.session = ZERO }
+    a.before = a.in.session ?? ZERO
+    this.set(a, { state: 'working', action: 'Copying your files', queuePosition: undefined, startedAt: Date.now(), doneAt: undefined, failure: undefined, conflicts: undefined, pending: undefined, hold: undefined, notices: card.notices.filter(n => n !== 'Paused when Cue closed') })
     try {
       const info = await gitInfo(a.in.project); let cwd = a.in.project
       if (info.isRepo) { await this.ensureWorktree(a, info); cwd = path.join(a.in.worktree, path.relative(a.in.root, fs.realpathSync(a.in.project))) }
@@ -103,17 +151,17 @@ export class Manager extends EventEmitter {
       if (stale()) return
       const env = await this.env(a), check = this.checkCommand(a, cwd)
       const message = next?.message
-      const prompt = message !== undefined ? (next!.resume ? message : `${buildPrompt({ ...card, request: message }, { check, port: card.port })}\n\nEarlier request, already worked on in this folder: ${card.request}`) : buildPrompt(card, { check, port: card.port })
+      const prompt = message !== undefined ? (next!.resume ? message : `${buildPrompt({ ...card, request: message }, { check, port: card.port })}\n\nEarlier request, already worked on in this folder: ${card.request}${card.summary ? `\nWhat was done so far: ${card.summary}` : ''}${card.files.length ? `\nFiles changed so far: ${card.files.slice(0, 40).map(f => f.path).join(', ')}` : ''}`) : buildPrompt(card, { check, port: card.port })
       this.log(a, 'you', message ?? card.request)
       this.set(a, { action: 'Starting' })
       const ad = adapter(card.model.adapter)
       if (!ad) throw new Error(`${card.model.name} is no longer available.`)
-      a.run = ad.start({ owner: card.id, cwd, prompt, model: this.requested(a), readOnly: card.kind === 'explain', resume: next?.resume, env, images: card.items.flatMap(i => i.type === 'element' && i.screenshot ? [i.screenshot] : []) }, e => { if (!stale()) void this.handle(a, e, cwd).catch(err => this.failed(a, String(err.message ?? err))) })
+      a.run = ad.start({ owner: card.id, cwd, prompt, model: this.requested(a), readOnly: card.kind === 'explain', resume: next?.resume, env, dirs: fs.existsSync(this.logDir(card.id)) ? [this.logDir(card.id)] : [], images: card.items.flatMap(i => i.type === 'element' && i.screenshot ? [i.screenshot] : []) }, e => { if (!stale()) void this.handle(a, e, cwd).catch(err => this.failed(a, String(err.message ?? err))) })
       if (info.isRepo && card.kind !== 'explain') a.poll = setInterval(() => void this.refreshFiles(a), 2000)
     } catch (e) { if (!stale()) this.failed(a, (e as Error).message) }
   }
   private requested(a: Agent) { return a.card.model.key.slice(a.card.model.key.indexOf(':') + 1) }
-  private failed(a: Agent, message: string) { this.finish(a); this.set(a, { state: 'failed', action: undefined, pending: undefined, doneAt: Date.now(), failure: { kind: 'git', message } }); this.emit('attention', a.card); this.pump() }
+  private failed(a: Agent, message: string) { this.finish(a); this.set(a, { state: 'failed', action: undefined, pending: undefined, doneAt: Date.now(), failure: { kind: 'git', message } }); this.emit('attention', a.card, 'failed'); this.pump() }
 
   private async ensureWorktree(a: Agent, info = null as Awaited<ReturnType<typeof gitInfo>> | null) {
     if (fs.existsSync(path.join(a.in.worktree, '.git'))) return
@@ -155,19 +203,23 @@ export class Manager extends EventEmitter {
       case 'action': if (card.state === 'working') this.set(a, { action: redact(e.text) }); return
       case 'text': return this.log(a, 'text', e.text)
       case 'log': return this.log(a, e.kind, e.text)
-      case 'usage': return this.set(a, { usage: { ...card.usage, ...e.usage } })
+      case 'usage': return this.gotUsage(a, e.usage, e.scope ?? 'run')
+      case 'limits': return this.gotLimits(e.info)
+      case 'step': { const why = a.loop?.see(e.step); if (why) a.pause ??= { why: 'stuck', message: redact(why) }; return }
+      case 'boundary': if (a.pause) await this.pause(a); return
       case 'permission': {
+        if (a.pause) return this.pause(a)
         const v = judge(e.command, a.in.worktree), bare = e.command.replace(`cd ${cwd} && `, '').trim()
         if (v.action === 'block') { this.log(a, 'error', `Blocked: ${e.command}\n${v.reason}`); card.notices = [...new Set([...card.notices, `Blocked ${bare.slice(0, 80)}`])]; this.save(a); return a.run?.decide(e.id, 'deny', v.reason) }
         if (bare === this.checkCommand(a, cwd) || (!v.risk && a.in.allow.includes(allowKey(e.command)))) { this.log(a, 'info', `Allowed: ${e.command}`); return a.run?.decide(e.id, 'allow') }
         a.asks.push({ id: e.id, type: 'permission', command: redact(e.command), reason: e.reason, risk: v.risk, canAlwaysAllow: v.canAlwaysAllow && !!allowKey(e.command) }); return this.showAsk(a)
       }
       case 'question': a.asks.push({ id: e.id, type: 'question', questions: e.questions }); return this.showAsk(a)
-      case 'failed': this.finish(a); await this.takeChanges(a); this.log(a, 'error', e.failure.message); this.set(a, { state: 'failed', action: undefined, pending: undefined, doneAt: Date.now(), failure: { ...e.failure, output: e.failure.output && redact(e.failure.output) } }); this.emit('attention', card); return this.pump()
+      case 'failed': this.finish(a); await this.takeChanges(a); this.log(a, 'error', e.failure.message); this.set(a, { state: 'failed', action: undefined, pending: undefined, doneAt: Date.now(), failure: { ...e.failure, output: e.failure.output && redact(e.failure.output) } }); this.emit('attention', card, 'failed'); return this.pump()
       case 'done': return this.done(a, e.summary, cwd)
     }
   }
-  private showAsk(a: Agent) { const fresh = !a.card.pending; this.set(a, a.asks[0] ? { state: 'needs_me', pending: a.asks[0] } : { state: 'working', pending: undefined, action: 'Working' }); if (fresh && a.asks[0]) this.emit('attention', a.card) }
+  private showAsk(a: Agent) { const fresh = !a.card.pending; this.set(a, a.asks[0] ? { state: 'needs_me', pending: a.asks[0] } : { state: 'working', pending: undefined, action: 'Working' }); if (fresh && a.asks[0]) this.emit('attention', a.card, 'needs_me') }
   decide(id: string, ask: string, d: 'once' | 'agent' | 'deny') {
     const a = this.must(id), p = a.asks.find(x => x.id === ask); if (!p || p.type !== 'permission') return
     a.asks = a.asks.filter(x => x !== p)
@@ -178,6 +230,51 @@ export class Manager extends EventEmitter {
     const a = this.must(id); a.asks = a.asks.filter(x => x.id !== ask); this.log(a, 'you', Object.values(answers).join(', ')); a.run?.answer?.(ask, answers); a.card.pending = undefined; this.showAsk(a)
   }
 
+  private used(a: Agent) { return (a.card.usage?.inputTokens ?? 0) + (a.card.usage?.outputTokens ?? 0) }
+  private gotUsage(a: Agent, u: Usage, scope: 'run' | 'session') {
+    const { card } = a, past = a.in.past ?? ZERO, b = a.before ?? ZERO, sizes = this.store.get<Record<string, number>>('contextWindows', {})
+    const s: Sum = scope === 'session' ? { in: u.inputTokens ?? 0, out: u.outputTokens ?? 0, cost: u.costUsd ?? 0 } : { in: b.in + (u.inputTokens ?? 0), out: b.out + (u.outputTokens ?? 0), cost: b.cost + (u.costUsd ?? 0) }
+    a.in.session = s; if (u.contextWindow && sizes[card.model.id] !== u.contextWindow) this.store.set('contextWindows', { ...sizes, [card.model.id]: u.contextWindow })
+    const cost = past.cost + s.cost
+    this.set(a, { usage: { inputTokens: Math.max(card.usage?.inputTokens ?? 0, past.in + s.in), outputTokens: Math.max(card.usage?.outputTokens ?? 0, past.out + s.out), ...(cost ? { costUsd: Math.max(card.usage?.costUsd ?? 0, cost) } : {}), contextTokens: u.contextTokens ?? card.usage?.contextTokens, contextWindow: u.contextWindow ?? sizes[card.model.id] ?? card.usage?.contextWindow } })
+    if (!a.run) return
+    const step = budgetStep(this.used(a), card.budget ?? 0)
+    if (step !== 'ok' && !card.budgetNear) { this.set(a, { budgetNear: true }); if (step === 'near') this.emit('attention', card, 'budget') }
+    if (step === 'over') a.pause ??= { why: 'budget', message: `It used its budget of ${budgetName(card.budget!)} tokens. Its work so far is safe.` }
+  }
+  /** Stops between tool calls. Files and the session stay, so it can pick up again. */
+  private async pause(a: Agent) {
+    const p = a.pause!, r = a.run; a.pause = undefined; const token = ++a.token; clearInterval(a.poll); a.poll = undefined; a.run = undefined; a.asks = []
+    this.set(a, { action: 'Pausing' }); await r?.stop(); await killOwner(a.card.id); await this.takeChanges(a).catch(() => {}); if (a.token !== token) return
+    a.busy = false; this.log(a, 'info', `Paused. ${p.message}`)
+    this.set(a, { state: 'needs_me', action: undefined, doneAt: Date.now(), pending: { id: `pause-${Date.now()}`, type: 'pause', ...p } }); this.emit('attention', a.card, p.why === 'stuck' ? 'stuck' : 'needs_me'); this.pump()
+  }
+  async unpause(id: string, how: 'continue' | 'wrap' | 'stop') {
+    const a = this.must(id), p = a.card.pending; if (a.busy || p?.type !== 'pause') return
+    if (how === 'stop') { a.busy = true; const cwd = a.card.kind === 'explain' ? a.in.project : this.cwd(a); this.set(a, { state: 'working', action: 'Finishing up', pending: undefined }); return this.done(a, 'Stopped early. This is what it had so far.', cwd) }
+    const s = this.store.settings(), more = budgetFor(s.taskBudget, s.saver)
+    if (a.card.budget && budgetStep(this.used(a), a.card.budget) === 'over') { a.card.budget = more ? this.used(a) + Math.round(how === 'wrap' ? more / 4 : more) : 0; a.card.budgetNear = false }
+    a.in.next = { resume: a.card.canResume ? a.card.sessionId : undefined, message: how === 'wrap' ? 'Wrap up now. Do not start anything new. Leave the files in a working state, then reply with one short sentence on what is done and what is left.' : p.why === 'stuck' ? 'I paused you because you were repeating the same step. Do not repeat it. Step back and try a different approach, or say plainly what is blocking you.' : 'Continue the task from where you stopped.' }
+    this.set(a, { state: 'queued', pending: undefined }); this.pump()
+  }
+  /** Asks the CLI to shorten its own memory of the session. Only ever on request. */
+  async compact(id: string) {
+    const a = this.must(id), { card } = a, ad = adapter(card.model.adapter); if (a.busy || !card.sessionId || !isClaude(card.model) || !ad) throw new Error('This agent cannot be compacted right now.')
+    const was = { state: card.state, pending: card.pending, action: undefined, startedAt: card.startedAt, doneAt: card.doneAt }, token = ++a.token; a.busy = true; a.before = a.in.session ?? ZERO
+    this.set(a, { state: 'working', action: 'Compacting', pending: undefined })
+    try {
+      await this.ensureWorktree(a); const cwd = card.kind === 'explain' ? a.in.project : this.cwd(a), env = await this.env(a)
+      await new Promise<void>((ok, no) => {
+        const t = setTimeout(() => no(new Error('Compacting took too long.')), 180_000), end = (f: () => void) => { clearTimeout(t); f() }
+        const run: AgentRun = ad.start({ owner: id, cwd, prompt: '/compact', model: this.requested(a), readOnly: true, resume: card.sessionId, env }, e => {
+          if (e.type === 'usage') this.gotUsage(a, e.usage, e.scope ?? 'run'); if (e.type === 'limits') this.gotLimits(e.info); if (e.type === 'permission') run.decide(e.id, 'deny')
+          if (e.type === 'done') end(ok); if (e.type === 'failed') end(() => no(new Error(e.failure.message)))
+        }); a.run = run
+      })
+      if (card.usage) card.usage = { ...card.usage, contextTokens: undefined }; this.log(a, 'info', 'Compacted the session')
+    } finally { if (a.token === token) { const r = a.run; a.run = undefined; await r?.stop(); a.busy = false; this.set(a, was); this.pump() } }
+  }
+
   private async refreshFiles(a: Agent) {
     if (!a.in.base || !a.busy) return
     const names = await liveFiles(a.in.worktree, a.in.base).catch(() => null); if (!names || !a.busy) return
@@ -186,7 +283,7 @@ export class Manager extends EventEmitter {
   }
   /** Marks cards that edit the same file. A finished card counts until it is kept or tossed. */
   private overlaps(project: string) {
-    const live = [...this.agents.values()].filter(a => a.card.projectId === project && (a.busy || a.card.state === 'done'))
+    const live = [...this.agents.values()].filter(a => a.card.projectId === project && (a.busy || a.card.state === 'done' || a.card.state === 'needs_me'))
     for (const a of live) {
       const o = a.card.files.map(f => ({ file: f.path, cardIds: live.filter(b => b !== a && (!a.card.compareId || a.card.compareId !== b.card.compareId) && b.card.files.some(x => x.path === f.path)).map(b => b.card.id) })).filter(x => x.cardIds.length)
       if (JSON.stringify(o) !== JSON.stringify(a.card.overlaps)) this.set(a, { overlaps: o })
@@ -195,7 +292,7 @@ export class Manager extends EventEmitter {
   private finish(a: Agent) { clearInterval(a.poll); a.poll = undefined; a.busy = false; a.asks = []; const r = a.run; a.run = undefined; void r?.stop() }
 
   async stop(id: string) {
-    const a = this.must(id); if (!a.busy) return
+    const a = this.must(id); if (a.card.pending?.type === 'pause') return this.unpause(id, 'stop'); if (!a.busy) return
     a.token++; const r = a.run, c = a.check
     this.set(a, { action: 'Stopping' }); await Promise.all([r?.stop(), c?.stop()]); await killOwner(id)
     this.finish(a); await this.takeChanges(a)
@@ -223,12 +320,12 @@ export class Manager extends EventEmitter {
     if (card.kind === 'explain') {
       if (a.in.base) { await removeWorktree(a.in.root, a.in.worktree, dirs.worktrees()); await dropRefs(a.in.root, card.id); a.in.base = undefined }
       if (a.token !== token) return
-      a.busy = false; this.set(a, { state: 'done', action: undefined, pending: undefined, answer: redact(summary), doneAt: Date.now() }); this.emit('attention', card); return this.pump()
+      a.busy = false; this.set(a, { state: 'done', action: undefined, pending: undefined, answer: redact(summary), doneAt: Date.now() }); this.emit('attention', card, 'done'); return this.pump()
     }
     await this.takeChanges(a); if (a.token !== token) return
     this.set(a, { state: 'working', pending: undefined, summary: redact(firstLine(summary)) }); this.overlaps(card.projectId)
     await this.check(a, cwd, false); if (a.token !== token) return
-    a.busy = false; this.set(a, { state: 'done', action: undefined, doneAt: Date.now() }); this.overlaps(card.projectId); this.emit('attention', card); this.pump()
+    a.busy = false; this.set(a, { state: 'done', action: undefined, doneAt: Date.now() }); this.overlaps(card.projectId); this.emit('attention', card, 'done'); this.pump()
   }
   private checkCommand(a: Agent, cwd: string) { return this.store.project(a.card.projectId)?.check_command || detectCheck(cwd) }
 
@@ -284,17 +381,23 @@ export class Manager extends EventEmitter {
     if (a.card.startedAt) { if (a.card.state !== 'kept') this.store.decide('tossed', a.card); this.store.saveAgent(a.card, a.in, Date.now()) } else await this.purge(id)
     this.emit('card-removed', { id }); this.overlaps(a.card.projectId); this.pump()
   }
+  /** Puts away an answered question. Nothing was changed, so it counts as neither kept nor tossed. */
+  async dismiss(id: string) {
+    const a = this.must(id); if (a.card.state !== 'done' || a.card.kind !== 'explain') throw new Error('Only an answered question can be put away.')
+    this.agents.delete(id); this.store.saveAgent(a.card, a.in, Date.now()); this.emit('card-removed', { id }); this.pump()
+  }
   tossed(project: string): TossedInfo[] { return this.store.agents<Internal>(true).filter(t => t.card.projectId === project && t.card.files.length).map(t => ({ id: t.card.id, request: t.card.request, model: t.card.model, tossedAt: t.tossedAt!, files: t.card.files.length })).reverse() }
   recover(id: string) {
     const t = this.store.agents<Internal>(true).find(x => x.card.id === id); if (!t) throw new Error('That change is no longer saved.')
     const a: Agent = { card: { ...t.card, state: 'done', failure: undefined, pending: undefined, action: undefined, overlaps: [], decidedAt: undefined }, in: { ...t.internal, base: undefined, result: undefined }, asks: [], busy: false, token: 0 }
     this.agents.set(id, a); this.save(a)
   }
-  redirect(id: string, message: string) {
-    const a = this.must(id); if (a.busy || !['done', 'failed'].includes(a.card.state)) throw new Error('Wait for this agent to finish first.')
+  redirect(id: string, message: string, fresh = false) {
+    const a = this.must(id); if (a.busy || !(['done', 'failed'].includes(a.card.state) || a.card.pending?.type === 'pause')) throw new Error('Wait for this agent to finish first.')
     this.store.decide('redirected', a.card); void this.stopServer(a)
-    a.in.next = { message, resume: a.card.canResume ? a.card.sessionId : undefined }
-    a.card.redirects.push(message); this.set(a, { state: 'queued', checks: { status: 'none', warnings: [] }, answer: undefined }); this.pump()
+    a.in.next = { message, resume: a.card.canResume && !fresh ? a.card.sessionId : undefined }
+    const s = this.store.settings(), more = budgetFor(s.taskBudget, s.saver); a.card.budget = a.card.budget && more ? this.used(a) + more : 0; a.card.budgetNear = false
+    a.card.redirects.push(message); this.set(a, { state: 'queued', pending: undefined, usage: fresh && a.card.usage ? { ...a.card.usage, contextTokens: undefined } : a.card.usage, checks: { status: 'none', warnings: [] }, answer: undefined }); this.pump()
   }
   /** Same session, picking up where it was cut off. */
   resume(id: string) { const a = this.must(id); if (a.busy || !a.card.sessionId) return; a.in.next = { message: 'You were interrupted. Continue the task from where you stopped.', resume: a.card.sessionId }; this.set(a, { state: 'queued' }); this.pump() }
@@ -366,7 +469,7 @@ export class Manager extends EventEmitter {
     return list.filter(t => typeof t?.request === 'string').slice(0, 8).map(t => ({ request: t.request, kind: ['fix', 'build', 'test', 'explain'].includes(t.kind) ? t.kind : 'build' }))
   }
 
-  async shutdown() { this.closing = true; for (const a of this.agents.values()) { clearInterval(a.poll); a.token++ } await Promise.all([...this.agents.values()].flatMap(a => [a.run?.stop(), a.check?.stop(), this.stopServer(a)])) }
+  async shutdown() { this.closing = true; clearTimeout(this.resetTimer); for (const a of this.agents.values()) { clearInterval(a.poll); a.token++ } await Promise.all([...this.agents.values()].flatMap(a => [a.run?.stop(), a.check?.stop(), this.stopServer(a)])) }
   async clearAll() { for (const a of [...this.agents.values()]) { a.token++; this.finish(a); await this.stopServer(a); await killOwner(a.card.id); if (fs.existsSync(a.in.worktree)) await removeWorktree(a.in.root, a.in.worktree, dirs.worktrees()); await dropRefs(a.in.root, a.card.id) } this.agents.clear() }
 }
 const firstLine = (s: string) => { const l = s.split('\n').map(x => x.replace(/^[#>*\-\s]+|\*\*|`/g, '').trim()).find(Boolean) ?? 'Finished without a summary'; return l.length > 240 ? l.slice(0, 239) + '…' : l }

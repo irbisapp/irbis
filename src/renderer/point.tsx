@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { kindOf, suggest } from '../shared/suggest'
 import type { ContextItem, ModelInfo } from '../shared/types'
+import { isSimple, lighter } from '../shared/guard'
 import { Logo, Model } from './icons'
 import { act, call, get, leaves, models, set, use } from './state'
 import { focusTerm, spots, term } from './term'
@@ -64,25 +65,28 @@ function Say({ items, rect, close }: { items: ContextItem[]; rect: DOMRect; clos
   const list = use(models), ready = use(s => s.clisReady), wanted = use(s => s.settings.defaultModel), recents = use(s => s.recents), hint = use(s => s.clis.find(c => !c.signedIn))
   const [text, setText] = useState(''), [key, setKey] = useState(wanted), [menu, setMenu] = useState(false), [sug, setSug] = useState(-1), [rec, setRec] = useState(-1), [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null), [pos, setPos] = useState({ left: rect.x, top: rect.bottom + 8 })
-  const model: ModelInfo | undefined = list.find(m => m.key === key) ?? list[0], ideas = suggest(items)
+  // Saver mode suggests a lighter model for simple tasks. Tab or the menu still wins.
+  const saver = use(s => s.settings.saver), [chosen, setChosen] = useState(false), base: ModelInfo | undefined = list.find(m => m.key === key) ?? list[0]
+  const pickFor = (t: string) => (saver && !chosen && isSimple(t, kindOf(t)) && lighter(list, base)) || base
+  const model = pickFor(text), ideas = suggest(items)
   useEffect(() => { input.current?.focus() }, [items.length])
   useLayoutEffect(() => {
     const b = box.current!.getBoundingClientRect(), left = Math.max(16, Math.min(rect.x, innerWidth - b.width - 16)), below = rect.bottom + 8
     setPos({ left, top: below + b.height < innerHeight - 16 ? below : rect.top - b.height - 8 > 48 ? rect.top - b.height - 8 : innerHeight - b.height - 24 })
   }, [rect, menu, items.length])
   async function go(request: string) {
-    if (!request.trim() || !model || busy) return
+    const model = pickFor(request); if (!request.trim() || !model || busy) return
     setBusy(true)
     try {
-      const card = await call('start', { request: request.trim(), kind: kindOf(request), items: items as never, model: model.key })
-      set({ recents: [request, ...get().recents.filter(r => r !== request)], arriving: card.id, cards: { ...get().cards, [card.id]: get().cards[card.id] ?? card }, settings: { ...get().settings, defaultModel: model.key } })
+      const card = await call('start', { request: request.trim(), kind: kindOf(request), items: items as never, model: model.key, keepDefault: model !== base })
+      set({ recents: [request, ...get().recents.filter(r => r !== request)], arriving: card.id, cards: { ...get().cards, [card.id]: get().cards[card.id] ?? card }, settings: { ...get().settings, defaultModel: base!.key } })
       close(); fly(rect, card.id)
     } catch (e) { setBusy(false); void act(Promise.reject(e)) }
   }
   const down = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'Enter' && !e.shiftKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); void go(text) }
-    else if (e.key === 'Tab' && !e.shiftKey && list.length) { e.preventDefault(); setKey(list[(list.indexOf(model!) + 1) % list.length]!.key) }
+    else if (e.key === 'Tab' && !e.shiftKey && list.length) { e.preventDefault(); setChosen(true); setKey(list[(list.indexOf(model!) + 1) % list.length]!.key) }
     else if (e.key === 'ArrowDown' && !e.shiftKey) { e.preventDefault(); const n = (sug + 1) % ideas.length; setSug(n); setText(ideas[n]!) }
     else if (e.key === 'ArrowUp' && !e.shiftKey && recents.length) { e.preventDefault(); const n = Math.min(rec + 1, recents.length - 1); setRec(n); setText(recents[n]!) }
   }
@@ -90,11 +94,11 @@ function Say({ items, rect, close }: { items: ContextItem[]; rect: DOMRect; clos
     <div className="ctx dim cut">{items.length > 1 ? `${items.length} items: ` : ''}{items.map(i => i.label).join(', ')}</div>
     <div className="sayin">
       <input ref={input} value={text} onChange={e => { setText(e.target.value); setSug(-1); setRec(-1) }} onKeyDown={down} placeholder="What should happen?" aria-label="Request" disabled={busy} />
-      {model ? <button className="modelpick" onClick={() => setMenu(!menu)} aria-label={`Model: ${model.name}`} aria-expanded={menu}><Logo maker={model.maker} size={16} />{model.name}</button>
+      {model ? <button className="modelpick" onClick={() => setMenu(!menu)} aria-label={`Model: ${model.name}`} aria-expanded={menu}><Logo maker={model.maker} size={16} />{model.name}{model !== base && <span className="dim">Saver</span>}</button>
         : <span className="dim" style={{ fontSize: 12, paddingRight: 12 }}>{ready ? hint?.hint ?? 'No agent is ready' : 'Finding models…'}</span>}
       <button className="btn main" disabled={!text.trim() || !model || busy} onClick={() => void go(text)}>Start</button>
     </div>
-    {menu ? <div className="menu" role="listbox" aria-label="Models">{list.map(m => <button key={m.key} role="option" aria-selected={m === model} className={m === model ? 'on' : ''} onClick={() => { setKey(m.key); setMenu(false); input.current?.focus() }}><span className="grow"><Model model={m} size={20} /></span><span className="dim" style={{ fontSize: 12 }}>{m.billing === 'subscription' ? 'Your plan' : m.billing === 'per-use' ? 'Billed per use' : m.billing === 'free' ? 'Free' : 'Billing: check provider'}</span></button>)}</div>
+    {menu ? <div className="menu" role="listbox" aria-label="Models">{list.map(m => <button key={m.key} role="option" aria-selected={m === model} className={m === model ? 'on' : ''} onClick={() => { setChosen(true); setKey(m.key); setMenu(false); input.current?.focus() }}><span className="grow"><Model model={m} size={20} /></span><span className="dim" style={{ fontSize: 12 }}>{m.billing === 'subscription' ? 'Your plan' : m.billing === 'per-use' ? 'Billed per use' : m.billing === 'free' ? 'Free' : 'Billing: check provider'}</span></button>)}</div>
       : <div className="chips">{ideas.map((s, i) => <button key={s} className={`chip ${i === sug ? 'on' : ''}`} onClick={() => void go(s)}>{s}</button>)}</div>}
   </div>
 }

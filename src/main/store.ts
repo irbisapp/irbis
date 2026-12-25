@@ -25,7 +25,7 @@ export class Store {
 
   get<T>(key: string, fallback: T): T { const r = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined; return r ? JSON.parse(r.value) : fallback }
   set(key: string, v: unknown) { this.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(v)) }
-  settings(): Settings { return { ...DEFAULT_SETTINGS, ...this.get<Partial<Settings>>('settings', {}) } }
+  settings(): Settings { const s = this.get<Partial<Settings>>('settings', {}); return { ...DEFAULT_SETTINGS, ...s, notify: { ...DEFAULT_SETTINGS.notify, ...s.notify } } }
   saveSettings(p: Partial<Settings>): Settings { const s = { ...this.settings(), ...p }; this.set('settings', s); return s }
   tabs(project: string) { return this.get<{ tabs: TabState[]; active: string } | null>(`tabs:${project}`, null) }
 

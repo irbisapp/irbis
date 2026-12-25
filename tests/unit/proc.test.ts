@@ -13,3 +13,9 @@ test('cleaning up one run never touches the next run of the same card', async ()
 test('ending a card by owner covers every run, and only that card', async () => {
   const a = start('card2', 'sleep 98713'), b = start('card22', 'sleep 98714'); await wait(400); await killOwner('card2'); expect(count('98713')).toBe(0); expect(count('98714')).toBe(1); await a.stop(); await b.stop(); expect(count('98714')).toBe(0)
 })
+test('a process that keeps starting others leaves none behind', async () => {
+  for (let i = 0; i < 4; i++) {
+    const a = new Tracked(process.execPath, ['-e', `setInterval(()=>require('child_process').spawn('/bin/sleep',['98715'],{detached:true,stdio:'ignore'}).unref(),15)`], { env: process.env, stdio: 'ignore' }, `card3${i}`); await wait(350)
+    await (i % 2 ? a.stop() : killOwner(`card3${i}`)); await wait(100); const left = execFileSync('/bin/ps', ['-axo', 'pid=,command=']).toString().split('\n').filter(l => /^\s*\d+ \/bin\/sleep 98715$/.test(l)); left.forEach(l => process.kill(parseInt(l, 10))); expect(left).toEqual([])
+  }
+})

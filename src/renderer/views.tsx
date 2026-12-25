@@ -5,7 +5,8 @@ import { POINT_KEYS, SAY_KEYS, SHORTCUTS } from '../shared/shortcuts'
 import { Icon } from './icons'
 import { closeViewer, focusCard, openProject, run } from './actions'
 import { pointable } from './point'
-import { act, call, get, on, set, setTabs, sorted, use } from './state'
+import { act, call, get, on, saveUi, set, setTabs, sorted, use } from './state'
+import { UsagePanel } from './usage'
 import { attach, fit, focusTerm, term } from './term'
 
 export function VList({ n, size, row, stick, label }: { n: number; size: number; row: (i: number) => ReactNode; stick?: boolean; label: string }) {
@@ -104,7 +105,8 @@ export function Sheet() {
   useEffect(() => ref.current?.querySelector<HTMLElement>('input, .keys')?.focus(), [kind])
   const close = () => { set({ sheet: null }); focusTerm() }
   if (kind === 'shortcuts') return <div className="sheet" ref={ref} onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => e.key === 'Escape' && close()}><div role="dialog" aria-label="Shortcuts"><h2>Shortcuts</h2><div className="keys" tabIndex={0}>{([['Everywhere', SHORTCUTS.map(s => [s.keys, s.label])], ['Pointing', POINT_KEYS], ['Saying', SAY_KEYS]] as [string, string[][]][]).map(([h, l]) => <section key={h}><h3>{h}</h3>{l.map(([k, t]) => <div key={k}><span>{t}</span><span className="dim">{k}</span></div>)}</section>)}</div></div></div>
-  const all = [...SHORTCUTS.filter(s => s.command && s.command !== 'palette').map(s => ({ label: s.label, hint: s.keys, go: () => run(s.command!) })), { label: 'Check agent sign-in again', hint: '', go: () => void act(call('detectClis')) }, ...cards.map(c => ({ label: `Go to: ${c.request}`, hint: '', go: () => focusCard(c.id) }))]
+  if (kind === 'usage') return <div className="sheet" ref={ref} onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => e.key === 'Escape' && close()}><UsagePanel /></div>
+  const all = [...SHORTCUTS.filter(s => s.command && s.command !== 'palette').map(s => ({ label: s.label, hint: s.keys, go: () => run(s.command!) })), ...[['More see-through', 15], ['Less see-through', -15]].map(([label, d]) => ({ label: label as string, hint: `${get().settings.seeThrough}%`, go: () => saveUi({ seeThrough: Math.max(0, Math.min(90, get().settings.seeThrough + (d as number))) }) })), { label: 'Check agent sign-in again', hint: '', go: () => void act(call('detectClis')) }, ...cards.map(c => ({ label: `Go to: ${c.request}`, hint: '', go: () => focusCard(c.id) }))]
   const hits = all.filter(a => q.toLowerCase().split(/\s+/).every(w => a.label.toLowerCase().includes(w))), n = Math.min(i, hits.length - 1)
   const go = (h?: (typeof all)[number]) => { if (h) { set({ sheet: null }); focusTerm(); h.go() } }
   return <div className="sheet" ref={ref} onMouseDown={e => e.target === e.currentTarget && close()}><div role="dialog" aria-label="Command palette"><input className="q" aria-label="Find an action" placeholder="Find an action" value={q} onChange={e => { setQ(e.target.value); setI(0) }} onKeyDown={e => { if (e.key === 'Escape') close(); if (e.key === 'ArrowDown') { e.preventDefault(); setI(Math.min(n + 1, hits.length - 1)) } if (e.key === 'ArrowUp') { e.preventDefault(); setI(Math.max(0, n - 1)) } if (e.key === 'Enter') go(hits[n]) }} />

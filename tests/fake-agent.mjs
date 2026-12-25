@@ -9,7 +9,7 @@ out({ type: 'session', id: resume || `fake-${process.pid}` }); out({ type: 'mode
 if (p.includes('CUE_ONESHOT_COMMAND')) { out({ type: 'done', summary: 'echo drafted-by-cue' }); process.exit() }
 if (p.includes('CUE_ONESHOT_SPLIT')) { out({ type: 'done', summary: '[{"request":"[write s1.txt one] first part","kind":"build"},{"request":"[write s2.txt two] second part","kind":"build"},{"request":"third part","kind":"build"}]' }); process.exit() }
 const req = p.split('# Context I pointed at')[0].split('# How to work')[0]
-let n = 0, summary = 'Made the change'
+let used = 0, n = 0, summary = 'Made the change'
 for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   const [f, ...rest] = a.split(' '), text = rest.join(' ').replaceAll('\\n', '\n'); out({ type: 'action', text: `${d} ${f}` }); out({ type: 'log', kind: 'tool', text: `${d} ${a}` })
   if (d === 'write') { if (mode === 'rw') { fs.mkdirSync(path.dirname(path.resolve(f)), { recursive: true }); fs.writeFileSync(f, text + '\n') } }
@@ -22,6 +22,11 @@ for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   if (d === 'say') { summary = a; out({ type: 'text', text: a }) }
   if (d === 'model') out({ type: 'model', id: f })
   if (d === 'flood') for (let i = 0; i < +f; i++) { out({ type: 'log', kind: 'output', text: `line ${i} ${'x'.repeat(80)}` }); if (i % 20 === 0) await new Promise(r => setTimeout(r, 10)) }
+  const pause = async () => { out({ type: 'boundary' }); await new Promise(r => setTimeout(r, 400)) }
+  if (d === 'run') { out({ type: 'step', step: { kind: 'command', key: f, label: f, failed: text === '1' } }); await pause() }
+  if (d === 'edit') { out({ type: 'step', step: { kind: 'edit', key: a, label: `Edit ${f}`, failed: false } }); await pause() }
+  if (d === 'tokens') { used = +f; out({ type: 'usage', usage: { inputTokens: used, outputTokens: 0, contextTokens: +(rest[0] ?? 0) || undefined, contextWindow: +(rest[1] ?? 0) || undefined } }); await pause() }
+  if (d === 'limits') { const at = Math.floor(Date.now() / 1000) + +(rest[1] ?? 3600), five = +f, week = +(rest[0] ?? 0); out({ type: 'limits', info: { status: five >= 1 ? 'rejected' : 'allowed', rateLimitType: 'five_hour', resetsAt: at, unifiedWindows: { five_hour: { utilization: five, resetsAt: at, status: five >= 1 ? 'rejected' : 'allowed' }, seven_day: { utilization: week, resetsAt: at + 86400, status: 'allowed' } } } }) }
   if (d === 'fail') { process.stderr.write(a); process.exit(3) }
 }
-out({ type: 'usage', usage: { inputTokens: 1200, outputTokens: 80 } }); out({ type: 'done', summary }); setTimeout(() => process.exit(), 20)
+out({ type: 'usage', usage: { inputTokens: used || 1200, outputTokens: 80 } }); out({ type: 'done', summary }); setTimeout(() => process.exit(), 20)

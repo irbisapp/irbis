@@ -18,8 +18,8 @@ const v = (n: string) => getComputedStyle(document.documentElement).getPropertyV
 export function ensure(id: string, cwd?: string): Term {
   const had = terms.get(id); if (had) return had
   const x = new Terminal({
-    fontFamily: "'Geist Mono', 'GeistMono Nerd Font Mono', 'GeistMono Nerd Font', 'Symbols Nerd Font Mono', 'Symbols Nerd Font', 'MesloLGS NF', 'Hack Nerd Font', 'JetBrainsMono Nerd Font', Menlo, monospace", fontSize: get().settings.fontSize, lineHeight: 1.25, scrollback: 10_000, cursorBlink: true, allowProposedApi: true, macOptionIsMeta: true,
-    theme: { background: v('--bg'), foreground: v('--text'), cursor: v('--text'), cursorAccent: '#000', selectionBackground: '#3a3a3a', black: '#1F1F1F', red: v('--red'), green: v('--green'), yellow: v('--yellow'), blue: v('--blue'), magenta: v('--magenta'), cyan: v('--cyan'), white: '#D4D4D4', brightBlack: '#6A6A6A', brightRed: v('--red'), brightGreen: v('--green'), brightYellow: v('--yellow'), brightBlue: v('--blue'), brightMagenta: v('--magenta'), brightCyan: v('--cyan'), brightWhite: '#FFFFFF' }
+    fontFamily: "'Geist Mono', 'GeistMono Nerd Font Mono', 'GeistMono Nerd Font', 'Symbols Nerd Font Mono', 'Symbols Nerd Font', 'MesloLGS NF', 'Hack Nerd Font', 'JetBrainsMono Nerd Font', Menlo, monospace", fontSize: get().settings.fontSize, lineHeight: 1.25, scrollback: 10_000, cursorBlink: true, allowProposedApi: true, allowTransparency: true, macOptionIsMeta: true,
+    theme: { background: '#00000000', foreground: v('--text'), cursor: v('--text'), cursorAccent: '#000', selectionBackground: '#FFFFFF38', black: '#1F1F1F', red: v('--red'), green: v('--green'), yellow: v('--yellow'), blue: v('--blue'), magenta: v('--magenta'), cyan: v('--cyan'), white: '#D4D4D4', brightBlack: '#8C8C8C', brightRed: v('--red'), brightGreen: v('--green'), brightYellow: v('--yellow'), brightBlue: v('--blue'), brightMagenta: v('--magenta'), brightCyan: v('--cyan'), brightWhite: '#FFFFFF' }
   })
   const el = document.createElement('div'); el.className = 'host'
   const t: Term = { id, x, el, fit: new FitAddon(), search: new SearchAddon(), blocks: [], cwd, opened: false }
@@ -74,6 +74,9 @@ function lines(t: Term, from: number, to: number) {
 const blockAt = (t: Term, row: number) => t.blocks.findLast(b => b.start.line <= row && (!b.end || b.end.line >= row))
 function tailOf(t: Term, b: Block | undefined, row: number) { const b2 = t.x.buffer.active, end = b?.end ? b.end.line : b ? b2.baseY + b2.cursorY + 1 : row + 40; return lines(t, Math.max(b?.start.line ?? 0, end - 100), end).text.join('\n').trimEnd() }
 
+/** Everything the command printed, cut in the middle only when very long. */
+function whole(t: Term, b?: Block) { if (!b) return undefined; const s = lines(t, Math.max(0, b.start.line), b.end ? b.end.line : t.x.buffer.active.length).text.join('\n').trimEnd(); return s.length > 90_000 ? `${s.slice(0, 40_000)}\n[cut]\n${s.slice(-49_000)}` : s }
+
 export interface Spot { item: ContextItem; rect: DOMRect; order: number }
 /** Everything on screen in this terminal that can be pointed at. */
 export function spots(t: Term): Spot[] {
@@ -87,14 +90,14 @@ export function spots(t: Term): Spot[] {
   }
   // Read a little beyond the screen, so an error that starts above it is still whole.
   const seen = lines(t, top - 150, bottom)
-  // An error never runs past the end of its command into the prompt or the next command.
-  const ends = new Set(t.blocks.flatMap(b => b.end ? [b.end.line] : [])), parts: number[] = [0]
+  // An error stays inside its own command, away from prompts, greetings and other commands.
+  const ends = new Set(t.blocks.flatMap(b => [b.start.line, ...(b.end ? [b.end.line] : [])])), parts: number[] = [0]
   seen.rows.forEach(([a], i) => { if (i && ends.has(a)) parts.push(i) })
   const found = parts.flatMap((from, i) => detectErrors(seen.text.slice(from, parts[i + 1])).map(e => ({ ...e, start: e.start + from, end: e.end + from })))
   for (const e of found) {
     const a = seen.rows[e.start]![0], z = seen.rows[e.end]![1]; if (z < top || a >= bottom) continue
     const b = blockAt(t, a)
-    out.push({ item: { type: 'error', label: `${e.tool}: ${label(e.title)}`, text: seen.text.slice(e.start, e.end + 1).join('\n').slice(0, 90_000), file: e.file, line: e.line, command: b?.command, exitCode: b?.exitCode, tail: tailOf(t, b, z).slice(0, 90_000) }, rect: rect(a, z), order: 1 + (bottom - z) })
+    out.push({ item: { type: 'error', label: `${e.tool}: ${label(e.title)}`, text: seen.text.slice(e.start, e.end + 1).join('\n').slice(0, 90_000), file: e.file, line: e.line, command: b?.command, exitCode: b?.exitCode, tail: tailOf(t, b, z).slice(0, 90_000), log: whole(t, b) }, rect: rect(a, z), order: 1 + (bottom - z) })
   }
   return out
 }

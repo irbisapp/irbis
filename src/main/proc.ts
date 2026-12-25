@@ -57,7 +57,10 @@ async function killAll(family: Map<number, string>, pgid: number | null, mark: s
     return [...out].filter(p => byPid.has(p))
   }
   const send = (pids: number[], s: NodeJS.Signals) => pids.forEach(p => { try { process.kill(p, s) } catch { /* already gone */ } })
-  let t = await targets(); send(t, 'SIGTERM')
+  // Freeze first. Otherwise a process started between listing and killing would get away.
+  let t = await targets(); const frozen = new Set<number>()
+  for (let i = 0; i < 8; i++) { const fresh = t.filter(p => !frozen.has(p)); if (!fresh.length) break; send(fresh, 'SIGSTOP'); fresh.forEach(p => frozen.add(p)); t = await targets() }
+  send(t, 'SIGTERM'); send(t, 'SIGCONT')
   for (let i = 0; i < 40 && t.length; i++) { await new Promise(r => setTimeout(r, 50)); t = await targets(); if (i === 12) send(t, 'SIGKILL') }
 }
 export const stopEverything = () => Promise.all([...live].map(t => t.stop()))

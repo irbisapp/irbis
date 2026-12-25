@@ -14,7 +14,7 @@ export async function open(dir = repo(BUGGY), o: { data?: string; home?: string;
   if (!o.home) write(home, '.zshrc', "PROMPT='%% '\nexport FROM_MY_ZSHRC=yes\n")
   const env = { ...process.env, HOME: home, SHELL: '/bin/zsh', CUE_DATA_DIR: data, CUE_FAKE_AGENT: path.join(APP, 'tests/fake-agent.mjs'), CUE_FAKE_NODE: process.execPath, CUE_FAKE_DIR: fake, CUE_HIDDEN: '1', ...o.env } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
-  const app = await _electron.launch(process.env.CUE_APP ? { executablePath: process.env.CUE_APP, env } : { args: [APP], env, cwd: APP }), proc = app.process(), page = await app.firstWindow()
+  const app = await _electron.launch(process.env.CUE_APP ? { executablePath: process.env.CUE_APP, env } : { args: [APP, '-ApplePersistenceIgnoreState', 'YES'], env, cwd: APP }), proc = app.process(), page = await app.firstWindow()
   page.setDefaultTimeout(8000)
   page.on('pageerror', e => console.log('PAGE ERROR', e.message))
   if (o.size) await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]!.setContentSize(s[0]!, s[1]!), o.size)

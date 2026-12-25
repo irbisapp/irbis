@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { exec } from '../../exec'
@@ -5,6 +6,7 @@ import { loginEnv, which } from '../../paths'
 import { Tracked } from '../../proc'
 import { explainFailure } from '../failures'
 import type { CliStatus, ModelInfo, Question } from '../../../shared/types'
+import type { Step } from '../../../shared/guard'
 import { jsonLines, relTo, short } from './lines'
 import type { AgentAdapter } from './types'
 
@@ -36,6 +38,7 @@ export const claude: AgentAdapter = {
 
   start(o, on) {
     const stderr: string[] = [], pending = new Map<string, any>()
+    const calls = new Map<string, Omit<Step, 'failed'>>(), seen = new Map<string, any>()
     let last = '', finished = false, stopped = false, run: Tracked | null = null, model = ''
     const send = (m: unknown) => run?.child.stdin?.writable && run.child.stdin.write(JSON.stringify(m) + '\n')
     const reply = (id: string, response: unknown) => { pending.delete(id); send({ type: 'control_response', response: { subtype: 'success', request_id: id, response } }) }
@@ -47,7 +50,7 @@ export const claude: AgentAdapter = {
       if (!bin) return fail('Claude Code is not installed')
       const memory = ['CLAUDE.md', '.claude/CLAUDE.md'].map(f => path.join(o.cwd, f)).filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8').slice(0, 40_000)).join('\n\n')
       const args = [...COMMON, '--tools', o.readOnly ? READ_TOOLS : TOOLS, '--permission-mode', o.readOnly ? 'manual' : 'acceptEdits', '--disallowedTools', 'Bash(git push *)',
-        ...(o.model && o.model !== 'default' ? ['--model', o.model] : []), ...(o.resume ? ['--resume', o.resume] : []), ...(memory ? ['--append-system-prompt', `Project instructions from CLAUDE.md:\n\n${memory}`] : [])]
+        ...(o.model && o.model !== 'default' ? ['--model', o.model] : []), ...(o.resume ? ['--resume', o.resume] : []), ...(o.dirs?.length ? ['--add-dir', ...o.dirs] : []), ...(memory ? ['--append-system-prompt', `Project instructions from CLAUDE.md:\n\n${memory}`] : [])]
       run = new Tracked(bin, args, { cwd: o.cwd, env: o.env }, o.owner)
       run.child.stdin?.on('error', () => { /* reported through exit */ })
       run.child.stderr?.on('data', d => { stderr.push(String(d)) })
@@ -64,9 +67,14 @@ export const claude: AgentAdapter = {
       if (m.type === 'assistant' && !m.parent_tool_use_id) {
         const id = m.message?.model
         if (id && id !== '<synthetic>' && id !== model) { model = id; on({ type: 'model', id }) }
+        // Parallel tool calls repeat the same message, so each id counts once.
+        if (m.message?.id && m.message.usage) {
+          seen.set(m.message.id, m.message.usage); const now = tokens(m.message.usage), all = [...seen.values()].map(tokens)
+          on({ type: 'usage', scope: 'run', usage: { inputTokens: all.reduce((t, x) => t + x.in, 0), outputTokens: all.reduce((t, x) => t + x.out, 0), contextTokens: now.in + now.out } })
+        }
         for (const b of m.message?.content ?? []) {
           if (b.type === 'text' && b.text.trim()) { last = b.text; on({ type: 'text', text: b.text }) }
-          if (b.type === 'tool_use') { const t = describe(b.name, b.input, o.cwd); on({ type: 'action', text: t.action }); on({ type: 'log', kind: 'tool', text: t.log }) }
+          if (b.type === 'tool_use') { const t = describe(b.name, b.input, o.cwd); on({ type: 'action', text: t.action }); on({ type: 'log', kind: 'tool', text: t.log }); calls.set(b.id, step(b.name, b.input, t.log)) }
         }
         return
       }
@@ -74,6 +82,8 @@ export const claude: AgentAdapter = {
         for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === 'tool_result') {
           const t = typeof b.content === 'string' ? b.content : (b.content ?? []).map((x: any) => x.text ?? '').join('\n')
           if (t.trim()) on({ type: 'log', kind: b.is_error ? 'error' : 'output', text: t.slice(0, 8000) })
+          const c = calls.get(b.tool_use_id); if (c) { calls.delete(b.tool_use_id); on({ type: 'step', step: { ...c, failed: !!b.is_error } }) }
+          if (!calls.size) on({ type: 'boundary' })
         }
         return
       }
@@ -87,10 +97,13 @@ export const claude: AgentAdapter = {
         const command = tool === 'Bash' ? input.command : describe(tool, input, o.cwd).log
         return on({ type: 'permission', id: m.request_id, command, reason: m.request.description ?? input.description })
       }
+      if (m.type === 'rate_limit_event') return on({ type: 'limits', info: m.rate_limit_info })
       if (m.type === 'control_cancel_request') { pending.delete(m.request_id); return }
       if (m.type === 'result' || (m.stop_reason && m.modelUsage)) {
-        const u = m.usage ?? {}
-        on({ type: 'usage', usage: { inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), outputTokens: u.output_tokens, costUsd: m.total_cost_usd } })
+        // modelUsage and the cost cover the whole session, even after a resume. usage covers only this run.
+        const per = Object.entries((m.modelUsage ?? {}) as Record<string, any>), sum = (f: (x: any) => number | undefined) => per.reduce((t, [, x]) => t + (f(x) ?? 0), 0), window = (per.find(([k]) => k === model) ?? per[0])?.[1]?.contextWindow
+        if (per.length) on({ type: 'usage', scope: 'session', usage: { inputTokens: sum(x => (x.inputTokens ?? 0) + (x.cacheReadInputTokens ?? 0) + (x.cacheCreationInputTokens ?? 0)), outputTokens: sum(x => x.outputTokens), costUsd: m.total_cost_usd, ...(window ? { contextWindow: window } : {}) } })
+        else if (m.usage) { const u = tokens(m.usage); on({ type: 'usage', scope: 'run', usage: { inputTokens: u.in, outputTokens: u.out } }) }
         const text = m.result ?? last
         if (m.is_error || (m.subtype && m.subtype !== 'success')) fail(`${text}\n${(m.errors ?? []).join('\n')}`)
         else if (!finished) { finished = true; on({ type: 'done', summary: text }) }
@@ -104,6 +117,10 @@ export const claude: AgentAdapter = {
     }
   }
 }
+
+const tokens = (u: any) => ({ in: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), out: u.output_tokens ?? 0 })
+const step = (tool: string, i: any, label: string): Omit<Step, 'failed'> => tool === 'Bash' ? { kind: 'command', key: String(i?.command ?? '').trim(), label: short(i?.command ?? '', 120) }
+  : ['Edit', 'Write', 'NotebookEdit'].includes(tool) ? { kind: 'edit', key: crypto.createHash('sha1').update(JSON.stringify(i ?? {})).digest('hex'), label } : { kind: 'other', key: label, label }
 
 function describe(tool: string, i: any, cwd: string): { action: string; log: string } {
   const f = relTo(cwd, i?.file_path ?? i?.notebook_path ?? i?.path)

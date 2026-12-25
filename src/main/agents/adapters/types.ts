@@ -1,3 +1,4 @@
+import type { Step } from '../../../shared/guard'
 import type { AdapterId, CliStatus, Failure, Question, Usage } from '../../../shared/types'
 
 export interface RunOptions {
@@ -9,6 +10,8 @@ export interface RunOptions {
   readOnly: boolean
   resume?: string
   images?: string[]
+  /** Folders outside cwd it may read without asking */
+  dirs?: string[]
   env: NodeJS.ProcessEnv
 }
 export type Decision = 'allow' | 'deny'
@@ -19,7 +22,14 @@ export type AgentEvent =
   | { type: 'action'; text: string }
   | { type: 'text'; text: string }
   | { type: 'log'; kind: 'tool' | 'output' | 'info' | 'error'; text: string }
-  | { type: 'usage'; usage: Usage }
+  /** Totals so far. "run" counts this process, "session" counts everything the session ever used. */
+  | { type: 'usage'; usage: Usage; scope?: 'run' | 'session' }
+  /** One finished tool call */
+  | { type: 'step'; step: Step }
+  /** No tool is running, so stopping here loses nothing */
+  | { type: 'boundary' }
+  /** Raw plan limit report from the CLI */
+  | { type: 'limits'; info: unknown }
   | { type: 'permission'; id: string; command: string; reason?: string }
   | { type: 'question'; id: string; questions: Question[] }
   | { type: 'done'; summary: string }
