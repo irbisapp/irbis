@@ -39,7 +39,7 @@ import CueCore
 @MainActor func menu() -> NSMenu {
   func item(_ t: String, _ a: Selector?, _ k: String, tag: Int = 0) -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.tag = tag; return i }
   let bar = NSMenu(); for (t, items) in [
-    ("Cue", [item("Settings…", #selector(App.settings(_:)), ","), item("Hide Cue", #selector(NSApplication.hide(_:)), "h"), item("Quit Cue", #selector(App.quit(_:)), "q")]),
+    ("Cue", [item("About Cue", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), item("Settings…", #selector(App.settings(_:)), ","), item("Hide Cue", #selector(NSApplication.hide(_:)), "h"), item("Quit Cue", #selector(App.quit(_:)), "q")]),
     ("File", [item("Open a Project…", #selector(App.openProject(_:)), "o"), item("Close", #selector(App.close(_:)), "w")]),
     ("Edit", [item("Copy", #selector(TermView.copy(_:)), "c"), item("Paste", #selector(TermView.paste(_:)), "v"), item("Select All", #selector(NSResponder.selectAll(_:)), "a")]),
     ("Agents", [item("Point", #selector(App.point(_:)), "k")] + (1...9).map { item("Jump to Card \($0)", #selector(App.jump(_:)), "\($0)", tag: $0) }),

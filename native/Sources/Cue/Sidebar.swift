@@ -58,11 +58,13 @@ final class TopBar: Pane {
     if c == counts, b == branch, name.title == p?.name ?? "" { return }; counts = c; branch = b; name.title = p?.name ?? ""; name.isHidden = p == nil; place(); needsDisplay = true
   }
   func inset(_ full: Bool) { inset = full ? 12 : 84; place(); needsDisplay = true }
-  private func place() { let s = name.wanted; name.frame = NSRect(x: inset, y: 8, width: min(s.width, 260), height: 24) }
+  private static let mark: CGFloat = 34
+  private func place() { let s = name.wanted; name.frame = NSRect(x: inset + Self.mark + 16, y: 8, width: min(s.width, 260), height: 24) }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place(); needsDisplay = true }
   override func draw(_ d: NSRect) {
     let c = T.str(counts, T.ui(), T.dim), cw = counts.isEmpty ? 0 : c.size().width.rounded(.up) + 1, x = name.isHidden ? inset + 8 : name.frame.maxX + 8
-    T.border.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill(using: .sourceOver); if name.isHidden { T.draw(T.str("Cue", T.ui(), T.text), NSRect(x: x, y: 10, width: 60, height: 20)) } else { T.draw(T.str(branch, T.ui(), T.dim), NSRect(x: x, y: 10, width: max(0, bounds.width - x - cw - 32), height: 20)) }
+    T.border.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill(using: .sourceOver); // The welcome screen has its own, larger wordmark.
+    if !name.isHidden { T.wordmark(Self.mark)?.at(inset + 8, 20 - Self.mark / 2); T.draw(T.str(branch, T.ui(), T.dim), NSRect(x: x, y: 10, width: max(0, bounds.width - x - cw - 32), height: 20)) }
     if cw > 0 { T.draw(c, NSRect(x: bounds.width - 16 - cw, y: 10, width: cw, height: 20)) }
   }
   override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) } }

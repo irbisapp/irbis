@@ -11,6 +11,10 @@ final class ReleaseTests: XCTestCase {
     let real = try Data(contentsOf: URL(fileURLWithPath: app("Cue"))), test = try Data(contentsOf: URL(fileURLWithPath: app("CueDriver")))
     for m in Self.marks { XCTAssertNotNil(test.range(of: Data(m.utf8)), "the check itself is broken for \(m)") }; for m in Self.marks { XCTAssertNil(real.range(of: Data(m.utf8)), "\(m) is in the app") }
   }
+  func testTheAppHasItsIconAndWordmark() throws {
+    let b = try XCTUnwrap(Bundle(path: AppTests.root + "/build/Cue.app")); XCTAssertEqual(b.infoDictionary?["CFBundleIconFile"] as? String, "AppIcon"); XCTAssertEqual(b.infoDictionary?["CFBundleIconName"] as? String, "AppIcon")
+    for f in ["AppIcon.icns", "Assets.car", "brand/wordmark.svg", "brand/Saira-LICENSE.txt"] { XCTAssertTrue(FileManager.default.fileExists(atPath: b.resourcePath! + "/" + f), f) }
+  }
   /// The real app is started with a script that would write a file, run a shell command, take a picture and quit.
   func testTheAppIgnoresAScript() throws {
     let h = NSTemporaryDirectory() + "cue-release-" + UUID().uuidString, fm = FileManager.default; try fm.createDirectory(atPath: h, withIntermediateDirectories: true); defer { try? fm.removeItem(atPath: h) }

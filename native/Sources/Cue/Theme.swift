@@ -41,6 +41,8 @@ enum T {
     let p = c.usingColorSpace(.sRGB)!, hex = String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255))
     return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16" fill="none" stroke="\#(hex)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">\#(shapes[n]!)</svg>"#.utf8)) }
   }
+  /// "CUE", w points wide, in the middle of a square w points high. The drawing is one file: Resources/brand/wordmark.svg.
+  static func wordmark(_ w: CGFloat) -> NSImage? { bake("wordmark", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) } } }
   /// Company logos as they come. Never redrawn, never tinted.
   static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? {
     guard m != .other else { return icon("other", w) }; let zoom: CGFloat = m == .openai ? 1.75 : 1
