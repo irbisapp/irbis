@@ -1,4 +1,5 @@
 import type { Hold, Limits } from './guard'
+import type { Proof } from './proof'
 
 export type Maker = 'claude' | 'openai' | 'gemini' | 'deepseek' | 'minimax' | 'other'
 export type AdapterId = 'claude' | 'codex' | 'gemini' | 'opencode' | 'fake'
@@ -32,7 +33,7 @@ export interface CliStatus {
 }
 
 export type ContextItem =
-  | { type: 'error'; label: string; text: string; file?: string; line?: number; command?: string; exitCode?: number; tail: string; /** Whole output on its way in. Saved to logFile, then dropped. */ log?: string; logFile?: string }
+  | { type: 'error'; label: string; text: string; file?: string; line?: number; command?: string; /** Folder the command ran in */ cwd?: string; exitCode?: number; title?: string; test?: string; tail: string; /** Whole output on its way in. Saved to logFile, then dropped. */ log?: string; logFile?: string }
   | { type: 'text'; label: string; text: string; command?: string }
   | { type: 'path'; label: string; path: string; dir: boolean }
   | { type: 'test'; label: string; name: string; file: string; result?: TestResult; output?: string }
@@ -67,6 +68,7 @@ export interface Question { question: string; options: { label: string; descript
 
 export type PendingRequest =
   | { id: string; type: 'permission'; command: string; reason?: string; risk?: string; canAlwaysAllow: boolean }
+  | { id: string; type: 'rerun'; command: string; risk: string }
   | { id: string; type: 'question'; questions: Question[] }
   | { id: string; type: 'pause'; why: 'budget' | 'stuck'; message: string }
 
@@ -95,6 +97,8 @@ export interface Card {
   answer?: string
   usage?: Usage
   checks: CheckResult
+  /** The pointed-at command, rerun before and after the change */
+  proof?: Proof
   pending?: PendingRequest
   failure?: Failure
   conflicts?: string[]

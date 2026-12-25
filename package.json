@@ -41,5 +41,33 @@
   "dependencies": {
     "node-pty": "^1.1.0",
     "zod": "^4.6.7"
+  },
+  "build": {
+    "appId": "dev.rithik.cue.prototype",
+    "productName": "Cue",
+    "electronDist": "node_modules/electron/dist",
+    "npmRebuild": false,
+    "files": [
+      "dist/**",
+      "!dist/**/*.map",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/shell",
+        "to": "shell"
+      }
+    ],
+    "asarUnpack": [
+      "**/node-pty/**"
+    ],
+    "mac": {
+      "target": "dir",
+      "identity": null
+    },
+    "directories": {
+      "output": "release"
+    },
+    "publish": null
   }
 }

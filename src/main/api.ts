@@ -10,7 +10,7 @@ import type { CliStatus, ContextItem, ModelInfo, TabState } from '../shared/type
 
 const id = z.string().min(1).max(80), none = z.undefined(), text = z.string().max(100_000), rel = z.string().max(4096), dim = z.number().int().min(1).max(2000), num = z.number().int().optional()
 const item = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('error'), label: text, text, file: rel.optional(), line: num, command: text.optional(), exitCode: num, tail: text, log: text.optional() }),
+  z.object({ type: z.literal('error'), label: text, text, file: rel.optional(), line: num, command: text.optional(), cwd: rel.optional(), exitCode: num, title: text.optional(), test: text.optional(), tail: text, log: text.optional() }),
   z.object({ type: z.literal('text'), label: text, text, command: text.optional() }),
   z.object({ type: z.literal('path'), label: text, path: rel, dir: z.boolean() })
 ])

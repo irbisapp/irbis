@@ -16,7 +16,7 @@ test('real Claude: failing test, point, say, card, real check, Keep', async () =
   const c = await real(), { page: p, dir } = c, before = fingerprint(dir)
   await p.waitForTimeout(2500); await p.locator('.term textarea').first().focus(); await p.keyboard.type('npm test'); await p.keyboard.press('Enter'); await p.waitForTimeout(2500)
   await p.keyboard.press('Meta+k'); await expect(p.locator('.target.hot[data-target=error]')).toBeVisible(); await shot(p, 'real-point'); await p.keyboard.press('Enter'); await p.keyboard.type('Fix the code so this passes'); await p.keyboard.press('Enter'); await p.waitForTimeout(3000); await shot(p, 'real-working')
-  await expect(card(p, 'done')).toContainText('Exit 0', { timeout: 80_000 }); await expect(card(p, 'done')).toContainText(/Claude Haiku/); expect(fingerprint(dir)).toEqual(before); await shot(p, 'real-done')
+  await expect(card(p, 'done')).toContainText('Exit 0', { timeout: 80_000 }); await expect(card(p, 'done')).toContainText(/Claude Haiku/); await expect(card(p, 'done')).toContainText('Fixed'); await expect(p.locator('.proof')).toContainText(/Before.*Exit 1.*After.*Exit 0/s); expect(fingerprint(dir)).toEqual(before); await shot(p, 'real-done')
   await p.getByRole('button', { name: 'Keep' }).click(); await expect(card(p, 'kept')).toBeVisible(); execFileSync('node', ['--test'], { cwd: dir }); await c.quit()
 })
 test('real Claude: a denied install does not happen, and Redirect continues the session', async () => {

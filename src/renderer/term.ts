@@ -8,7 +8,7 @@ import { detectErrors } from '../shared/errors'
 import type { ContextItem } from '../shared/types'
 import { act, call, get, on, set, setTabs, leaves, mapPane } from './state'
 
-interface Block { start: IMarker; end?: IMarker; command: string; exitCode?: number }
+interface Block { start: IMarker; end?: IMarker; command: string; cwd?: string; exitCode?: number }
 export interface Term { id: string; x: Terminal; el: HTMLDivElement; fit: FitAddon; search: SearchAddon; blocks: Block[]; cwd?: string; command?: string; opened: boolean }
 const terms = new Map<string, Term>()
 export const term = (id: string) => terms.get(id)
@@ -29,7 +29,7 @@ export function ensure(id: string, cwd?: string): Term {
   x.parser.registerOscHandler(633, d => { if (d.startsWith('E;')) pending = d.slice(2).replace(/\\x([0-9a-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\\\/g, '\\'); return true })
   x.parser.registerOscHandler(133, d => {
     const last = t.blocks.at(-1)
-    if (d === 'C') { const start = x.registerMarker(0); if (start) t.blocks.push({ start, command: pending }); t.command = pending; title(t); if (t.cwd) void call('commandStart', { id, command: pending.slice(0, 90_000), cwd: t.cwd }).catch(() => {}) }
+    if (d === 'C') { const start = x.registerMarker(0); if (start) t.blocks.push({ start, command: pending, cwd: t.cwd }); t.command = pending; title(t); if (t.cwd) void call('commandStart', { id, command: pending.slice(0, 90_000), cwd: t.cwd }).catch(() => {}) }
     if (d.startsWith('D') && last && !last.end) { last.end = x.registerMarker(0) ?? undefined; last.exitCode = Number(d.slice(2)) || 0; t.command = undefined; title(t); void call('commandEnd', { id, exitCode: last.exitCode }).catch(() => {}) }
     // `clear` or very long output can remove a start. The end still matters, and so does a command that is running.
     t.blocks = t.blocks.filter((b, i, all) => !b.start.isDisposed || (b.end ? !b.end.isDisposed : i === all.length - 1)).slice(-300); return true
@@ -97,7 +97,7 @@ export function spots(t: Term): Spot[] {
   for (const e of found) {
     const a = seen.rows[e.start]![0], z = seen.rows[e.end]![1]; if (z < top || a >= bottom) continue
     const b = blockAt(t, a)
-    out.push({ item: { type: 'error', label: `${e.tool}: ${label(e.title)}`, text: seen.text.slice(e.start, e.end + 1).join('\n').slice(0, 90_000), file: e.file, line: e.line, command: b?.command, exitCode: b?.exitCode, tail: tailOf(t, b, z).slice(0, 90_000), log: whole(t, b) }, rect: rect(a, z), order: 1 + (bottom - z) })
+    out.push({ item: { type: 'error', label: `${e.tool}: ${label(e.title)}`, text: seen.text.slice(e.start, e.end + 1).join('\n').slice(0, 90_000), file: e.file, line: e.line, command: b?.command, cwd: b?.cwd, exitCode: b?.exitCode, title: e.title.slice(0, 2000), test: e.test?.slice(0, 2000), tail: tailOf(t, b, z).slice(0, 90_000), log: whole(t, b) }, rect: rect(a, z), order: 1 + (bottom - z) })
   }
   return out
 }

@@ -7,7 +7,7 @@ import { budgetName, contextFull } from '../shared/guard'
 import { SaverOffer, until, useNow } from './usage'
 
 const look = (c: Card): [string, string] => c.state === 'needs_me' ? ['yellow', c.pending?.type === 'pause' ? c.pending.why === 'stuck' ? 'Needs you: may be stuck' : 'Paused at its budget' : 'Needs you'] : c.state === 'failed' ? ['red', c.failure?.kind === 'stopped' ? 'Stopped' : 'Failed'] : c.state === 'working' ? ['blue', 'Working'] : c.state === 'queued' ? ['gray', 'Queued'] : c.state === 'kept' ? ['gray', 'Kept']
-  : c.conflicts ? ['orange', 'Conflict'] : c.kind === 'explain' ? ['gray', 'Answered'] : c.checks.status === 'passed' ? ['green', 'Done'] : c.checks.status === 'failed' ? ['red', 'Check failed'] : ['gray', 'Done, not verified']
+  : c.conflicts ? ['orange', 'Conflict'] : c.kind === 'explain' ? ['gray', 'Answered'] : c.proof?.state === 'broken' ? ['red', 'Still broken'] : c.proof?.state === 'partly' ? ['orange', 'Partly fixed'] : c.proof?.state === 'fixed' && c.checks.status !== 'failed' ? ['green', 'Fixed'] : c.checks.status === 'passed' ? ['green', 'Done'] : c.checks.status === 'failed' ? ['red', 'Check failed'] : ['gray', 'Done, not verified']
 const time = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s` }
 function Elapsed({ from }: { from: number }) { const [, f] = useState(0); useEffect(() => { const t = setInterval(() => f(x => x + 1), 1000); return () => clearInterval(t) }, []); return <>{time(Date.now() - from)}</> }
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -50,6 +50,7 @@ function CardView({ c, n }: { c: Card; n: number }) {
     {c.files.length > 0 && <button className="meta dim" style={{ textAlign: 'left' }} disabled={c.state === 'working' || c.state === 'needs_me'} title={c.files.map(f => f.path).join('\n')} onClick={() => set({ viewer: { type: 'diff', cardId: c.id } })}>{c.files.length === 1 ? c.files[0]!.path : plural(c.files.length, 'file')}{add + del > 0 && ` +${add} −${del}`}</button>}
     {c.state === 'done' && c.kind !== 'explain' && <button className="check" style={{ textAlign: 'left' }} disabled={!k.command} onClick={() => set({ viewer: { type: 'check', cardId: c.id } })}>
       <span className="status" style={{ '--tone': `var(--${k.status === 'passed' ? 'green' : k.status === 'failed' ? 'red' : 'gray'})` } as React.CSSProperties}><i />{k.status === 'none' ? 'Not verified' : `Exit ${k.exitCode}`}</span><span className={`dim ${k.command ? 'mono' : ''}`} style={{ overflowWrap: 'anywhere' }}>{k.command ?? k.note}{k.failedBefore ? '\nAlso failed before this change' : ''}</span></button>}
+    {c.proof && c.state !== 'queued' && <ProofView c={c} />}
     {k.warnings.map(w => <p className="warn" key={w}>{w}</p>)}
     {c.overlaps.map(o => <p className="warn" key={o.file}>Another agent also edits {o.file}</p>)}
     {c.conflicts && c.state === 'done' && <p className="warn">Nothing was changed. These files moved on since the agent started: {c.conflicts.join(', ')}</p>}
@@ -71,9 +72,20 @@ function CardView({ c, n }: { c: Card; n: number }) {
     </div>
   </article>
 }
+/** Before and After of the command that was pointed at. */
+function ProofView({ c }: { c: Card }) {
+  const p = c.proof!, open = () => set({ viewer: { type: 'proof', cardId: c.id } })
+  const run = (label: string, r: typeof p.before, bad: boolean) => <span className="run"><span className="dim">{label}</span><span className="status" style={{ '--tone': `var(--${!r ? 'gray' : bad ? 'red' : 'green'})` } as React.CSSProperties}><i />{!r ? 'Running' : r.timedOut ? 'Too long' : `Exit ${r.exitCode}`}</span></span>
+  if (p.state === 'waiting') return null
+  const note = p.state === 'not-reproduced' ? `Couldn't reproduce. ${p.note}` : p.note
+  return <button className="proof" disabled={!p.before} onClick={open} aria-label={`Proof: ${p.state}`}><span className="dim mono cut" title={p.command}>{p.command}</span>
+    {(p.before || p.state === 'before') && <span className="runs">{run('Before', p.before, p.before?.exitCode !== 0 || p.state !== 'not-reproduced')}{(p.after || p.state === 'after') && run('After', p.after, p.state !== 'fixed')}</span>}
+    {note && <span className={p.state === 'not-reproduced' ? 'warn' : 'dim'}>{note}</span>}</button>
+}
 function Ask({ c, p, wait, on }: { c: Card; p: PendingRequest; wait: boolean; on: (f: () => Promise<unknown>) => Promise<void> }) {
   const [a, setA] = useState<Record<string, string>>({}), d = (decision: 'once' | 'agent' | 'deny') => void on(() => call('decide', { id: c.id, ask: p.id, decision }))
   if (p.type === 'permission') return <>{p.reason && <p className="dim">{p.reason}</p>}<pre className="cmd">{p.command}</pre>{p.risk && <p className="warn">{p.risk}</p>}<div className="acts"><button className="btn main" disabled={wait} onClick={() => d('once')}>Allow once</button>{p.canAlwaysAllow && <button className="btn" disabled={wait} onClick={() => d('agent')}>Allow for this agent</button>}<button className="btn" disabled={wait} onClick={() => d('deny')}>Deny</button></div></>
+  if (p.type === 'rerun') return <><p>Rerun your command to prove the fix?</p><pre className="cmd">{p.command}</pre><p className="warn">{p.risk}</p><p className="dim meta">It runs in the agent's copy now, and again after the change.</p><div className="acts"><button className="btn main" disabled={wait} onClick={() => d('once')}>Rerun it</button><button className="btn" disabled={wait} onClick={() => d('deny')}>Skip proof</button></div></>
   if (p.type === 'pause') return <p>{p.message}</p>
   const all = p.questions.every(q => a[q.question]?.trim())
   return <>{p.questions.map(q => <div key={q.question}><p>{q.question}</p><div className="acts">{q.options.map(o => <button key={o.label} className={`chip ${a[q.question] === o.label ? 'on' : ''}`} title={o.description} onClick={() => setA({ ...a, [q.question]: o.label })}>{o.label}</button>)}</div><input className="field" style={{ marginTop: 8 }} aria-label="Your answer" placeholder="Or write your own" value={a[q.question] ?? ''} onChange={e => setA({ ...a, [q.question]: e.target.value })} /></div>)}<div className="acts"><button className="btn main" disabled={!all || wait} onClick={() => void on(() => call('answer', { id: c.id, ask: p.id, answers: a }))}>Answer</button></div></>

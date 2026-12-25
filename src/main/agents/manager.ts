@@ -12,6 +12,8 @@ import { gitInfo, gitRaw, repoRoot } from '../git/git'
 import { addWorktree, applyPatch, capture, displayDiff, dropRefs, keep, liveFiles, removeWorktree, snapshot, undoKeep } from '../git/worktrees'
 import { copyModules, detectCheck, detectDev, devOnPort, narrow, needsModules, projectEnv, runShell, weakened } from '../checks'
 import { redact } from '../secrets'
+import { rerunRisk, retarget } from '../rerun'
+import { judgeAfter, judgeBefore, type RunFacts } from '../../shared/proof'
 import { adapter } from './adapters'
 import type { AgentEvent, AgentRun } from './adapters/types'
 import { allowKey, judge, NO_PUSH_ENV } from './policy'
@@ -31,7 +33,7 @@ interface Internal {
 }
 interface Sum { in: number; out: number; cost: number }
 const ZERO: Sum = { in: 0, out: 0, cost: 0 }
-interface Agent { card: Card; in: Internal; run?: AgentRun; asks: PendingRequest[]; poll?: NodeJS.Timeout; busy: boolean; token: number; check?: Tracked; server?: Tracked | http.Server; loop?: Loop; pause?: { why: 'budget' | 'stuck'; message: string }; before?: Sum }
+interface Agent { card: Card; in: Internal; run?: AgentRun; asks: PendingRequest[]; poll?: NodeJS.Timeout; busy: boolean; token: number; check?: Tracked; server?: Tracked | http.Server; loop?: Loop; pause?: { why: 'budget' | 'stuck'; message: string }; before?: Sum; gate?: (yes: boolean) => void }
 
 const DAY = 86_400_000
 const RUNNING = new Set(['working', 'needs_me'])
@@ -60,6 +62,7 @@ export class Manager extends EventEmitter {
         Object.assign(card, { state: 'failed', pending: undefined, action: undefined, doneAt: Date.now(), failure: { kind: 'interrupted', message: 'Cue closed while this was running.' } })
       }
       if (card.state === 'queued') { internal.paused = true; card.notices = [...new Set([...card.notices, 'Paused when Cue closed'])] }
+      if (card.proof && ['waiting', 'before', 'after'].includes(card.proof.state)) card.proof = { ...card.proof, state: 'unproven', note: 'Cue closed before the rerun finished' }
       if (card.checks.status === 'running') card.checks = { status: 'none', warnings: [], note: 'Cue closed before the check finished' }
       this.agents.set(card.id, a); this.save(a)
     }
@@ -149,6 +152,8 @@ export class Manager extends EventEmitter {
       if (card.kind !== 'explain' && needsModules(cwd) && !fs.existsSync(path.join(cwd, 'node_modules'))) { this.set(a, { action: 'Copying dependencies' }); await copyModules(a.in.root, a.in.worktree) }
       card.port ??= await this.freePort()
       if (stale()) return
+      if (info.isRepo && !card.proof && !card.files.length) await this.proveBefore(a, stale)
+      if (stale()) return
       const env = await this.env(a), check = this.checkCommand(a, cwd)
       const message = next?.message
       const prompt = message !== undefined ? (next!.resume ? message : `${buildPrompt({ ...card, request: message }, { check, port: card.port })}\n\nEarlier request, already worked on in this folder: ${card.request}${card.summary ? `\nWhat was done so far: ${card.summary}` : ''}${card.files.length ? `\nFiles changed so far: ${card.files.slice(0, 40).map(f => f.path).join(', ')}` : ''}`) : buildPrompt(card, { check, port: card.port })
@@ -159,6 +164,50 @@ export class Manager extends EventEmitter {
       a.run = ad.start({ owner: card.id, cwd, prompt, model: this.requested(a), readOnly: card.kind === 'explain', resume: next?.resume, env, dirs: fs.existsSync(this.logDir(card.id)) ? [this.logDir(card.id)] : [], images: card.items.flatMap(i => i.type === 'element' && i.screenshot ? [i.screenshot] : []) }, e => { if (!stale()) void this.handle(a, e, cwd).catch(err => this.failed(a, String(err.message ?? err))) })
       if (info.isRepo && card.kind !== 'explain') a.poll = setInterval(() => void this.refreshFiles(a), 2000)
     } catch (e) { if (!stale()) this.failed(a, (e as Error).message) }
+  }
+  // ---- proof ------------------------------------------------------------------------------------
+
+  private proofCwd(a: Agent) { return path.join(a.in.worktree, a.card.proof!.folder) }
+  /** Reruns the pointed-at command before any edit, so there is something to compare the fix with. */
+  private async proveBefore(a: Agent, stale: () => boolean) {
+    const { card } = a, e = card.items.find(i => i.type === 'error' && i.command?.trim()); if (card.kind === 'explain' || e?.type !== 'error') return
+    const seen = { exitCode: e.exitCode ?? -1, title: e.title ?? e.text.split('\n')[0]!, test: e.test, file: e.file }
+    const real = (() => { try { return fs.realpathSync(e.cwd ?? '') } catch { return '' } })(), folder = path.relative(a.in.root, real), inside = !!e.cwd && !!real && (folder === '' || (!folder.startsWith('..') && !path.isAbsolute(folder)))
+    const command = retarget(retarget(e.command!, a.in.project, path.join(a.in.worktree, path.relative(a.in.root, fs.realpathSync(a.in.project))), process.env.HOME ?? '/'), a.in.root, a.in.worktree, process.env.HOME ?? '/')
+    const skip = (note: string) => this.set(a, { proof: { state: 'unproven', command, folder: inside ? folder : '', seen, note } })
+    if (!inside) return skip('This command ran outside the project, so Cue did not rerun it')
+    if (e.exitCode === undefined) return skip('The command was still running, so Cue did not rerun it')
+    if (e.exitCode === 130) return skip('You stopped this command, so Cue did not rerun it')
+    card.proof = { state: 'waiting', command, folder, seen }
+    const cwd = this.proofCwd(a); if (!fs.existsSync(cwd)) return skip('That folder is not part of the agent\'s copy')
+    const risk = rerunRisk(command, cwd, a.in.worktree) ?? undefined
+    if (risk) {
+      const ask: PendingRequest = { id: `rerun-${Date.now()}`, type: 'rerun', command: redact(command), risk: redact(risk) }; card.proof.risk = ask.risk; a.asks = [ask]
+      const yes = await new Promise<boolean>(r => { a.gate = r; this.showAsk(a) }); a.gate = undefined; if (stale()) return
+      this.log(a, 'info', `${yes ? 'Allowed' : 'Skipped'} rerunning: ${command}`); if (!yes) return skip('You chose not to rerun this command'); card.proof.approved = true
+    }
+    this.set(a, { action: 'Reproducing the error', proof: { ...card.proof, state: 'before' } })
+    const before = await this.rerun(a); if (stale()) return
+    // Whatever that run wrote is not the agent's work.
+    for (const args of [['reset', '-q', '--hard'], ['clean', '-fdq']]) { const r = await gitRaw(a.in.worktree, args); if (r.code) throw new Error('The agent\'s copy could not be cleaned after the first run.') }
+    if (stale()) return
+    this.set(a, { proof: { ...card.proof!, before: before.facts, ...judgeBefore(seen, before.whole) } })
+  }
+  private async proveAfter(a: Agent, stale: () => boolean) {
+    const p = a.card.proof; if (!p?.before || p.state === 'not-reproduced') return
+    if (!a.card.files.length) return this.set(a, { proof: { ...p, state: 'broken', after: undefined, note: 'No files were changed' } })
+    // The change may have turned a harmless command into one that is not.
+    const risk = p.approved ? null : rerunRisk(p.command, this.proofCwd(a), a.in.worktree); if (risk) return this.set(a, { proof: { ...p, state: 'unproven', after: undefined, note: `Not rerun after the change. ${redact(risk)}` } })
+    this.set(a, { action: 'Rerunning your command', proof: { ...p, state: 'after', after: undefined, note: undefined } })
+    const after = await this.rerun(a); if (stale()) return
+    this.set(a, { proof: { ...p, note: undefined, after: after.facts, ...judgeAfter(p.seen, p.before, after.whole) } })
+  }
+  private async rerun(a: Agent): Promise<{ facts: RunFacts; whole: RunFacts }> {
+    const p = a.card.proof!, t0 = Date.now(); this.log(a, 'info', `Cue is rerunning: ${p.command}`)
+    const r = await runShell(p.command, this.proofCwd(a), await this.env(a), a.card.id, { shell: '/bin/zsh', timeout: 120_000, onStart: t => { a.check = t } }); a.check = undefined
+    const output = redact(trimOutput(r.output, 400)).slice(0, 60_000); this.log(a, r.code ? 'error' : 'output', `${output}\nExit code ${r.code}`)
+    // Judged on the whole output, saved short.
+    const facts = { exitCode: r.code, output: output.trim(), ms: Date.now() - t0, timedOut: r.timedOut }; return { facts, whole: { ...facts, output: r.output } }
   }
   private requested(a: Agent) { return a.card.model.key.slice(a.card.model.key.indexOf(':') + 1) }
   private failed(a: Agent, message: string) { this.finish(a); this.set(a, { state: 'failed', action: undefined, pending: undefined, doneAt: Date.now(), failure: { kind: 'git', message } }); this.emit('attention', a.card, 'failed'); this.pump() }
@@ -211,7 +260,7 @@ export class Manager extends EventEmitter {
         if (a.pause) return this.pause(a)
         const v = judge(e.command, a.in.worktree), bare = e.command.replace(`cd ${cwd} && `, '').trim()
         if (v.action === 'block') { this.log(a, 'error', `Blocked: ${e.command}\n${v.reason}`); card.notices = [...new Set([...card.notices, `Blocked ${bare.slice(0, 80)}`])]; this.save(a); return a.run?.decide(e.id, 'deny', v.reason) }
-        if (bare === this.checkCommand(a, cwd) || (!v.risk && a.in.allow.includes(allowKey(e.command)))) { this.log(a, 'info', `Allowed: ${e.command}`); return a.run?.decide(e.id, 'allow') }
+        if (bare === this.checkCommand(a, cwd) || (bare === card.proof?.command && this.proofCwd(a) === cwd && !rerunRisk(bare, cwd, a.in.worktree)) || (!v.risk && a.in.allow.includes(allowKey(e.command)))) { this.log(a, 'info', `Allowed: ${e.command}`); return a.run?.decide(e.id, 'allow') }
         a.asks.push({ id: e.id, type: 'permission', command: redact(e.command), reason: e.reason, risk: v.risk, canAlwaysAllow: v.canAlwaysAllow && !!allowKey(e.command) }); return this.showAsk(a)
       }
       case 'question': a.asks.push({ id: e.id, type: 'question', questions: e.questions }); return this.showAsk(a)
@@ -221,7 +270,8 @@ export class Manager extends EventEmitter {
   }
   private showAsk(a: Agent) { const fresh = !a.card.pending; this.set(a, a.asks[0] ? { state: 'needs_me', pending: a.asks[0] } : { state: 'working', pending: undefined, action: 'Working' }); if (fresh && a.asks[0]) this.emit('attention', a.card, 'needs_me') }
   decide(id: string, ask: string, d: 'once' | 'agent' | 'deny') {
-    const a = this.must(id), p = a.asks.find(x => x.id === ask); if (!p || p.type !== 'permission') return
+    const a = this.must(id), p = a.asks.find(x => x.id === ask); if (!p || (p.type !== 'permission' && p.type !== 'rerun')) return
+    if (p.type === 'rerun') { a.asks = []; a.card.pending = undefined; this.showAsk(a); a.gate?.(d !== 'deny'); return }
     a.asks = a.asks.filter(x => x !== p)
     if (d === 'agent' && p.canAlwaysAllow) a.in.allow.push(allowKey(p.command))
     this.log(a, 'info', `${d === 'deny' ? 'Denied' : 'Allowed'}: ${p.command}`); a.run?.decide(ask, d === 'deny' ? 'deny' : 'allow'); a.card.pending = undefined; this.showAsk(a)
@@ -289,7 +339,7 @@ export class Manager extends EventEmitter {
       if (JSON.stringify(o) !== JSON.stringify(a.card.overlaps)) this.set(a, { overlaps: o })
     }
   }
-  private finish(a: Agent) { clearInterval(a.poll); a.poll = undefined; a.busy = false; a.asks = []; const r = a.run; a.run = undefined; void r?.stop() }
+  private finish(a: Agent) { clearInterval(a.poll); a.poll = undefined; a.busy = false; a.asks = []; a.gate?.(false); a.gate = undefined; const r = a.run; a.run = undefined; void r?.stop() }
 
   async stop(id: string) {
     const a = this.must(id); if (a.card.pending?.type === 'pause') return this.unpause(id, 'stop'); if (!a.busy) return
@@ -324,6 +374,7 @@ export class Manager extends EventEmitter {
     }
     await this.takeChanges(a); if (a.token !== token) return
     this.set(a, { state: 'working', pending: undefined, summary: redact(firstLine(summary)) }); this.overlaps(card.projectId)
+    await this.proveAfter(a, () => a.token !== token); if (a.token !== token) return
     await this.check(a, cwd, false); if (a.token !== token) return
     a.busy = false; this.set(a, { state: 'done', action: undefined, doneAt: Date.now() }); this.overlaps(card.projectId); this.emit('attention', card, 'done'); this.pump()
   }
@@ -406,7 +457,7 @@ export class Manager extends EventEmitter {
     const a = this.must(id); if (a.busy) return
     if (fs.existsSync(a.in.worktree)) await removeWorktree(a.in.root, a.in.worktree, dirs.worktrees())
     await dropRefs(a.in.root, id); await fsp.rm(this.patchFile(id), { force: true }); a.in.base = a.in.result = undefined
-    this.set(a, { state: 'queued', files: [], sessionId: undefined, checks: { status: 'none', warnings: [] }, summary: undefined }); this.pump()
+    this.set(a, { state: 'queued', files: [], proof: undefined, sessionId: undefined, checks: { status: 'none', warnings: [] }, summary: undefined }); this.pump()
   }
   async resolve(id: string): Promise<Card> {
     const a = this.must(id), files = a.card.conflicts ?? []

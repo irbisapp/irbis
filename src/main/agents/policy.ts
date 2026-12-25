@@ -38,7 +38,7 @@ export function simpleCommands(cmd: string): string[][] {
 }
 const base = (s = '') => s.split('/').pop()!
 /** Drops leading VAR=x, env, sudo, time and similar wrappers. */
-function strip(w: string[]): string[] {
+export function strip(w: string[]): string[] {
   let i = 0
   for (;;) {
     const s = w[i]; if (s === undefined) return []

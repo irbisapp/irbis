@@ -85,15 +85,16 @@ export function Viewer() {
     if (v.type === 'file') void call('readFile', { path: v.path }).then(r => show(r.note || !r.text ? [] : num(r.text), r.note ?? 'This file is empty.'), bad)
     if (v.type === 'change') void call('fileDiff', { path: v.path }).then(d => show(diffRows(d), 'No difference to show.'), bad)
     if (v.type === 'diff') void call('cardDiff', { id: v.cardId }).then(d => show(diffRows(d), 'No changes were made.'), bad)
+    if (v.type === 'proof') { const p = card?.proof, part = (n: string, r?: { exitCode: number; output: string }) => r ? `${n}, exit code ${r.exitCode}\n\n${r.output || 'It printed nothing.'}` : ''; show(num([part('Before', p?.before), part('After', p?.after)].filter(Boolean).join('\n\n\n')), '') }
     if (v.type === 'check') show(num((card?.checks.output ?? '').trimEnd()), 'The check printed nothing.')
     if (v.type !== 'log') return () => { live = false }
     const off = on('log', l => { if (l.cardId === v.cardId) setLogs(o => [...o, ...l.lines.filter(x => x.id > (o.at(-1)?.id ?? 0))]) })
     void call('cardLog', { id: v.cardId }).then(l => { if (live) { setRows([]); setLogs(l); setNote(l.length ? '' : 'Nothing logged yet.') } }, bad)
     return () => { live = false; off() }
   }, [v, v.type === 'change' || v.type === 'file' ? project : null])
-  const title = 'path' in v ? v.path : v.type === 'check' ? card?.checks.command : card?.request
+  const title = 'path' in v ? v.path : v.type === 'proof' ? card?.proof?.command : v.type === 'check' ? card?.checks.command : card?.request
   return <div className="viewer" ref={ref} tabIndex={-1} style={{ outline: 'none' }} role="region" aria-label={title} onKeyDown={e => { if (e.key === 'Escape') closeViewer() }}>
-    <header><span className="dim">{{ file: 'File', change: 'Change', diff: 'Change', log: 'Log', check: 'Check' }[v.type]}</span><span className="cut grow">{title}</span><button className="ghost" aria-label="Close" onClick={closeViewer}><Icon name="close" /></button></header>
+    <header><span className="dim">{{ file: 'File', change: 'Change', diff: 'Change', log: 'Log', check: 'Check', proof: 'Proof' }[v.type]}</span><span className="cut grow">{title}</span><button className="ghost" aria-label="Close" onClick={closeViewer}><Icon name="close" /></button></header>
     {rows === null ? <div className="empty dim">Loading</div> : v.type === 'log' ? <VList stick label="Log" n={logs.length} size={26} row={i => <div className={`log ${logs[i]!.kind}`}>{logs[i]!.kind === 'you' ? `You: ${logs[i]!.text}` : logs[i]!.text}</div>} /> : note ? <div className="empty dim">{note}</div>
       : <VList stick={false} label={title ?? ''} n={rows.length} size={18} row={i => { const r = rows[i]!; return <div className={`ln ${r.c}`}>{r.c !== 'file' && r.c !== 'hunk' && <><span className="n">{r.n}</span><span className="m">{r.m}</span></>}<span>{r.t || ' '}</span></div> }} />}
   </div>

@@ -31,3 +31,5 @@ test('Jest and Vitest', () => {
   expect(one(` FAIL  src/cart.test.ts > cart > total\nAssertionError: expected 1 to be 2 // Object.is equality\n ❯ src/cart.test.ts:8:20\n      6|`)[0]).toMatchObject({ tool: 'Vitest', file: 'src/cart.test.ts', line: 8 })
 })
 test('ordinary output is not an error', () => expect(one(`$ ls\nREADME.md  src\n$ git log\nFix error handling\nAll tests passed\n200 OK in 5ms`)).toEqual([]))
+
+test('a plain Error is found too', () => expect(detectErrors(['/p/a.js:3', "  throw new Error('boom')", '  ^', '', 'Error: boom', '    at Object.<anonymous> (/p/a.js:3:9)'])[0]).toMatchObject({ title: 'Error: boom', file: '/p/a.js', line: 3 }))

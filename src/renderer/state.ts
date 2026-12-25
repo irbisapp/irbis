@@ -12,7 +12,7 @@ export async function call<K extends keyof Api>(method: K, ...a: undefined exten
 /** For buttons: shows the reason when something fails. */
 export const act = <T,>(p: Promise<T>): Promise<T | undefined> => p.catch(e => { toast((e as Error).message, 'error'); return undefined })
 
-type Viewer = { type: 'file' | 'change'; path: string } | { type: 'log' | 'diff' | 'check'; cardId: string }
+type Viewer = { type: 'file' | 'change'; path: string } | { type: 'log' | 'diff' | 'check' | 'proof'; cardId: string }
 export interface State {
   ready: boolean; project: Project | null; settings: Settings; cards: Record<string, Card>; clis: CliStatus[]; clisReady: boolean; recents: string[]
   tabs: TabState[]; tab: string; pane: string; limits: Limits | null; sheet: 'palette' | 'shortcuts' | 'usage' | null; viewer: Viewer | null; point: boolean; find: boolean

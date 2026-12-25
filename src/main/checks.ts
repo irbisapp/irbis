@@ -61,16 +61,16 @@ export async function narrow(d: string, cmd: string, changed: string[]): Promise
   return t.length ? `${run} ${t.map(q).join(' ')}` : null
 }
 
-export interface RunResult { code: number; output: string }
-export function runShell(cmd: string, cwd: string, env: NodeJS.ProcessEnv, owner: string, o: { timeout?: number; onStart?: (t: Tracked) => void } = {}): Promise<RunResult> {
+export interface RunResult { code: number; output: string; timedOut?: boolean }
+export function runShell(cmd: string, cwd: string, env: NodeJS.ProcessEnv, owner: string, o: { timeout?: number; shell?: string; onStart?: (t: Tracked) => void } = {}): Promise<RunResult> {
   return new Promise(resolve => {
-    const t = new Tracked('/bin/sh', ['-c', cmd], { cwd, env: { ...env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }, owner)
+    const t = new Tracked(o.shell ?? '/bin/sh', ['-c', cmd], { cwd, env: { ...env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }, owner)
     o.onStart?.(t)
     let out = '', late = false, over = false
     const add = (d: unknown) => { out += d; if (out.length > 400_000) out = out.slice(-300_000) }
     t.child.stdout?.on('data', add); t.child.stderr?.on('data', add)
     const timer = setTimeout(() => { late = true; void t.stop() }, o.timeout ?? 10 * 60_000)
-    const end = (code: number) => { if (over) return; over = true; clearTimeout(timer); void t.reap(); resolve({ code: late ? 124 : code, output: out + (late ? '\nCue stopped this check because it ran too long.' : '') }) }
+    const end = (code: number) => { if (over) return; over = true; clearTimeout(timer); void t.reap(); resolve({ code: late ? 124 : code, timedOut: late, output: out + (late ? '\nCue stopped this check because it ran too long.' : '') }) }
     t.child.on('error', e => { out += e.message; end(127) })
     t.child.on('exit', c => setTimeout(() => end(c ?? 1), 30))
   })

@@ -17,7 +17,7 @@ function body(i: ContextItem): string {
 const cap = (s: string, n: number) => s.length > n ? `${s.slice(0, n)}\n[cut, ${s.length - n} more characters]` : s
 
 /** Pointed-at content is data. A random marker stops it from closing its own block. */
-export function buildPrompt(card: Pick<Card, 'request' | 'items' | 'leftOut' | 'kind'>, o: { check?: string | null; port?: number } = {}): string {
+export function buildPrompt(card: Pick<Card, 'request' | 'items' | 'leftOut' | 'kind' | 'proof'>, o: { check?: string | null; port?: number } = {}): string {
   const mark = crypto.randomBytes(6).toString('hex')
   const parts = [`# My request\n\n${card.request}`]
   if (card.items.length) {
@@ -34,6 +34,9 @@ export function buildPrompt(card: Pick<Card, 'request' | 'items' | 'leftOut' | '
         o.port ? `If you start a dev server, use port ${o.port} and stop it when done.` : '',
         'When finished, reply with one short sentence saying what you changed. Do not claim tests pass.'
       ]
+  const p = card.proof
+  if (p?.state === 'reproduced') notes.push(`Cue ran \`${p.command}\` in this copy just now and saw the same error, exit code ${p.before!.exitCode}. Cue will run it again when you finish, and the error counts as fixed only if it passes. Fix the cause. Do not hide the message or change the command.`)
+  if (p?.state === 'not-reproduced') notes.push(`Cue ran \`${p.command}\` in this copy and could not reproduce the error. ${p.note ?? ''}. Find out why before changing anything, and say so if the cause is outside these files.`)
   const secrets = card.leftOut.filter(l => l.why === 'secret').map(l => l.path)
   if (secrets.length) notes.push(`These files were left out because they may hold secrets: ${secrets.join(', ')}. If you need one, say so and stop.`)
   parts.push(`# How to work\n\n${notes.filter(Boolean).map(n => `- ${n}`).join('\n')}`)

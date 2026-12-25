@@ -1,5 +1,5 @@
 /** Finds errors in plain terminal text. Pure, so it runs in the interface and in tests. */
-export interface DetectedError { start: number; end: number; tool: string; title: string; file?: string; line?: number }
+export interface DetectedError { start: number; end: number; tool: string; title: string; /** Name of the failing test, without its message */ test?: string; file?: string; line?: number }
 
 const JS_FRAME = /^\s+at .*?\(?((?:file:\/\/)?[^\s():]+\.[cm]?[jt]sx?):(\d+)(?::\d+)?\)?/
 const PATH = String.raw`((?:[A-Za-z]:)?[^\s:()'"]+\.[A-Za-z]\w{0,5})`
@@ -40,10 +40,10 @@ export function detectErrors(lines: string[]): DetectedError[] {
         const loc = at(j).match(/^(\S+\.py):(\d+): /); if (loc) { file = loc[1]; line = Number(loc[2]) }
         if (at(j).trim()) end = j
       }
-      return { start: i, end, tool: 'pytest', title, file, line }
+      return { start: i, end, tool: 'pytest', title, test: head[1], file, line }
     }
     const s = at(i).match(/^(?:FAILED|ERROR) (\S+\.py)(?:::(\S+))?(?: - (.+))?/)
-    if (s) return { start: i, end: i, tool: 'pytest', title: [s[2], s[3]].filter(Boolean).join(': ') || at(i), file: s[1] }
+    if (s) return { start: i, end: i, tool: 'pytest', title: [s[2], s[3]].filter(Boolean).join(': ') || at(i), test: s[2], file: s[1] }
     return null
   }
 
@@ -64,8 +64,9 @@ export function detectErrors(lines: string[]): DetectedError[] {
     }
     if ((n || j) && end === i) return null
     if (j && !detail && line === undefined) return null // a bullet, not a failing test
+    const test = title
     if (detail) title = `${title}: ${detail}`
-    return { start: i, end, tool: j ? 'Jest' : v ? 'Vitest' : 'Node test', title, file, line }
+    return { start: i, end, tool: j ? 'Jest' : v ? 'Vitest' : 'Node test', title, test, file, line }
   }
 
   function vite(i: number): DetectedError | null {
@@ -102,7 +103,7 @@ export function detectErrors(lines: string[]): DetectedError[] {
   }
 
   function node(i: number): DetectedError | null {
-    const m = at(i).match(/^(?:Uncaught )?(?:\w+ \[\w+\]|[A-Z]\w*(?:Error|Exception))(?: \[\w+\])?: .+/)
+    const m = at(i).match(/^(?:Uncaught )?(?:\w+ \[\w+\]|(?:[A-Z]\w*)?(?:Error|Exception))(?: \[\w+\])?: .+/)
     if (!m) return null
     let end = i, file: string | undefined, line: number | undefined, start = i
     let j = i + 1
