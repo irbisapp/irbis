@@ -142,4 +142,15 @@ final class RulesTests: XCTestCase {
     let d = Data(#"{"agents":[{"id":"zed","name":"Zed","distribution":{"npx":{"package":"@z/zed@1.2.3","args":["--acp"]}}},{"id":"bad","name":"Bad","distribution":{"npx":{"package":"x; rm -rf ~"}}},{"id":"../up","name":"Up","distribution":{}},{"id":"claude-acp","name":"C","distribution":{}},{"id":"goose","name":"goose","website":"https://g","distribution":{"binary":{"darwin-aarch64":{"cmd":"./goose","args":["acp"]}}}},{"id":"py","name":"Py","distribution":{"uvx":{"package":"py-acp==1.0"}}}]}"#.utf8)
     let l = Listed.read(d, path: [], which: { $0 == "goose" ? "/bin/goose" : nil }); XCTAssertEqual(l.map(\.id), ["goose", "bad", "py", "zed"]); XCTAssertEqual(l[0].command, ["/bin/goose", "acp"]); XCTAssertNil(l[1].install); XCTAssertEqual(l[2].install, "uv tool install py-acp"); XCTAssertEqual(l[3].install, "npm install -g @z/zed"); XCTAssertNil(l[3].added); XCTAssertTrue(Listed.read(Data("no".utf8), path: [], which: { _ in nil }).isEmpty)
   }
+  func testCodexKnowsRefusedFromFailed() {
+    XCTAssertTrue(Codex.refused(["status": "failed", "exit_code": NSNull()])); XCTAssertTrue(Codex.refused(["status": "declined"])); XCTAssertFalse(Codex.refused(["status": "failed", "exit_code": 6])); XCTAssertFalse(Codex.refused(["status": "completed", "exit_code": 0]))
+  }
+  /// Real macOS, a made-up home.
+  func testTheFenceHolds() throws {
+    let d = Disk.real(NSTemporaryDirectory())! + "/" + UUID().uuidString, h = d + "/ho.me", store = h + "/Library/Data", root = store + "/worktrees/a"; defer { try? FileManager.default.removeItem(atPath: d) }
+    for f in [root, store + "/worktrees/b", store + "/out", h + "/code", h + "/.tool", h + "/.ssh"] { try FileManager.default.createDirectory(atPath: f, withIntermediateDirectories: true) }
+    let p = try XCTUnwrap(Fence.rules(home: h, root: root, also: [store + "/out"])), can = { (f: String) in (try? Exec.run(Fence.tool, ["-p", p, "/usr/bin/touch", f], cwd: root, env: [:]))?.code == 0 }
+    for f in [root + "/x", store + "/out/x", h + "/.tool/x", h + "/Library/x", d + "/x"] { XCTAssertTrue(can(f), f) }; for f in [h + "/code/x", h + "/x", store + "/x", store + "/worktrees/b/x", h + "/.ssh/x", h + "/.zshrc"] { XCTAssertFalse(can(f), f) }
+    XCTAssertEqual(Fence.wrap(["a"], root: nil, also: []), ["a"])
+  }
 }

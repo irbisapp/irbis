@@ -111,6 +111,7 @@ import NoktoCore
       typealias F = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
       if let p = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"), let i = unsafeBitCast(p, to: F.self)(.null, 8, UInt32(app.window.windowNumber), 1)?.takeRetainedValue() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: str)); say(["seen": [i.width, i.height]]) } else { say(["seen": []]) }; after(0)
     case "ran": let end = Date().addingTimeInterval(20); func look() { if self.v.session.lastCommand?.exit != nil { self.after(100) } else if Date() > end { self.say(["failed": "the command did not end"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
+    case "menu": say(["text": app.shell.point?.menuLines ?? []]); after(0)
     case "model": if app.shell.point?.choose(str) != true { say(["failed": "no model \(str)"]); return app.quit(nil) }; after(30)
     case "shell": DispatchQueue.global().async { let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", str]; p.standardOutput = o; try? p.run(); let d = o.fileHandleForReading.readDataToEndOfFile(); DispatchQueue.main.async { self.say(["shell": String(decoding: d, as: UTF8.self)]); self.after(0) } }
     case "write": try? s[2].self is String ? (s[2] as! String).write(toFile: str, atomically: true, encoding: .utf8) : (); after(0)

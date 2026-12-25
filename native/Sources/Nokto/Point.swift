@@ -66,6 +66,7 @@ final class Point: Pane {
   }
   /// Pictures of a request that was never started are not kept.
   func tidy() { if !sent { for b in brought { if let f = targets[b.target].item.image { try? FileManager.default.removeItem(atPath: f) } } } }
+  var menuLines: [String] { say?.lines() ?? [] }
   func choose(_ name: String) -> Bool { say?.choose(name) ?? false }
   func failed() { sent = false; say?.failed() }; var covers: Bool { say.map { s in picks.contains { targets[$0].rect.intersects(s.frame) } } ?? false }; var labels: [String] { targets.map(\.item.label) }
   override func keyDown(with e: NSEvent) {
@@ -120,18 +121,23 @@ final class Say: Pane {
   /// The highlighted idea, or else what you typed.
   private func send() { let t = names.indices.contains(idea) ? names[idea] : words; if !models.isEmpty, !t.isEmpty, enter.enabled { enter.enabled = false; go(t, models[n]) } }
   func choose(_ name: String) -> Bool { guard let i = models.firstIndex(where: { $0.name == name }) else { return false }; n = i; model(); return true }
+  /// The menu in words, for the driver.
+  func lines(_ m: NSMenu? = nil, _ d: String = "") -> [String] {
+    var out: [String] = []; for i in (m ?? menu()).items where !i.isSeparatorItem { var t = d + i.title; if i.image != nil { t += " [logo]" }; if i.state == .on { t += " [on]" }; out.append(t); if let s = i.submenu { out += lines(s, d + "  ") } }; return out
+  }
   func failed() { enter.enabled = true; focus() }
   func focus() { if input.currentEditor() == nil { input.focus() } }
   @objc private func chose(_ i: NSMenuItem) { n = i.tag; model(); focus() }
   /// Tools by name, when there is more than one. A long list of an added agent gets a menu of its own.
-  private func menuUp() {
+  private func menuUp() { menu().popUp(positioning: nil, at: NSPoint(x: who.frame.minX, y: who.frame.maxY + 6), in: self) }
+  func menu() -> NSMenu {
     let m = NSMenu(), tools = models.reduce(into: [String]()) { if !$0.contains($1.tool) { $0.append($1.tool) } }; m.autoenablesItems = false
     for t in tools {
       let l = models.enumerated().filter { $0.element.tool == t }, title = (Tools.find(t)?.name ?? t) + (experimental(t) ? ", experimental" : ""); var to = m
       if tools.count > 1 { if t != tools[0] { m.addItem(.separator()) }; let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); m.addItem(h); if t.hasPrefix(Added.mark), l.count > 6 { to = NSMenu(); to.autoenablesItems = false; h.submenu = to; h.image = T.logo(l[0].element); h.state = models[n].tool == t ? .on : .off } else { h.isEnabled = false } }
       for (i, x) in l { let it = NSMenuItem(title: x.name, action: #selector(chose(_:)), keyEquivalent: ""); it.target = self; it.tag = i; it.image = T.logo(x); it.state = i == n ? .on : .off; let pays = x.billing == .subscription ? "Your plan" : x.billing == .perUse ? "Billed per use" : "Billing: check provider"; if #available(macOS 14.4, *) { it.subtitle = pays } else { it.toolTip = pays }; to.addItem(it) }
     }
-    m.popUp(positioning: nil, at: NSPoint(x: who.frame.minX, y: who.frame.maxY + 6), in: self)
+    return m
   }
   /// Tab goes through your models. An added agent may have hundreds, so only its own first choice takes part.
   private func next() { let l = models.indices.filter { i in !models[i].tool.hasPrefix(Added.mark) || i == n || models.firstIndex { $0.tool == models[i].tool } == i }; n = l[((l.firstIndex(of: n) ?? -1) + 1) % l.count]; model() }

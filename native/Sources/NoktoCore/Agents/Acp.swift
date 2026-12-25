@@ -53,17 +53,23 @@ final class Acp: AgentTool {
   private static let hello: [String: Any] = ["protocolVersion": 1, "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false], "clientInfo": ["name": "nokto", "title": "Nokto", "version": "1"]]
   private func command() throws -> [String] { guard let b = a.command[0].hasPrefix("/") ? (Disk.has(a.command[0]) ? a.command[0] : nil) : LoginEnv.which(a.command[0]) else { throw Tracked.Failed(description: "\(name) is not installed.") }; return [b] + a.command.dropFirst() }
 
+  /// Each tool's own way to sign in, from its help or its docs. The others are opened by name.
+  private var signIn: String { let b = (a.command[0] as NSString).lastPathComponent; return ["opencode": "opencode auth login", "copilot": "copilot login", "cursor-agent": "cursor-agent login", "agy": "agy acp --login"][b] ?? b }
   /// Opens an empty session to see that it answers, that it is signed in, and which models it has.
   func detect() -> ToolStatus {
     var s = ToolStatus(id: id, name: name, at: Date().timeIntervalSince1970); guard let c = try? command() else { s.installed = false; s.hint = "\(a.command[0]) was not found"; return s }
     let dir = NSTemporaryDirectory() + "nokto-acp-" + UUID().uuidString; try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(atPath: dir) }
     guard let w = try? Wire(c, cwd: dir, env: LoginEnv.get().merging(a.env) { $1 }, owner: "look-\(UUID().uuidString)") else { s.hint = "It could not start"; return s }; defer { w.stop() }; w.ask = { [weak w] i, _, _ in w?.refuse(i) }
-    guard let h = try? w.call("initialize", Self.hello, timeout: 25), h["protocolVersion"] as? Int == 1 else { s.hint = "It did not answer as an ACP agent. It may need an update"; return s }
+    guard let h = try? w.call("initialize", Self.hello, timeout: 25), h["protocolVersion"] as? Int == 1 else { let e = w.errors.components(separatedBy: "\n").last { $0.localizedCaseInsensitiveContains("error") }; if let e, e.localizedCaseInsensitiveContains("token") || e.localizedCaseInsensitiveContains("credential") || Failure.explain(e, name, nil).kind == .auth { s.hint = "Not signed in"; s.fix = signIn } else { s.hint = "It did not answer as an ACP agent. It may need an update" }; return s }
     do {
-      let n = try w.call("session/new", ["cwd": dir, "mcpServers": [Any]()], timeout: 40), can = (h["agentCapabilities"] as? [String: Any])?["sessionCapabilities"] as? [String: Any]; s.signedIn = true; s.models = Self.models(n, a)
+      let n = try Self.open(w, h, ["cwd": dir, "mcpServers": [Any]()]), can = (h["agentCapabilities"] as? [String: Any])?["sessionCapabilities"] as? [String: Any]; s.signedIn = true; s.models = Self.models(n, a)
       if can?["delete"] != nil, let i = n["sessionId"] as? String { _ = try? w.call("session/delete", ["sessionId": i], timeout: 5) } // leaves nothing in its history
-    } catch let e as Wire.Refused { if e.code == -32000 || Failure.explain(e.message, name, nil).kind == .auth { s.hint = "Sign in with its own command first"; s.fix = a.command[0] } else { s.hint = "It could not open a session: " + shorten(Secrets.redact(e.message), 160) } } catch {}
+    } catch let e as Wire.Refused { if e.code == -32000 || Failure.explain(e.message, name, nil).kind == .auth { s.hint = "Not signed in"; s.fix = signIn } else { s.hint = "It could not open a session: " + shorten(Secrets.redact(e.message), 160) } } catch {}
     return s
+  }
+  /// Cursor wants to be told to use the login it already has. No other way of signing in is ever started from here.
+  static func open(_ w: Wire, _ hello: [String: Any], _ p: [String: Any]) throws -> [String: Any] {
+    do { return try w.call("session/new", p, timeout: 60) } catch let e as Wire.Refused { let id = "cursor_login"; guard e.code == -32000, (hello["authMethods"] as? [[String: Any]] ?? []).contains(where: { $0["id"] as? String == id }) else { throw e }; do { _ = try w.call("authenticate", ["methodId": id], timeout: 10) } catch { throw e }; return try w.call("session/new", p, timeout: 60) }
   }
   func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun { try Run(command(), a, o, on) }
 
@@ -103,7 +109,7 @@ final class Acp: AgentTool {
   final class Run: AgentRun {
     private let w: Wire, a: Added, o: RunOptions, on: (AgentEvent) -> Void, root: String, lock = NSRecursiveLock(); private var over = false, replay = false, text = "", last = "", cost: Double?, calls: [String: [String: Any]] = [:], said: [String: String] = [:], asks: [String: (Any, [[String: Any]])] = [:], n = 0
     init(_ c: [String], _ a: Added, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
-      self.a = a; self.o = o; self.on = on; root = o.env["NOKTO_WORKTREE"] ?? o.cwd; Acp.fence(c[0], root); w = try Wire(c, cwd: o.cwd, env: o.env.merging(a.env) { $1 }, owner: o.owner)
+      self.a = a; self.o = o; self.on = on; root = o.env["NOKTO_WORKTREE"] ?? o.cwd; Acp.fence(c[0], root); w = try Wire(Fence.wrap(c, root: o.env["NOKTO_WORKTREE"], also: o.folders), cwd: o.cwd, env: o.env.merging(a.env) { $1 }, owner: o.owner)
       w.notify = { [weak self] m, p in self?.locked { $0.update(m, p) } }; w.ask = { [weak self] i, m, p in self?.locked { $0.asked(i, m, p) } }; Thread.detachNewThread { [weak self] in self?.go() }
     }
     private func locked(_ f: (Run) -> Void) { lock.lock(); defer { lock.unlock() }; f(self) }
@@ -115,7 +121,7 @@ final class Acp: AgentTool {
         let h = try w.call("initialize", Acp.hello), can = h["agentCapabilities"] as? [String: Any] ?? [:], more = can["sessionCapabilities"] as? [String: Any] ?? [:], load = can["loadSession"] as? Bool == true, resume = more["resume"] != nil
         guard h["protocolVersion"] as? Int == 1 else { return end(.failed(Failure(kind: .crash, message: "\(a.name) speaks another version of the protocol. It may need an update."))) }
         var p: [String: Any] = ["cwd": o.cwd, "mcpServers": [Any]()], s: [String: Any], sid: String
-        if let r = o.resume { p["sessionId"] = r; sid = r; locked { $0.replay = true }; s = try w.call(resume ? "session/resume" : "session/load", p, timeout: 120); locked { $0.replay = false } } else { s = try w.call("session/new", p, timeout: 120); sid = s["sessionId"] as? String ?? "" }
+        if let r = o.resume { p["sessionId"] = r; sid = r; locked { $0.replay = true }; s = try w.call(resume ? "session/resume" : "session/load", p, timeout: 120); locked { $0.replay = false } } else { s = try Acp.open(w, h, p); sid = s["sessionId"] as? String ?? "" }
         // Without a way back into a session, the next message tells the story again instead.
         if load || resume { tell(.session(sid)) }
         if !o.model.isEmpty, Acp.model(s) != o.model { if let c = Acp.option(s, "model") { s.merge(try w.call("session/set_config_option", ["sessionId": sid, "configId": c["id"] ?? "model", "value": o.model])) { $1 } } else if s["models"] != nil { _ = try w.call("session/set_model", ["sessionId": sid, "modelId": o.model]); s["models"] = nil } }
@@ -146,7 +152,8 @@ final class Acp: AgentTool {
       case "usage_update": if let c = u["cost"] as? [String: Any], c["currency"] as? String == "USD" { cost = c["amount"] as? Double }; if let used = u["used"] as? Int { on(.usage(Usage(cost: cost, context: used, window: u["size"] as? Int), session: false)) }
       case "tool_call", "tool_call_update":
         let c = merged(u), id = c["toolCallId"] as? String ?? "", l = label(c), st = c["status"] as? String, over = st == "completed" || st == "failed"
-        if said[id] == nil, over || c["rawInput"] != nil || !paths(c).isEmpty || u["sessionUpdate"] as? String == "tool_call" { flush(); said[id] = l; on(.action(l.hasPrefix("$ ") ? "Running \(shorten(String(l.dropFirst(2)), 80))" : shorten(l, 90))); on(.log(.tool, l)) }
+        // The first word of a call often has only its kind. Wait for what it really does.
+        if said[id] == nil, over || command(c) != nil || (c["kind"] as? String != "execute" && ((c["rawInput"] as? [String: Any])?.isEmpty == false || !paths(c).isEmpty)) { flush(); said[id] = l; on(.action(l.hasPrefix("$ ") ? "Running \(shorten(String(l.dropFirst(2)), 80))" : shorten(l, 90))); on(.log(.tool, l)) }
         guard over else { return }; calls[id] = nil; let out = (c["content"] as? [[String: Any]] ?? []).compactMap { ($0["content"] as? [String: Any])?["text"] as? String }.joined(separator: "\n")
         if out.contains(where: { !$0.isWhitespace }) { on(.log(st == "failed" ? .error : .output, String(Secrets.redact(out).prefix(8000)))) }; if let s = command(c) { on(.step(Step(kind: .command, key: s, label: shorten(s, 120), failed: st == "failed"))) }; on(.boundary)
       default: break }
@@ -154,7 +161,7 @@ final class Acp: AgentTool {
     private func asked(_ i: Any, _ method: String, _ p: [String: Any]) {
       guard method == "session/request_permission" else { return w.refuse(i) }; let c = merged(p["toolCall"] as? [String: Any] ?? [:]), l = paths(c), kind = c["kind"] as? String ?? "", mine = !l.isEmpty && l.allSatisfy { Acp.inside($0, cwd: o.cwd, root: root) }; n += 1; let key = "acp-\(n)"; asks[key] = (i, p["options"] as? [[String: Any]] ?? []); guard !over else { return decide(key, allow: false, note: nil) }
       // Its own copy is there to be edited. Everything else is judged by Nokto's rules, or by you.
-      if ["edit", "delete", "move"].contains(kind), command(c) == nil { if o.readOnly { return decide(key, allow: false, note: nil) }; if mine { return decide(key, allow: true, note: nil) } }; if ["read", "search"].contains(kind), mine, command(c) == nil { return decide(key, allow: true, note: nil) }
+      if ["edit", "delete", "move"].contains(kind), command(c) == nil { if o.readOnly { return decide(key, allow: false, note: nil) }; if mine { return decide(key, allow: true, note: nil) }; if !l.isEmpty { on(.log(.error, "Blocked, outside its copy: \(label(c))")); return decide(key, allow: false, note: nil) } }; if ["read", "search"].contains(kind), mine, command(c) == nil { return decide(key, allow: true, note: nil) }
       on(.permission(id: key, command: command(c) ?? label(c), reason: (c["rawInput"] as? [String: Any])?["description"] as? String))
     }
     /// Always the choice that counts once. Nokto keeps its own memory of what you allowed.
@@ -171,9 +178,9 @@ public struct Listed: Equatable {
   /// Nokto runs these two directly. The third is an old name of OpenCode.
   private static let skip: Set = ["claude-acp", "codex-acp", "opencode-v2"]
   /// How packages call their command, from their own docs, for installs that did not come from npm.
-  private static let known = ["gemini": "gemini", "github-copilot-cli": "copilot", "grok-build": "grok"]
+  private static let known = ["gemini": "gemini", "github-copilot-cli": "copilot", "grok-build": "grok", "antigravity-acp": "agy"]
   /// Install commands the list does not carry, from the tool's own page.
-  private static let install = ["opencode": "npm install -g @opencode/cli"]
+  private static let install = ["opencode": "npm install -g @opencode/cli", "antigravity-acp": "brew install --cask antigravity-cli"]
   /// Blocks while it looks for installed programs. Installed ones come first.
   public static func read(_ d: Data) -> [Listed] { let path = (LoginEnv.get()["PATH"] ?? "").split(separator: ":").map(String.init); return read(d, path: path, which: LoginEnv.which) }
   static func read(_ d: Data, path: [String], which: (String) -> String?) -> [Listed] {
@@ -184,7 +191,7 @@ public struct Listed: Equatable {
       func take(_ b: String?, _ v: [String: Any]) { if x.command == nil, let b, let f = which(b) { x.command = [f] + (v["args"] as? [String] ?? []); x.env = v["env"] as? [String: String] ?? [:] } }
       if let v = how["npx"] as? [String: Any], let p = v["package"] as? String { let at = p.dropFirst().firstIndex(of: "@") ?? p.endIndex, bare = String(p[..<at]); if clean(bare) { x.install = "npm install -g \(bare)"; take(bin(bare, path) ?? known[id], v) } }
       if let v = how["uvx"] as? [String: Any], let p = v["package"] as? String { let bare = p.components(separatedBy: CharacterSet(charactersIn: "=@<>[")).first!; if clean(bare) { x.install = x.install ?? "uv tool install \(bare)"; take(bare, v) } }
-      if let v = (how["binary"] as? [String: Any])?["darwin-aarch64"] as? [String: Any], let c = v["cmd"] as? String { take((c as NSString).lastPathComponent, v) }; return x
+      if let v = (how["binary"] as? [String: Any])?["darwin-aarch64"] as? [String: Any], let c = v["cmd"] as? String { take((c as NSString).lastPathComponent, v); take(known[id], v) }; return x
     }
     let by = { (a: Listed, b: Listed) in a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending }; return l.filter { $0.command != nil }.sorted(by: by) + l.filter { $0.command == nil }.sorted(by: by)
   }
