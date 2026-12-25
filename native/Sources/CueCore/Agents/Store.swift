@@ -1,0 +1,47 @@
+import Foundation
+
+/// What only Cue needs to know about a card.
+struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage() }
+public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, cards = true, cardsWidth = 360.0, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0; public init() {} }
+
+/// Plain files in one folder: settings, and one folder per card with its state, change and log.
+public final class Store {
+  public let home: String; private let disk = DispatchQueue(label: "cue.store", qos: .utility)
+  struct Saved: Codable { var card: Card, more: Private }
+  public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? [] }
+  /// Saved values on top of the defaults, so a new setting never loses the old ones.
+  private static func settings(_ f: String) -> Settings { let d = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings()))) as? [String: Any] ?? [:], all = d.merging(Disk.json(f) ?? [:]) { $1 }; return (try? JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: all))) ?? Settings() }
+  private static func load<T: Decodable>(_ f: String) -> T? { FileManager.default.contents(atPath: f).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+  private func write(_ v: some Encodable, _ f: String) { guard let d = try? JSONEncoder().encode(v) else { return }; disk.async { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f), options: .atomic) } }
+  public var settings: Settings { didSet { if settings != oldValue { write(settings, home + "/settings.json") } } }
+  public var tools: [ToolStatus] { didSet { write(tools, home + "/tools.json") } }
+  public func folder(_ id: String) -> String { home + "/cards/" + id }
+  var worktrees: String { home + "/worktrees" }
+
+  private var waiting: [String: Saved] = [:]
+  /// Written a moment later, so many small changes cost one write.
+  func save(_ c: Card, _ p: Private) { let first = waiting.isEmpty; waiting[c.id] = Saved(card: c, more: p); if first { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.push() } } }
+  private func push() { let w = waiting; waiting = [:]; for (id, s) in w { write(s, folder(id) + "/card.json") } }
+  func forget(_ id: String) { waiting[id] = nil }
+  public func flush() { push(); disk.sync {} }
+  func cards() -> [Saved] { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/cards")) ?? []).filter { !Disk.exists(folder($0) + "/tossed") }.compactMap { Self.load(folder($0) + "/card.json") }.sorted { $0.card.createdAt < $1.card.createdAt } }
+
+  // ---- logs: straight to disk, read only while one is open ----
+
+  func log(_ id: String, _ kind: LogLine.Kind, _ text: String) {
+    let f = folder(id) + "/log.jsonl"
+    disk.async { [weak self] in
+      guard var d = try? JSONEncoder().encode(LogLine(at: Date().timeIntervalSince1970, kind: kind, text: Secrets.redact(text))) else { return }; d.append(10)
+      if let h = FileHandle(forWritingAtPath: f) { defer { try? h.close() }; _ = try? h.seekToEnd(); try? h.write(contentsOf: d) } else { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f)) }
+      if let w = self?.watching, w.0 == id { DispatchQueue.main.async(execute: w.1) }
+    }
+  }
+  private var watching: (String, () -> Void)?
+  /// Calls back on the main thread after each new line of this card.
+  public func watchLog(_ id: String?, _ f: @escaping () -> Void = {}) { disk.async { self.watching = id.map { ($0, f) } } }
+  /// The newest lines, at most `max` bytes of them. Blocks.
+  public func readLog(_ id: String, max: UInt64 = 1_000_000) -> [LogLine] {
+    guard let h = FileHandle(forReadingAtPath: folder(id) + "/log.jsonl") else { return [] }; defer { try? h.close() }; let n = (try? h.seekToEnd()) ?? 0, from = n > max ? n - max : 0; try? h.seek(toOffset: from); guard let d = try? h.readToEnd() else { return [] }
+    let j = JSONDecoder(); return d.split(separator: 10).dropFirst(from > 0 ? 1 : 0).compactMap { try? j.decode(LogLine.self, from: $0) }
+  }
+}

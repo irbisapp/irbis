@@ -1,0 +1,65 @@
+import Foundation
+
+public enum AgentEvent {
+  case session(String), model(String), action(String), text(String), log(LogLine.Kind, String)
+  /// Totals so far, for this run or for everything the session ever used.
+  case usage(Usage, session: Bool)
+  case permission(id: String, command: String, reason: String?), question(id: String, [Question]), done(String), failed(Failure)
+}
+public struct RunOptions { public var owner: String, cwd: String, prompt: String, model: String, readOnly: Bool, resume: String?, folders: [String], env: [String: String] }
+public protocol AgentRun: AnyObject {
+  func decide(_ id: String, allow: Bool, note: String?)
+  func answer(_ id: String, _ answers: [String: String])
+  /// Blocks until every process is gone.
+  func stop()
+}
+public struct ToolStatus: Codable, Equatable { public var id: String, name: String, signedIn = false, hint: String? = nil, fix: String? = nil, models: [Model] = [], at: Double = 0 }
+/// Adding another agent means adding one type like this. Events may arrive on any thread, one at a time.
+public protocol AgentTool { var id: String { get }; var name: String { get }; func detect() -> ToolStatus; func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun }
+
+public enum Tools {
+  /// A scripted agent for tests. Only there when CUE_FAKE_AGENT points at the script.
+  public static let all: [AgentTool] = ProcessInfo.processInfo.environment["CUE_FAKE_AGENT"].map { [Fake(script: $0)] } ?? [Claude()]
+  public static func find(_ id: String) -> AgentTool? { all.first { $0.id == id } }
+}
+
+/// Splits a stream into JSON lines. Anything that is not JSON goes to `other`.
+final class JSONLines {
+  private var buf = Data(); let on: ([String: Any]) -> Void, other: (String) -> Void
+  init(_ on: @escaping ([String: Any]) -> Void, other: @escaping (String) -> Void) { self.on = on; self.other = other }
+  func feed(_ d: Data) { buf.append(d); while let i = buf.firstIndex(of: 10) { take(buf[buf.startIndex..<i]); buf = Data(buf[(i + 1)...]) } }
+  func end() { take(buf); buf = Data() }
+  private func take(_ l: Data) { autoreleasepool { guard l.contains(where: { $0 > 32 }) else { return }; if let m = try? JSONSerialization.jsonObject(with: l) as? [String: Any] { on(m) } else { other(String(decoding: l, as: UTF8.self)) } } }
+}
+func shorten(_ s: String, _ n: Int = 100) -> String { let o = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); return o.count > n ? String(o.prefix(n - 1)) + "…" : o }
+func json(_ o: Any) -> Data { ((try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)) + Data("\n".utf8) }
+
+final class Fake: AgentTool {
+  let id = "fake", name = "Fake agent", script: String; init(script: String) { self.script = script }
+  func detect() -> ToolStatus {
+    let m = [("claude-test-1", "Claude Test 1", nil), ("gpt-test-2", "GPT Test 2", nil), ("deepseek/deepseek-test", "DeepSeek Test", "OpenCode"), ("mystery-9", "Mystery 9", nil)] as [(String, String, String?)]
+    return ToolStatus(id: id, name: name, signedIn: true, models: m.map { Model(tool: id, id: $0.0, name: $0.1, via: $0.2) }, at: Date().timeIntervalSince1970)
+  }
+  func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun { try Run(script, o, on) }
+  final class Run: AgentRun {
+    private var t: Tracked!, over = false, err = ""; private let lock = NSLock()
+    init(_ script: String, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
+      let lines = JSONLines({ [weak self] m in if let self, !self.over { self.got(m, on) } }, other: { _ in }); var env = o.env; if let d = ProcessInfo.processInfo.environment["CUE_FAKE_DIR"] { env["CUE_FAKE_DIR"] = d }
+      t = try Tracked(ProcessInfo.processInfo.environment["CUE_FAKE_NODE"] ?? LoginEnv.which("node") ?? "/usr/bin/false", [script, o.model, o.resume ?? "", o.readOnly ? "ro" : "rw"], cwd: o.cwd, env: env, owner: o.owner, out: { d in lines.feed(d) }, err: { [weak self] d in self?.err += String(decoding: d, as: UTF8.self) }, exit: { [weak self] c in guard let self, !self.over else { return }; self.over = true; on(.failed(.explain(self.err, "Fake agent", c))) })
+      t.send(json(["prompt": o.prompt]))
+    }
+    private func got(_ m: [String: Any], _ on: (AgentEvent) -> Void) {
+      let s = { (k: String) in m[k] as? String ?? "" }
+      switch s("type") {
+      case "session": on(.session(s("id"))); case "model": on(.model(s("id"))); case "action": on(.action(s("text"))); case "text": on(.text(s("text"))); case "log": on(.log(LogLine.Kind(rawValue: s("kind")) ?? .info, s("text")))
+      case "usage": let u = m["usage"] as? [String: Any] ?? [:]; on(.usage(Usage(input: u["inputTokens"] as? Int ?? 0, output: u["outputTokens"] as? Int ?? 0, context: u["contextTokens"] as? Int, window: u["contextWindow"] as? Int), session: false))
+      case "permission": on(.permission(id: s("id"), command: s("command"), reason: nil))
+      case "question": on(.question(id: s("id"), (m["questions"] as? [[String: Any]] ?? []).map(Claude.question)))
+      case "done": over = true; on(.done(s("summary")))
+      default: break }
+    }
+    func decide(_ id: String, allow: Bool, note: String?) { t.send(json(["id": id, "decision": allow ? "allow" : "deny"])) }
+    func answer(_ id: String, _ a: [String: String]) { t.send(json(["id": id, "answers": a])) }
+    func stop() { over = true; t.stop() }
+  }
+}

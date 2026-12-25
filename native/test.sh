@@ -3,7 +3,7 @@
 if [ "$1" = --one ]; then
   n=$(basename "$2"); perl -e 'alarm 50; exec @ARGV' "$X" -XCTest "CueTests.$2" "$B" > "$L/$n.log" 2>&1; c=$?
   grep -q "Executed 1 test" "$L/$n.log" || c="did not finish, $c"
-  if [ "$c" = 0 ]; then echo "pass $2"; else echo "FAIL ($c) $2"; grep -A12 error: "$L/$n.log" | cut -c1-700; fi; exit 0
+  if [ "$c" = 0 ]; then echo "pass $2"; else echo "FAIL ($c) $2"; grep -A2 'error:' "$L/$n.log" | grep -v '^Test\|Executed' | cut -c1-700; fi; exit 0
 fi
 cd "$(dirname "$0")"; mkdir -p build; [ -d /Applications/Xcode.app ] && export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 swift build --build-tests >build/tests-build.log 2>&1 || { grep error: build/tests-build.log; exit 1; }

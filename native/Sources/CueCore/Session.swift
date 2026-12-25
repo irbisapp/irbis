@@ -29,6 +29,10 @@ public final class Session {
   public private(set) var cols: UInt16, rowCount: UInt16
   public var changed: (() -> Void)?, titleChanged: ((String) -> Void)?, ended: ((Int32) -> Void)?, copyRequested: ((String) -> Void)?
   public private(set) var bytesRead = 0
+  // Commands and folders, as told by the shell. See Blocks.swift.
+  private var carry = Data(), typed = "", blocks: [Block] = [], folder: String?
+  /// On the main thread, after a command starts or ends or the folder changes.
+  public var shellChanged: (() -> Void)?
 
   public init(cols: UInt16, rows n: UInt16, theme: Theme = .cue, scrollbackBytes: Int = 10_000_000) {
     self.cols = cols; rowCount = n
@@ -50,15 +54,101 @@ public final class Session {
     }
     check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(reply, to: UnsafeRawPointer.self))); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(hold, to: UnsafeRawPointer.self))); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, unsafeBitCast(title, to: UnsafeRawPointer.self)))
   }
-  deinit { pty?.hangUp(); if let anchor { ghostty_tracked_grid_ref_free(anchor) }; ghostty_mouse_event_free(mouseEvent); ghostty_mouse_encoder_free(mouse); ghostty_key_event_free(keyEvent); ghostty_key_encoder_free(keys); ghostty_render_state_row_cells_free(cells); ghostty_render_state_row_iterator_free(rows); ghostty_render_state_free(rs); ghostty_terminal_free(t) }
+  deinit { pty?.hangUp(); blocks.forEach(drop); if let anchor { ghostty_tracked_grid_ref_free(anchor) }; ghostty_mouse_event_free(mouseEvent); ghostty_mouse_encoder_free(mouse); ghostty_key_event_free(keyEvent); ghostty_key_encoder_free(keys); ghostty_render_state_row_cells_free(cells); ghostty_render_state_row_iterator_free(rows); ghostty_render_state_free(rs); ghostty_terminal_free(t) }
   private func locked<R>(_ f: () throws -> R) rethrows -> R { lock.lock(); defer { lock.unlock() }; return try f() }
 
   public func start(shell: String, cwd: String, env: [String: String]) throws {
     pty = try Pty(shell: shell, cwd: cwd, env: env, cols: cols, rows: rowCount, data: { [weak self] b in self?.feed(b) }, exit: { [weak self] c in DispatchQueue.main.async { self?.ended?(c) } })
   }
   public func hangUp() { pty?.hangUp() }
-  public func feed(_ b: UnsafeRawBufferPointer) { let quiet: Bool = locked { bytesRead += b.count; ghostty_terminal_vt_write(t, b.bindMemory(to: UInt8.self).baseAddress, b.count); return held }; if !quiet { changed?() } }
+  public func feed(_ b: UnsafeRawBufferPointer) { let quiet: Bool = locked { bytesRead += b.count; take(b); return held }; if !quiet { changed?() } }
   public func feed(_ s: String) { var s = s; s.withUTF8 { feed(UnsafeRawBufferPointer($0)) } }
+
+  // ---- commands ----
+
+  final class Block { var start: GhosttyTrackedGridRef?, end: GhosttyTrackedGridRef?, command: String, cwd: String?, exit: Int32?; init(_ c: String, _ d: String?) { command = c; cwd = d } }
+  private func drop(_ b: Block) { if let r = b.start { ghostty_tracked_grid_ref_free(r) }; if let r = b.end { ghostty_tracked_grid_ref_free(r) } }
+  private func write(_ b: UnsafeRawBufferPointer, _ r: Range<Int>) { if !r.isEmpty { ghostty_terminal_vt_write(t, b.baseAddress!.assumingMemoryBound(to: UInt8.self) + r.lowerBound, r.count) } }
+  /// Passes output on, and stops at each mark from the shell to note where the cursor is.
+  private func take(_ b: UnsafeRawBufferPointer) {
+    if !carry.isEmpty { let d = carry + Data(b); carry = Data(); d.withUnsafeBytes { scan($0) } } else { scan(b) }
+  }
+  private static let ours = ["133;", "633;", "7;"].map { Array($0.utf8) }
+  private func scan(_ b: UnsafeRawBufferPointer) {
+    guard let base = b.baseAddress else { return }; let n = b.count; var from = 0, at = 0; let esc: [UInt8] = [27, 93]
+    func hold(_ i: Int) { write(b, from..<i); carry = Data(b[i..<n]) }
+    while at < n {
+      guard let p = memmem(base + at, n - at, esc, 2) else { return b[n - 1] == 27 ? hold(n - 1) : write(b, from..<n) }
+      let i = UnsafeRawPointer(p) - base, head = b[min(n, i + 2)..<min(n, i + 6)]
+      guard Self.ours.contains(where: { o in zip(o, head).allSatisfy { $0 == $1 } }) else { at = i + 2; continue }; var e = i + 2; while e < n, b[e] != 7, !(b[e] == 27 && e + 1 < n && b[e + 1] == 92) { e += 1 }
+      if e >= n { if n - i > 131_072 { at = i + 2; continue }; return hold(i) } // the rest is still on its way
+      let stop = e + (b[e] == 7 ? 1 : 2), text = String(decoding: b[(i + 2)..<e], as: UTF8.self); write(b, from..<stop); from = stop; at = stop; mark(text)
+    }
+    write(b, from..<n)
+  }
+  private func here() -> GhosttyTrackedGridRef? {
+    var x: UInt16 = 0, y: UInt16 = 0, r: GhosttyTrackedGridRef?; check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x)); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y)); _ = ghostty_terminal_grid_ref_track(t, point(0, Int(y), GHOSTTY_POINT_TAG_ACTIVE), &r); return r
+  }
+  private static let hex = Rx(#"\\x([0-9a-f]{2})"#)
+  private func mark(_ m: String) {
+    if m.hasPrefix("633;E;") { typed = String(m.dropFirst(6)); for x in Self.hex.all(typed) { typed = typed.replacingOccurrences(of: x[0]!, with: String(UnicodeScalar(UInt8(x[1]!, radix: 16)!))) }; typed = typed.replacingOccurrences(of: "\\\\", with: "\\"); return }
+    if m.hasPrefix("7;file://") { let r = m.dropFirst(9); if let i = r.firstIndex(of: "/") { let p = String(r[i...]); folder = p.removingPercentEncoding ?? p } }
+    else if m == "133;C" { let b = Block(typed, folder); b.start = here(); blocks.append(b); typed = "" }
+    else if m.hasPrefix("133;D"), let b = blocks.last, b.end == nil { b.end = here(); b.exit = Int32(m.dropFirst(6)) ?? 0 } else { return }
+    // `clear` or very long output can remove a start. The end still matters, and so does a command that is running.
+    let last = blocks.last; blocks = blocks.filter { b in let keep = row(b.start) != nil || (b.end != nil ? row(b.end) != nil : b === last); if !keep { drop(b) }; return keep }; while blocks.count > 300 { drop(blocks.removeFirst()) }
+    DispatchQueue.main.async { [weak self] in self?.shellChanged?() }
+  }
+  private func row(_ r: GhosttyTrackedGridRef?) -> Int? { guard let r else { return nil }; var c = GhosttyPointCoordinate(); return ghostty_tracked_grid_ref_point(r, GHOSTTY_POINT_TAG_SCREEN, &c) == GHOSTTY_SUCCESS ? Int(c.y) : nil }
+  /// The folder the shell is in.
+  public var cwd: String? { locked { folder } }
+  /// The last command: what was typed and how it ended. No exit code while it still runs.
+  public var lastCommand: (command: String, exit: Int32?)? { locked { blocks.last.map { ($0.command, $0.exit) } } }
+
+  /// Screen rows joined back into the lines the program printed, with the rows each one covers.
+  private func text(_ from: Int, _ to: Int) -> (text: [String], rows: [ClosedRange<Int>]) {
+    var out: [String] = [], rows: [ClosedRange<Int>] = [], cont = false
+    for y in max(0, from)..<max(0, from, to) {
+      var p = GhosttyPoint(), g = GhosttyGridRef(), r: GhosttyRow = 0, wrap = false; p.tag = GHOSTTY_POINT_TAG_SCREEN; p.value.coordinate = GhosttyPointCoordinate(x: 0, y: UInt32(y)); guard ghostty_terminal_grid_ref(t, p, &g) == GHOSTTY_SUCCESS, ghostty_grid_ref_row(&g, &r) == GHOSTTY_SUCCESS else { break }
+      check(ghostty_row_get(r, GHOSTTY_ROW_DATA_WRAP, &wrap)); var s = String.UnicodeScalarView(), used = 0
+      for x in 0..<cols {
+        g.x = x; var c: GhosttyCell = 0, tag = GHOSTTY_CELL_CONTENT_CODEPOINT, code: UInt32 = 0, w = GHOSTTY_CELL_WIDE_NARROW; guard ghostty_grid_ref_cell(&g, &c) == GHOSTTY_SUCCESS else { break }
+        if c != 0 { check(ghostty_cell_get(c, GHOSTTY_CELL_DATA_CONTENT_TAG, &tag)); check(ghostty_cell_get(c, GHOSTTY_CELL_DATA_WIDE, &w)); if tag == GHOSTTY_CELL_CONTENT_CODEPOINT || tag == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME { check(ghostty_cell_get(c, GHOSTTY_CELL_DATA_CODEPOINT, &code)) } }
+        if w == GHOSTTY_CELL_WIDE_SPACER_TAIL || w == GHOSTTY_CELL_WIDE_SPACER_HEAD { continue }
+        if tag == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME { var buf = [UInt32](repeating: 0, count: 32), n = 0; if ghostty_grid_ref_graphemes(&g, &buf, 32, &n) == GHOSTTY_SUCCESS { for u in buf[..<min(32, n)] { if let q = Unicode.Scalar(u) { s.append(q) } } }; used = s.count } else { s.append(code == 0 ? " " : Unicode.Scalar(code) ?? " "); if code != 0, code != 32 { used = s.count } }
+      }
+      let line = wrap ? String(s) : String(String.UnicodeScalarView(s.prefix(used))); if cont { out[out.count - 1] += line; rows[rows.count - 1] = rows.last!.lowerBound...y } else { out.append(line); rows.append(y...y) }; cont = wrap
+    }
+    return (out, rows)
+  }
+  /// Something on screen that can be pointed at, with the visible rows it covers.
+  public struct Spot { public var item: Item, rows: ClosedRange<Int> }
+  /// The selected text first, then errors from the bottom up.
+  public func spots() -> [Spot] {
+    let sel = selectedText?.trimmingCharacters(in: .newlines), alt = alternateScreen, label = { (s: String) in let l = s.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")[0].trimmingCharacters(in: .whitespaces); return l.count > 80 ? String(l.prefix(79)) + "…" : l }
+    return locked {
+      var bar = GhosttyTerminalScrollbar(), out: [Spot] = []; check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar)); let top = Int(bar.offset), bottom = top + Int(rowCount), total = Int(bar.total)
+      let marks = alt ? [] : blocks.map { (start: row($0.start), end: row($0.end), block: $0) }, block = { (y: Int) in marks.last { ($0.start ?? 0) <= y && ($0.end ?? Int.max) >= y } }
+      if let sel, !sel.isEmpty {
+        var s = GhosttySelection(), a = GhosttyPointCoordinate(), b = a; if ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SELECTION, &s) == GHOSTTY_SUCCESS, ghostty_terminal_point_from_grid_ref(t, &s.start, GHOSTTY_POINT_TAG_SCREEN, &a) == GHOSTTY_SUCCESS, ghostty_terminal_point_from_grid_ref(t, &s.end, GHOSTTY_POINT_TAG_SCREEN, &b) == GHOSTTY_SUCCESS {
+          let lo = Int(min(a.y, b.y)), hi = Int(max(a.y, b.y)); if hi >= top, lo < bottom { var i = Item(kind: .text, label: label(sel), text: String(sel.prefix(90_000))); i.command = block(lo)?.block.command; out.append(Spot(item: i, rows: (max(lo, top) - top)...(min(hi, bottom - 1) - top))) }
+        }
+      }
+      if alt { return out }
+      // Read a little beyond the screen, so an error that starts above it is still whole. Each stays inside its own command.
+      let seen = text(top - 150, min(bottom, total)), cuts = Set(marks.flatMap { [$0.start, $0.end].compactMap { $0 } }); var from = 0, found: [Spot] = []
+      for to in 1..<max(1, seen.text.count + 1) where to == seen.text.count || cuts.contains(seen.rows[to].lowerBound) {
+        for e in Errors.find(Array(seen.text[from..<to])) {
+          let a = seen.rows[from + e.start].lowerBound, z = seen.rows[from + e.end].upperBound; guard z >= top, a < bottom else { continue }
+          let m = block(a), b = m?.block, end = m.map { $0.end ?? total } ?? min(total, z + 40), all = m == nil ? nil : text(m!.start ?? 0, end).text.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+          var i = Item(kind: .error, label: "\(e.tool): \(label(e.title))", text: String(seen.text[(from + e.start)...(from + e.end)].joined(separator: "\n").prefix(90_000)), path: e.file); i.line = e.line; i.command = b?.command; i.cwd = b?.cwd; i.exitCode = b?.exit; i.title = String(e.title.prefix(2000)); i.test = e.test
+          i.log = all.map { $0.count > 90_000 ? "\($0.prefix(40_000))\n[cut]\n\($0.suffix(49_000))" : $0 }; if all == nil { i.tail = text(max(0, end - 100), end).text.joined(separator: "\n") }; found.append(Spot(item: i, rows: (max(a, top) - top)...(min(z, bottom - 1) - top)))
+        }
+        from = to
+      }
+      return out + found.reversed()
+    }
+  }
 
   public func resize(cols c: UInt16, rows r: UInt16, cellW: UInt32, cellH: UInt32) {
     locked { cols = c; rowCount = r; check(ghostty_terminal_resize(t, c, r, cellW, cellH)); held = false }

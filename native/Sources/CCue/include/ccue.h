@@ -7,9 +7,12 @@ pid_t cue_spawn_pty(const char *path, char *const argv[], char *const envp[], co
 
 #include <stddef.h>
 #include <stdint.h>
-/// Pixels are BGRA, 8 bits each. Strides are in bytes.
+/// Pixels are premultiplied BGRA, 8 bits each, so text can lie on a see-through ground. Strides are in bytes.
 void cue_fill(uint8_t *dst, size_t stride, int w, int h, uint32_t bgra);
 /// Puts a color through a glyph mask onto what is there.
 void cue_mask(uint8_t *dst, size_t stride, const uint8_t *mask, size_t mask_stride, int w, int h, uint32_t bgra);
 /// Puts a premultiplied picture, such as an emoji, onto what is there.
 void cue_picture(uint8_t *dst, size_t stride, const uint8_t *src, size_t src_stride, int w, int h);
+
+/// Starts a program in its own session with the given files as input, output and errors. Returns 0 or an errno.
+int cue_spawn(const char *path, char *const argv[], char *const envp[], const char *cwd, int in, int out, int err, pid_t *pid);

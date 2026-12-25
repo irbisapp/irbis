@@ -39,4 +39,20 @@ final class SessionTests: XCTestCase {
     s.resize(cols: 60, rows: 20, cellW: 8, cellH: 16); Thread.sleep(forTimeInterval: 0.2); s.send("\r"); Thread.sleep(forTimeInterval: 0.3); XCTAssertTrue(s.allText.contains("\nafter"), s.allText); XCTAssertTrue(s.allText.contains("resized\n"), s.allText)
   }
   func testMissingShellIsReported() { let s = Session(cols: 80, rows: 24); XCTAssertThrowsError(try s.start(shell: "/bin/none", cwd: "/", env: [:])) { XCTAssertEqual(($0 as? Pty.Failed)?.code, ENOENT) } }
+
+  // ---- commands ----
+  private let shell = "\u{1b}]7;file://mac/tmp/my%20app\u{7}\u{1b}]133;A\u{7}$ node app.js\r\n\u{1b}]633;E;node app.js\u{7}\u{1b}]133;C\u{7}"
+  private let crash = "/tmp/my app/app.js:4\r\n  return user.name\r\n              ^\r\n\r\nTypeError: Cannot read properties of undefined (reading 'name')\r\n    at greet (/tmp/my app/app.js:4:15)\r\n    at Object.<anonymous> (/tmp/my app/app.js:6:1)\r\n\r\nNode.js v24.1.0\r\n"
+  func testCommandsAreFollowedAndErrorsCanBePointedAt() {
+    let s = Session(cols: 60, rows: 30); s.feed(shell + crash); XCTAssertEqual(s.lastCommand?.command, "node app.js"); XCTAssertNil(s.lastCommand?.exit); s.feed("\u{1b}]133;D;1\u{7}$ "); XCTAssertEqual(s.lastCommand?.exit, 1); XCTAssertEqual(s.cwd, "/tmp/my app")
+    let e = s.spots(); XCTAssertEqual(e.count, 1); let i = e[0].item; XCTAssertEqual(i.command, "node app.js"); XCTAssertEqual(i.exitCode, 1); XCTAssertEqual(i.cwd, "/tmp/my app"); XCTAssertEqual(i.line, 4); XCTAssertTrue(i.log!.contains("Node.js v24")); XCTAssertFalse(i.log!.contains("$ node")); XCTAssertTrue(e[0].rows.lowerBound >= 1)
+  }
+  func testMarksSplitAtEveryByteStillCount() { let whole = Array((shell + "hi\r\n\u{1b}]133;D;3\u{1b}\\").utf8); for cut in 1..<whole.count { let s = Session(cols: 60, rows: 10); Array(whole[..<cut]).withUnsafeBytes { s.feed($0) }; Array(whole[cut...]).withUnsafeBytes { s.feed($0) }; XCTAssertEqual(s.lastCommand?.exit, 3, "\(cut)"); XCTAssertEqual(s.lastCommand?.command, "node app.js"); XCTAssertTrue(s.allText.contains("hi")) } }
+  func testCommandsSurviveClearScrollAndResize() {
+    var s = Session(cols: 60, rows: 12); s.feed(shell + "\u{1b}[H\u{1b}[2J\u{1b}[3J" + crash + "\u{1b}]133;D;1\u{7}$ "); XCTAssertEqual(s.spots().first?.item.command, "node app.js", "clear")
+    s = Session(cols: 60, rows: 12); s.feed(shell + (0..<200).map { "line \($0)\r\n" }.joined() + crash + "\u{1b}]133;D;1\u{7}$ "); XCTAssertEqual(s.spots().first?.item.command, "node app.js", "scroll"); XCTAssertTrue(s.spots()[0].item.log!.contains("line 3\n"))
+    s.resize(cols: 25, rows: 20, cellW: 8, cellH: 16); XCTAssertEqual(s.spots().first?.item.title?.contains("reading 'name'"), true, "a wrapped line is one line")
+  }
+  func testSelectionIsASpotAndFullScreenProgramsAreNot() { let s = Session(cols: 60, rows: 12); s.feed("alpha beta\r\n" + crash); s.beginSelection(x: 7, y: 0, unit: .word); XCTAssertEqual(s.spots().first?.item.text, "beta"); s.feed("\u{1b}[?1049h" + crash); XCTAssertTrue(s.spots().allSatisfy { $0.item.kind != .error }) }
+  func testDiffRows() { let r = DiffRow.rows("diff --git a/a.js b/a.js\nindex 1..2 100644\n--- a/a.js\n+++ b/a.js\n@@ -1,2 +1,2 @@ f()\n same\n-old\n+new\n\\ No newline\n"); XCTAssertEqual(r.map(\.kind), [.file, .hunk, .same, .del, .add]); XCTAssertEqual(r.map(\.number), [nil, nil, 1, 2, 2]); XCTAssertEqual(r[0].text, "a.js") }
 }
