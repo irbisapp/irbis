@@ -25,6 +25,10 @@ const VALUES: [RegExp, string][] = [
   [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi, `$1${MASK}@`],
   [/(\b[\w-]*(?:password|passwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|private[_-]?key|token)\b["']?\s*[=:]\s*["']?)(?!\[hidden\]|\d{1,6}\b|true|false|null|undefined)[^\s"',;}{()]{6,}/gi, `$1${MASK}`]
 ]
+VALUES.push(
+  [/(\s--?[\w-]*(?:password|passwd|secret|token|api-?key|access-?key|auth(?!or))[\w-]*(?:\s+|=))(?!\[hidden\]|-)("[^"]*"|'[^']*'|\S+)/gi, `$1${MASK}`],
+  [/(\s(?:-u|--user)(?:\s+|=)["']?[^\s:"']+:)[^\s"']+/g, `$1${MASK}`]
+)
 /** Hides likely secrets before anything is written to a log. */
 export function redact(s: string): string {
   let out = s

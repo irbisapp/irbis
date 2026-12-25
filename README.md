@@ -1,0 +1,53 @@
+# Cue
+
+Every click is an agent. Point at something, say what you want, and it becomes its own agent. Review results as cards.
+
+**Status: stages 1 to 3 of 10.** The full loop works with Claude Code. See `PROGRESS.md`.
+
+## Run it
+
+Needs an Apple Silicon Mac, git, Node, and Claude Code signed in (`claude auth login`).
+
+```sh
+npm install
+npm start
+```
+
+## The loop
+
+1. Press ⌘K. Errors in the terminal, selected text, and files get an outline.
+2. Pick one with the mouse, or arrows and Enter. Shift adds more.
+3. Say what should happen, or pick a suggestion. Tab changes the model. Enter starts it.
+4. The agent works in its own copy of your files. Its card shows progress and asks before risky commands.
+5. Cue runs your project's check itself and shows the real exit code. Then Keep, Redirect or Toss.
+
+⌘/ shows every shortcut.
+
+## Keep and Toss
+
+- **Keep** puts the change in your folder, without staging or committing. If any file no longer fits, nothing changes at all.
+- **Undo Keep** restores the earlier files byte for byte, unless one of them changed since.
+- **Toss** removes only that agent's copy. The diff stays in Cue's data folder for 7 days. There is no button to recover it yet.
+- Starting an agent never touches your branch, index, stash or files. Cue adds refs under `refs/cue/`.
+
+## Known limits
+
+- `.env` files, keys and credential files are left out of an agent's copy. If one was committed, an agent could still find it in git history.
+- Your personal Claude settings, hooks, skills and MCP servers are not loaded in Cue runs. The project `CLAUDE.md` is.
+- Claude may run simple file commands inside its own copy (`touch`, `mkdir`) without asking.
+- The check runs the tests related to the change when the project uses plain `node --test`, Vitest or Jest. The card shows the exact command.
+- macOS hides the environment of its own binaries, so a detached system process is tracked by its parent. If Cue itself is force-killed, one could survive.
+
+- Cue records the commands you run in its zsh terminals (folder, exit code, times, commit, lockfile hash) in its local database, with likely secrets hidden. The filter works by pattern, so it can miss one. Start a command with a space to leave it out.
+
+## Logos
+
+Logos only label the model that is running. No company made or endorses Cue.
+
+| Logo | Official source |
+|---|---|
+| Claude | anthropic.com/press-kit, "Claude Spark - Clay.svg" |
+| OpenAI | openai.com/brand, "OAI_OpenAI-Blossom_White.svg". Its built-in clear space is cropped at 16px, the mark is unchanged |
+| Gemini | gstatic.com/lamda/images, Gemini sparkle |
+| DeepSeek | deepseek.com favicon, converted to PNG |
+| MiniMax | github.com/MiniMax-AI/MiniMax-01, figures/minimax.svg |

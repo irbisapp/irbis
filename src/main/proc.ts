@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { execFile } from 'node:child_process'
 
@@ -18,10 +19,12 @@ export class Tracked {
   private timer: NodeJS.Timeout
   exited = false
   constructor(cmd: string, args: string[], o: SpawnOptions, readonly owner: string) {
-    this.mark = `CUE_OWNER=${owner}`
-    this.child = spawn(cmd, args, { ...o, env: { ...o.env, CUE_OWNER: owner }, detached: true })
+    // Unique per run. A card's next run must survive the cleanup of its last one.
+    const tag = `${owner}:${crypto.randomBytes(5).toString('hex')}`
+    this.mark = `CUE_OWNER=${tag}`
+    this.child = spawn(cmd, args, { ...o, env: { ...o.env, CUE_OWNER: tag }, detached: true })
     live.add(this)
-    this.timer = setInterval(() => void this.scan(), 1500); this.timer.unref()
+    this.timer = setInterval(() => void this.scan(), 1000); this.timer.unref()
     this.child.on('error', () => this.over()); this.child.on('exit', () => this.over())
   }
   get pid() { return this.child.pid }
@@ -49,6 +52,7 @@ async function killAll(family: Map<number, string>, pgid: number | null, mark: s
     const out = new Set<number>(await marked(mark))
     for (const [pid, start] of family) if (byPid.get(pid)?.start === start) out.add(pid) // same start time, so not a recycled pid
     if (pgid) for (const r of rows) if (r.pgid === pgid) out.add(r.pid)
+    for (let grew = true; grew;) { grew = false; for (const r of rows) if (!out.has(r.pid) && (out.has(r.ppid) || (out.has(r.pgid) && r.pgid !== r.pid))) { out.add(r.pid); family.set(r.pid, r.start); grew = true } }
     out.delete(process.pid)
     return [...out].filter(p => byPid.has(p))
   }
@@ -58,4 +62,4 @@ async function killAll(family: Map<number, string>, pgid: number | null, mark: s
 }
 export const stopEverything = () => Promise.all([...live].map(t => t.stop()))
 /** After a crash of Cue itself: end whatever an earlier run left behind. */
-export const killOwner = (owner: string) => killAll(new Map(), null, `CUE_OWNER=${owner}`)
+export const killOwner = (owner: string) => killAll(new Map(), null, `CUE_OWNER=${owner}:`)

@@ -17,6 +17,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, ts INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS events_agent ON events(agent_id, id);
       CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, what TEXT NOT NULL, model TEXT NOT NULL, seconds REAL);
+      CREATE TABLE IF NOT EXISTS commands (id INTEGER PRIMARY KEY AUTOINCREMENT, command TEXT NOT NULL, cwd TEXT NOT NULL, exit_code INTEGER, started_at INTEGER NOT NULL, ended_at INTEGER, git_commit TEXT, lock_hash TEXT);
+      CREATE INDEX IF NOT EXISTS commands_run ON commands(cwd, command, id);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`)
   }
   close() { this.db.close() }
@@ -68,5 +70,11 @@ export class Store {
     }
     return { started: n('started'), kept: n('kept'), tossed: n('tossed'), redirected: n('redirected'), medianSecondsToDecision: secs.length ? secs[Math.floor(secs.length / 2)]! : null, byModel: [...by.values()].sort((a, b) => b.started - a.started) }
   }
-  clear() { this.db.exec('DELETE FROM events; DELETE FROM agents; DELETE FROM decisions; DELETE FROM projects; DELETE FROM settings; VACUUM') }
+  commandStarted(c: { command: string; cwd: string; at: number; commit: string | null; lock: string | null }): number {
+    const id = Number(this.db.prepare('INSERT INTO commands (command, cwd, started_at, git_commit, lock_hash) VALUES (?, ?, ?, ?, ?)').run(c.command, c.cwd, c.at, c.commit, c.lock).lastInsertRowid)
+    if (id % 200 === 0) this.db.prepare('DELETE FROM commands WHERE id <= ?').run(id - 20_000)
+    return id
+  }
+  commandEnded(id: number, exitCode: number, at: number) { this.db.prepare('UPDATE commands SET exit_code = ?, ended_at = ? WHERE id = ?').run(exitCode, at, id) }
+  clear() { this.db.exec('DELETE FROM commands; DELETE FROM events; DELETE FROM agents; DELETE FROM decisions; DELETE FROM projects; DELETE FROM settings; VACUUM') }
 }

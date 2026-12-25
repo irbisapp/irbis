@@ -2,7 +2,6 @@ export interface Shortcut { keys: string; label: string; command?: string; combo
 /** One list drives the menu, the key handler, the palette and the help sheet. */
 export const SHORTCUTS: Shortcut[] = [
   { keys: '⌘K', label: 'Point', command: 'point', combo: { key: 'k' } },
-  { keys: '⌘R', label: 'Review', command: 'review', combo: { key: 'r' } },
   { keys: '⌘P', label: 'Command palette', command: 'palette', combo: { key: 'p' } },
   { keys: '⌘1 to ⌘9', label: 'Jump to a card' },
   { keys: '⌘T', label: 'New tab', command: 'new-tab', combo: { key: 't' } },
@@ -15,28 +14,26 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: '⌘F', label: 'Search the terminal', command: 'find', combo: { key: 'f' } },
   { keys: '⌘B', label: 'Toggle sidebar', command: 'toggle-sidebar', combo: { key: 'b' } },
   { keys: '⌘J', label: 'Toggle cards', command: 'toggle-cards', combo: { key: 'j' } },
-  { keys: '⌘⇧P', label: 'Toggle preview', command: 'toggle-preview', combo: { key: 'p', shift: true } },
   { keys: '⌘O', label: 'Open a project', command: 'open-project', combo: { key: 'o' } },
-  { keys: '⌘,', label: 'Settings', command: 'settings', combo: { key: ',' } },
   { keys: '⌘/', label: 'Show all shortcuts', command: 'shortcuts', combo: { key: '/' } }
 ]
 export const POINT_KEYS: [string, string][] = [
   ['Arrows or Tab', 'Move between things you can point at'],
   ['Enter or click', 'Pick it'],
   ['⇧Enter or ⇧click', 'Add another item'],
-  ['Type with nothing picked', 'Describe a command, Enter drafts it'],
   ['Esc', 'Leave']
 ]
 export const SAY_KEYS: [string, string][] = [
   ['Enter', 'Start the agent'],
-  ['⌘Enter', 'Split into independent tasks'],
   ['Tab', 'Next model'],
-  ['⌘.', 'Compare with a second model'],
-  ['⇧Tab', 'Next second model, while comparing'],
   ['↓', 'Next suggestion'],
   ['↑', 'Recent requests'],
   ['⇧Arrows, then ⇧Enter', 'Add more items']
 ]
-export const REVIEW_KEYS: [string, string][] = [
-  ['K', 'Keep'], ['T', 'Toss'], ['R', 'Redirect'], ['V', 'Try it'], ['← →', 'Move between results'], ['D', 'Side by side or inline'], ['Esc', 'Leave']
-]
+/** The command a key press means, if any. Used by the native key hook and by the page. */
+export function commandFor(i: { key: string; meta: boolean; shift: boolean; alt: boolean; control: boolean }): string | null {
+  if (!i.meta || i.alt || i.control) return null
+  if (/^[1-9]$/.test(i.key) && !i.shift) return `jump-${i.key}`
+  const k = i.key.toLowerCase()
+  return SHORTCUTS.find(s => s.combo && s.combo.key === k && !!s.combo.shift === i.shift)?.command ?? null
+}

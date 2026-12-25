@@ -1,6 +1,5 @@
 import { exec } from '../../exec'
 import { dirs, loginEnv, which } from '../../paths'
-import { makerOf } from '../../../shared/makers'
 import type { CliStatus } from '../../../shared/types'
 import { acpModels, startAcp } from './acp'
 import type { AgentAdapter } from './types'
@@ -18,7 +17,7 @@ export const gemini: AgentAdapter = {
     try {
       // Opening a session fails unless the CLI is signed in.
       const models = await acpModels(bin, ['--acp'], env, cwd, 'detect-gemini'); s.signedIn = true
-      s.models = models.map(m => ({ key: `gemini:${m.id}`, adapter: 'gemini', id: m.id, name: m.name, maker: 'gemini' as const, billing: 'unknown' as const, ...(makerOf(m.id) === 'gemini' ? {} : {}) }))
+      s.models = models.map(m => ({ key: `gemini:${m.id}`, adapter: 'gemini', id: m.id, name: m.name, maker: 'gemini' as const, billing: 'unknown' as const }))
     } catch { s.hint = 'Run gemini once and sign in with Google.'; s.fixCommand = 'gemini' }
     return s
   },

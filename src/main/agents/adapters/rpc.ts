@@ -6,7 +6,7 @@ export class Rpc {
   private id = 0
   private waiting = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>()
   stderr = ''
-  constructor(readonly run: Tracked, private o: { notify: (method: string, p: any) => void; request: (id: number | string, method: string, p: any) => void; closed: (text: string, code: number | null) => void }) {
+  constructor(readonly run: Tracked, o: { notify: (method: string, p: any) => void; request: (id: number | string, method: string, p: any) => void; closed: (text: string, code: number | null) => void }) {
     const end = (text: string, code: number | null) => { for (const w of this.waiting.values()) w.no(new Error(text || 'The agent closed')); this.waiting.clear(); o.closed(text, code) }
     run.child.on('error', e => end(e.message, null)); run.child.on('exit', c => end(this.stderr, c))
     run.child.stdin?.on('error', () => { /* reported through exit */ })

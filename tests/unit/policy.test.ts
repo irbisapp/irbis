@@ -35,8 +35,8 @@ test('secret paths', () => {
   for (const p of ['.env.example', 'env.ts', 'keys.ts', 'src/secret-santa.ts', 'credentials.ts', 'id_rsa.pub', 'package.json', 'monkey.js']) expect(isSecretPath(p), p).toBe(false)
 })
 test('redaction', () => {
-  for (const s of ['sk-ant-' + 'a1B2'.repeat(8), 'API_KEY=abcdef123456', '"password": "hunter2hunter2"', 'Authorization: Bearer abcdefghijklmnop1234', 'postgres://u:pa55word@h/db', 'ghp_abcdefghijklmnopqrstuvwxyz0123']) expect(redact(s), s).toContain('[hidden]')
-  for (const s of ['tokens: 1200', 'const total = 5', 'npm test', 'https://example.com/a:b']) expect(redact(s)).toBe(s)
+  for (const s of ['sk-ant-' + 'a1B2'.repeat(8), 'API_KEY=abcdef123456', '"password": "hunter2hunter2"', 'Authorization: Bearer abcdefghijklmnop1234', 'postgres://u:pa55word@h/db', 'mysql --password hunter2 db', 'gh auth login --with-token=abc', 'curl -u me:hunter2 https://x.com', 'ghp_abcdefghijklmnopqrstuvwxyz0123']) expect(redact(s), s).toContain('[hidden]')
+  for (const s of ['tokens: 1200', 'const total = 5', 'npm test', 'https://example.com/a:b', 'git log --author me', 'docker run -u 1000 x']) expect(redact(s)).toBe(s)
 })
 test('makers follow the model, not the tool', () => {
   expect(['claude-opus-5-6', 'gpt-6.3-astra', 'gemini-3-pro', 'opencode/deepseek-v4.1-flash-free', 'minimax/MiniMax-M4', 'openrouter/anthropic/claude-x', 'opencode/big-pickle'].map(makerOf)).toEqual(['claude', 'openai', 'gemini', 'deepseek', 'minimax', 'claude', 'other'])
