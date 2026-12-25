@@ -52,12 +52,49 @@ Scripted (`perf/load.py`), same size window on the Retina screen. Native ran 3 t
 - The 209 MB peak is mostly graphics memory: about 109 MB that macOS holds while an app is drawing, and three window pictures of 19 MB. It is given back within seconds. Several agents printing without a pause would keep it there, so the 4 agent target is at risk until this is lower.
 - Typing delay runs from the key event inside the app to the frame being ready. It leaves out the keyboard and the screen. The prototype was timed through its own page and with a test driver attached, so treat small differences as noise.
 
+The numbers above are from before step 1. The native app then drew with Metal.
+
+## Native, after each step
+
+Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output in one terminal (`perf/burst.py`).
+
+| Step | Idle | Peak | 10 s later | Typing delay, middle and 95th percentile | Window | Idle CPU | 4 agents |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Proof of concept | 39 MB | 209 MB | 44 MB | 3.2 to 4.6 ms, 8 to 10 ms | 0.23 s | 0.07% | not built |
+| 1. Memory peak | 34 to 38 MB | 82 to 84 MB | 36 to 38 MB | 1.4 to 3.1 ms, 8 to 14 ms | 0.22 s | 0.04% | not built |
+
+What changed in step 1: Cue draws text on the CPU, straight into the window picture, and only the rows that changed. A test showed that macOS keeps about 70 MB for any app that draws with the GPU, and about 110 MB with the usual triangle drawing. A key press also redrew the whole window for no reason, which is fixed.
+
+## Ghostty 1.4.0, first look
+
+Same Mac, same steps, window about the same size. One run each, so only a first look. 10 runs each come at the end.
+
+| | Cue after step 1 | Ghostty |
+| --- | --- | --- |
+| Idle, Retina, window in front | 34 MB | 169 MB |
+| Peak during output | 82 MB | 218 MB |
+| 10 s later | 36 MB | 173 MB |
+| Printing speed | 120 to 138 MB/s | 214 MB/s |
+| CPU time for those 5 s | 7.0 s | 12.8 s |
+
+- In a separate idle test Ghostty used 60 MB, 0.55% CPU, and showed its window in 0.30 s. I did not record which screen it opened on, so that figure cannot be compared.
+- Ghostty can do far more than this one window so far. Its typing delay cannot be measured from outside without permission to record the screen.
+
+## Later
+
+Printing speed. Ghostty prints about 1.6 times as fast. What was learned:
+
+- Parsing is not the limit. libghostty-vt alone handles about 460 MB/s.
+- macOS hands over terminal output about 1 KB at a time, so the cost per piece decides the speed. Reading alone, the way Cue does it now, reaches 120 MB/s.
+- Collecting several pieces before parsing did not help. Neither did waiting 2 ms for more during a burst. Both were undone.
+- In a small test program, one thread that reads a piece, handles it, and only waits when nothing is left reached 217 MB/s. This has not been tried in Cue with a finished measurement.
+
 ## Not measured
 
-- Ghostty, Warp and Rex are not installed.
+- Warp and Rex are not installed.
 - cmux was running and in use, so it was left alone.
 - 8 tabs and 4 agents in the native app, because it has neither yet.
-- Battery use, and see-through on against off. The native window is solid black.
+- Battery use, and the see-through window, which the native app does not have yet.
 - A true cold start, right after a reboot.
 
 Cue may not be called the lightest anywhere until these are measured and show it.

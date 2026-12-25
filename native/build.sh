@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds build/Cue.app. Uses Xcode without changing your xcode-select setting.
-set -e; cd "$(dirname "$0")"; [ -d /Applications/Xcode.app ] && export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+set -e; cd "$(dirname "$0")"; rm -rf build/Cue.app; [ -d /Applications/Xcode.app ] && export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 swift build -c release --arch arm64; B="$(swift build -c release --arch arm64 --show-bin-path)"; A=build/Cue.app/Contents
 rm -rf build/Cue.app; mkdir -p "$A/MacOS" "$A/Resources"; cp "$B/Cue" "$A/MacOS/Cue"; strip -x "$A/MacOS/Cue"; cp Resources/* "$A/Resources/"
 cat > "$A/Info.plist" <<P

@@ -6,7 +6,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
   var window: NSWindow!, view: TermView!, script: Script?
   func applicationDidFinishLaunching(_ n: Notification) {
     Glyphs.register(); let env = ProcessInfo.processInfo.environment, scale = NSScreen.main?.backingScaleFactor ?? 2
-    guard let r = Renderer(scale: scale, size: 13) else { fatalError("Metal is not available") }
+    let r = Renderer(scale: scale, size: 13)
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 868), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
     window.title = "Cue"; window.titlebarAppearsTransparent = true; window.backgroundColor = .black; window.appearance = NSAppearance(named: .darkAqua); window.isRestorable = false; window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 320, height: 200); window.tabbingMode = .disallowed; window.delegate = self; window.center()
     let s = Session(cols: 80, rows: 24), file = env["CUE_SCRIPT"]

@@ -30,12 +30,12 @@ final class TermView: NSView, NSTextInputClient {
     if link!.isPaused { drawNow(); link!.isPaused = false }
   }
   @objc private func tick() { if dirty { drawNow(); quietFrames = 0 } else { quietFrames += 1; if quietFrames > 2 { link?.isPaused = true; rest() } } }
-  private func drawNow(force: Bool = false, wait: Bool = false) {
+  private func drawNow(force: Bool = false) {
     guard let layer else { return }; dirty = false; let all = force || forceNext; forceNext = false
-    if renderer.draw(session, into: layer, size: pixels, force: all, wait: wait, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; link?.isPaused = false }
+    if renderer.draw(session, into: layer, size: pixels, force: all, shown: onFrame) == .retry { dirty = true; forceNext = all; quietFrames = 0; link?.isPaused = false }
   }
   private var pixels: CGSize { CGSize(width: (bounds.width * scale).rounded(.down), height: (bounds.height * scale).rounded(.down)) }
-  func redraw(wait: Bool = false) { drawNow(force: true, wait: wait) }
+  func redraw() { drawNow(force: true) }
   /// After two quiet seconds, scrollback is packed in small steps.
   private func rest() { idle?.cancel(); let i = DispatchWorkItem { [weak self] in self?.pack() }; idle = i; DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: i) }
   private func pack() { guard link?.isPaused != false else { return }; if session.compress() { DispatchQueue.main.async { [weak self] in self?.pack() } } }
@@ -43,8 +43,8 @@ final class TermView: NSView, NSTextInputClient {
 
   func grid(_ s: CGSize) -> (UInt16, UInt16) { let p = Int(Self.pad * scale) * 2; return (UInt16(max(2, (Int(s.width * scale) - p) / renderer.glyphs.cellW)), UInt16(max(1, (Int(s.height * scale) - p) / renderer.glyphs.cellH))) }
   func fit() { renderer.padding = Int(Self.pad * scale); let (c, r) = grid(bounds.size); if c != session.cols || r != session.rowCount { session.resize(cols: c, rows: r, cellW: UInt32(renderer.glyphs.cellW), cellH: UInt32(renderer.glyphs.cellH)) } }
-  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); guard window != nil else { return }; fit(); drawNow(force: true, wait: true) }
-  override func viewDidChangeBackingProperties() { layer?.contentsScale = scale; guard scale != renderer.glyphs.scale else { return }; renderer.glyphs = Glyphs(device: renderer.device, family: "Geist Mono", size: 13, scale: scale); fit(); drawNow(force: true, wait: true) }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); guard window != nil else { return }; fit(); drawNow(force: true) }
+  override func viewDidChangeBackingProperties() { layer?.contentsScale = scale; guard scale != renderer.glyphs.scale else { return }; renderer.glyphs = Glyphs(family: "Geist Mono", size: 13, scale: scale); fit(); drawNow(force: true) }
 
   // ---- keys ----
 
@@ -62,9 +62,9 @@ final class TermView: NSView, NSTextInputClient {
   }
   override func keyUp(with e: NSEvent) { session.key(e.keyCode, text: "", unshifted: plain(e), mods: mods(e), down: false) }
   override func doCommand(by s: Selector) {} // keys go to the program, so no beep
-  func insertText(_ s: Any, replacementRange: NSRange) { let t = (s as? NSAttributedString)?.string ?? s as? String ?? ""; renderer.marked = ""; if typed != nil { typed!.append(t) } else { session.send(t) }; redraw() }
+  func insertText(_ s: Any, replacementRange: NSRange) { let t = (s as? NSAttributedString)?.string ?? s as? String ?? ""; unmarkText(); if typed != nil { typed!.append(t) } else { session.send(t) } }
   func setMarkedText(_ s: Any, selectedRange: NSRange, replacementRange: NSRange) { renderer.marked = (s as? NSAttributedString)?.string ?? s as? String ?? ""; redraw() }
-  func unmarkText() { renderer.marked = ""; redraw() }
+  func unmarkText() { if !renderer.marked.isEmpty { renderer.marked = ""; redraw() } }
   func selectedRange() -> NSRange { NSRange(location: 0, length: 0) }; func markedRange() -> NSRange { renderer.marked.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: 0, length: renderer.marked.utf16.count) }; func hasMarkedText() -> Bool { !renderer.marked.isEmpty }
   func attributedSubstring(forProposedRange r: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }; func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }; func characterIndex(for p: NSPoint) -> Int { 0 }
   func firstRect(forCharacterRange r: NSRange, actualRange: NSRangePointer?) -> NSRect { let c = renderer.cursor, w = CGFloat(renderer.glyphs.cellW) / scale, h = CGFloat(renderer.glyphs.cellH) / scale; return window?.convertToScreen(convert(NSRect(x: Self.pad + CGFloat(c.x) * w, y: Self.pad + CGFloat(c.y) * h, width: w, height: h), to: nil)) ?? .zero }

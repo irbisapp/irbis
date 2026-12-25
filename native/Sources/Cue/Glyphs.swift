@@ -1,22 +1,20 @@
 import AppKit
 import CoreText
-import Metal
 
-/// Draws each glyph once with Core Text and keeps it in a texture.
+/// Draws each glyph once with Core Text and keeps the pixels.
 final class Glyphs {
-  struct Slot { var x, y, w: UInt16; var color: Bool }
+  /// One byte a pixel for text, four for a color picture.
+  struct Slot { var pixels: UnsafeMutablePointer<UInt8>, w: Int; var color: Bool }
   struct Key: Hashable { var code: UInt32; var cluster: String?; var style: UInt8; var wide: Bool }
-  let device: MTLDevice, scale: CGFloat, cellW: Int, cellH: Int, pad: Int
-  private(set) var mask: MTLTexture, color: MTLTexture?
-  private var slots: [Key: Slot?] = [:], maskAt = (x: 0, y: 0), colorAt = (x: 0, y: 0), fonts: [CTFont], ascent, descent: CGFloat, scratch: CGContext, colorScratch: CGContext?
+  let scale: CGFloat, cellW: Int, cellH: Int, pad: Int
+  private var slots: [Key: Slot?] = [:], fonts: [CTFont], ascent, descent: CGFloat, scratch: CGContext, colorScratch: CGContext?
   let underlineY: Int, line: Int
-  static let side = 1024
-  /// Goes up when the texture was cleared, so rows must be built again.
+  /// Goes up when the glyphs were cleared, so rows must be built again.
   private(set) var generation = 0
 
   static func register() { for n in ["Regular", "Bold", "Italic", "BoldItalic"] { if let u = Bundle.main.url(forResource: "GeistMono-\(n)", withExtension: "ttf") { CTFontManagerRegisterFontsForURL(u as CFURL, .process, nil) } } }
-  init(device: MTLDevice, family: String, size: CGFloat, scale: CGFloat) {
-    self.device = device; self.scale = scale
+  init(family: String, size: CGFloat, scale: CGFloat) {
+    self.scale = scale
     // Prompt symbols come from a Nerd Font when one is installed.
     let extra = ["GeistMono NFM", "GeistMonoNFM-Regular", "Symbols Nerd Font Mono", "SymbolsNFM", "MesloLGS NF", "Menlo"].map { CTFontDescriptorCreateWithNameAndSize($0 as CFString, 0) }
     let base = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family, kCTFontCascadeListAttribute: extra] as CFDictionary), regular = CTFontCreateWithFontDescriptor(base, size * scale, nil)
@@ -27,10 +25,10 @@ final class Glyphs {
     cellW = max(1, Int(adv.width.rounded())); cellH = max(1, Int((natural * 1.08).rounded(.up))); pad = Int(2 * scale); line = max(1, Int((CTFontGetUnderlineThickness(regular)).rounded()))
     let spare = (CGFloat(cellH) - ascent - descent) / 2; underlineY = min(cellH - line, Int((spare + ascent - CTFontGetUnderlinePosition(regular)).rounded()))
     scratch = CGContext(data: nil, width: cellW * 2 + pad * 2, height: cellH, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
-    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: Self.side, height: Self.side, mipmapped: false); d.usage = .shaderRead; d.storageMode = .shared; mask = device.makeTexture(descriptor: d)!
   }
-  func slot(_ k: Key) -> Slot? { if let s = slots[k] { return s }; let s = draw(k); slots[k] = .some(s); return s }
-  private func reset() { slots.removeAll(keepingCapacity: true); maskAt = (0, 0); colorAt = (0, 0); generation += 1 }
+  func slot(_ k: Key) -> Slot? { if let s = slots[k] { return s }; if slots.count > 4000 { reset() }; let s = draw(k); slots[k] = .some(s); return s }
+  private func reset() { for s in slots.values { s?.pixels.deallocate() }; slots.removeAll(); generation += 1 }
+  deinit { for s in slots.values { s?.pixels.deallocate() } }
 
   private func draw(_ k: Key) -> Slot? {
     let text: String; if let c = k.cluster { text = c } else { guard let u = Unicode.Scalar(k.code), k.code > 32 else { return nil }; text = String(Character(u)) }
@@ -53,9 +51,8 @@ final class Glyphs {
       ctx.textPosition = CGPoint(x: x, y: base.rounded()); CTLineDraw(ctLine, ctx)
     }
     ctx.restoreGState()
-    var at = isColor ? colorAt : maskAt; if at.x + w > Self.side { at = (0, at.y + cellH) }; if at.y + cellH > Self.side { reset(); at = (0, 0) }
-    if isColor, color == nil { let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: Self.side, height: Self.side, mipmapped: false); d.usage = .shaderRead; d.storageMode = .shared; color = device.makeTexture(descriptor: d) }
-    (isColor ? color! : mask).replace(region: MTLRegionMake2D(at.x, at.y, w, cellH), mipmapLevel: 0, withBytes: ctx.data!, bytesPerRow: ctx.bytesPerRow)
-    let s = Slot(x: UInt16(at.x), y: UInt16(at.y), w: UInt16(w), color: isColor); at.x += w; if isColor { colorAt = at } else { maskAt = at }; return s
+    let n = isColor ? w * 4 : w, out = UnsafeMutablePointer<UInt8>.allocate(capacity: n * cellH), from = ctx.data!.assumingMemoryBound(to: UInt8.self)
+    for y in 0..<cellH { (out + y * n).update(from: from + y * ctx.bytesPerRow, count: n) }
+    return Slot(pixels: out, w: w, color: isColor)
   }
 }

@@ -41,9 +41,13 @@ def clean_env(home, name):
   e.update(HOME=home, SHELL='/bin/zsh', PATH='/usr/bin:/bin:/usr/sbin:/sbin'); 
   if name == 'cue-electron': e['CUE_DATA_DIR'] = home + '/cue-data'
   return e
+def args(name, home):
+  # Ghostty starts shells through login, which would switch to the real home folder. Size and place match Cue's window.
+  if name == 'ghostty': return ['--window-width=173', '--window-height=49', '--window-position-x=40', '--window-position-y=60', '--window-save-state=never', '--font-family=Geist Mono', '--auto-update=off', '--quit-after-last-window-closed=true', f'--command=/usr/bin/env HOME={home} /bin/zsh -l']
+  return ['-ApplePersistenceIgnoreState', 'YES']
 def launch(b, home, name):
   if os.path.exists(home + '/ready'): os.remove(home + '/ready')
-  t0 = time.time(); p = subprocess.Popen([exe(b)] + (['-ApplePersistenceIgnoreState', 'YES']), env=clean_env(home, name), cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+  t0 = time.time(); p = subprocess.Popen([exe(b)] + args(name, home), env=clean_env(home, name), cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
   w = probe('window', p.pid, 15).split(); end = time.time() + 15
   while not (os.path.exists(home + '/ready') and os.path.getsize(home + '/ready')) and time.time() < end: time.sleep(.005)
   ready = float(open(home + '/ready').read()) - t0 if os.path.exists(home + '/ready') else None
