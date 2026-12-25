@@ -62,4 +62,10 @@ final class AppTests: XCTestCase {
     XCTAssertEqual(o[0]["viewer"] as? String, "hello"); XCTAssertTrue((o[1]["viewer"] as! String).contains("talking"), "\(o[1])"); XCTAssertEqual(o[2]["viewing"] as? Bool, false)
   }
   func testEscapeLeavesPointModeAndTypingGoesOn() throws { let o = try run([prompt, ["wait", 200], ["cmd", "k"], ["state"], ["key", "escape"], ["state"], ["type", "echo ok"], ["key", "return"], ["until", "\nok\n"]], agent: true, setup: shop); XCTAssertEqual(o[0]["point"] as? Bool, true); XCTAssertEqual(o[1]["point"] as? Bool, false); XCTAssertEqual(o[1]["terminal_focus"] as? Bool, true) }
+
+  func testArrowsPickAnIdeaAndTheBoxNeverCoversTheError() throws {
+    let o = try run([["size", 1000, 600], prompt, ["type", "node app.js"], ["key", "return"], ["until", "Node.js v.*\n(.|\n)*% ?$"], ["wait", 200], ["cmd", "k"], ["key", "return"], ["wait", 150], ["state"], ["key", "escape"], ["cmd", "j"], ["wait", 300], ["type", "node tall.js"], ["key", "return"], ["until", "f29(.|\n)*% ?$"], ["wait", 200], ["cmd", "k"], ["key", "return"], ["wait", 300], ["state"], shotUI("tall"), ["key", "down"], ["key", "down"], ["key", "return"], ["wait", 2500], ["state"]], agent: true, setup: { h in try self.shop(h); try ("Error.stackTraceLimit = 60\n" + (0..<40).map { "function f\($0)() { " + ($0 == 39 ? "throw new Error('deep')" : "f\($0 + 1)()") + " }\n" }.joined() + "f0()\n").write(toFile: h + "/shop/tall.js", atomically: true, encoding: .utf8) })
+    XCTAssertEqual(o[0]["covers"] as? Bool, false); XCTAssertEqual(o[1]["point"] as? Bool, true); XCTAssertEqual(o[1]["covers"] as? Bool, false); XCTAssertEqual((o[2]["cards"] as! [[String: Any]]).first?["request"] as? String, "Explain why this happens")
+  }
+  func shotUI(_ n: String) -> [Any] { ["ui", Self.root + "/build/shots/\(n).png"] }
 }

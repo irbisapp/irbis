@@ -42,12 +42,12 @@ final class CardView: Pane {
     func gap() { y += 8 }
     func text(_ s: NSAttributedString, max: CGFloat = 1e4, x: CGFloat = 16, w: CGFloat? = nil) { let v = w ?? W, h = min(max, T.size(s, v).height); parts.append((s, NSRect(x: x, y: y, width: v, height: h))); y += h }
     func small(_ s: String, _ col: NSColor = T.dim) { gap(); text(T.str(s, T.ui(12), col, line: 16, wrap: true)) }
-    func code(_ s: String) { gap(); let t = T.str(s, T.mono(), T.text, line: 18, wrap: true, chars: true), h = min(162, T.size(t, W - 24).height); boxes.append((NSRect(x: L, y: y, width: W, height: h + 16), T.sunk, T.border)); parts.append((t, NSRect(x: L + 12, y: y + 8, width: W - 24, height: h))); y += h + 16 }
-    func row(_ b: [Button]) { guard !b.isEmpty else { return }; y += 12; var x = L; for v in b { let s = v.wanted, bw = min(s.width, W); if x > L, x + bw > L + W { x = L; y += 34 }; v.frame = NSRect(x: x, y: y, width: bw, height: s.height); v.enabled = !waiting; addSubview(v); kids.append(v); x += bw + 6 }; y += 28 }
+    func code(_ s: String) { gap(); let t = T.str(s, T.mono(), T.text, line: 18, wrap: true, chars: true), h = min(162, T.size(t, W - 24).height); boxes.append((NSRect(x: L, y: y, width: W, height: h + 16), T.sunk, nil)); parts.append((t, NSRect(x: L + 12, y: y + 8, width: W - 24, height: h))); y += h + 16 }
+    func row(_ b: [Button]) { guard !b.isEmpty else { return }; y += 12; let edge = b[0].look == .main ? L : L - 10; var x = edge; for v in b { let s = v.wanted, bw = min(s.width, W); if x > edge, x + bw > L + W { x = L - 10; y += 30 }; v.frame = NSRect(x: x, y: y, width: bw, height: s.height); v.enabled = !waiting; addSubview(v); kids.append(v); x += bw + 2 }; y += 28 }
     func dot(_ col: NSColor, _ s: String, _ x: CGFloat, font: NSFont = T.ui(12)) -> CGFloat { dots.append((col, x, y + 7)); let t = T.str(s, font, col), tw = t.size().width.rounded(.up) + 1; parts.append((t, NSRect(x: x + 12, y: y, width: tw, height: 20))); return x + 12 + tw }
 
     // Status, request, model.
-    _ = dot(tone, word, L); clock.frame = NSRect(x: w - 116, y: y, width: 100 - (number < 10 ? 16 : 0), height: 20); clock.fixed = c.startedAt.flatMap { s in c.doneAt.map { span($0 - s) } } ?? ""; clock.since = c.state == .working ? c.startedAt : nil; y += 20; gap()
+    _ = dot(tone, word, L); clock.frame = NSRect(x: w - 146, y: y, width: 100, height: 20); clock.fixed = c.startedAt.flatMap { s in c.doneAt.map { span($0 - s) } } ?? ""; clock.since = c.state == .working ? c.startedAt : nil; y += 20; gap()
     if let i = T.icon(c.kind.rawValue) { pics.append((i, L, y + 3)) }; text(T.str(c.redirects.last ?? c.request, T.ui(14), T.text, wrap: true), max: 60, x: L + 22, w: W - 22); gap()
     if let i = T.logo(c.model.maker, 14) { pics.append((i, L, y + 1)) }; let name = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text, line: 16)); if let v = c.model.via { name.append(T.str("  via \(v)", T.ui(11), T.dim, line: 16)) }; text(name, x: L + 22, w: W - 22)
 
@@ -70,7 +70,7 @@ final class CardView: Pane {
     if let f = redirect { gap(); y += 4; field(f) }
     row(buttons()); y += 12
 
-    func field(_ f: Field) { boxes.append((NSRect(x: L, y: y, width: W, height: 32), nil, T.white(0.3))); f.frame = NSRect(x: L + 14, y: y + 7, width: W - 28, height: 18); if f.superview == nil { addSubview(f) }; y += 32 }
+    func field(_ f: Field) { boxes.append((NSRect(x: L, y: y, width: W, height: 32), T.white(0.07), nil)); f.frame = NSRect(x: L + 8, y: y + 7, width: W - 16, height: 18); if f.superview == nil { addSubview(f) }; y += 32 }
     func proof(_ p: Proof) {
       gap(); let top = y; y += 8; parts.append((T.str(p.command, T.mono(), T.dim), NSRect(x: L + 12, y: y, width: W - 24, height: 20))); y += 20
       if p.before != nil || p.state == .before {
@@ -78,7 +78,7 @@ final class CardView: Pane {
         run("Before", p.before, p.before?.exitCode != 0 || p.state != .notReproduced); if p.after != nil || p.state == .after { run("After", p.after, p.state != .fixed) }; y += 20
       }
       if let n = p.note { y += 4; let t = T.str(p.state == .notReproduced ? "Couldn't reproduce. \(n)" : n, T.ui(12), p.state == .notReproduced ? T.orange : T.dim, line: 16, wrap: true); text(t, x: L + 12, w: W - 24) }
-      y += 8; let r = NSRect(x: L, y: top, width: W, height: y - top); boxes.append((r, nil, T.border)); if p.before != nil { links.append((r, .proof(id))) }
+      y += 8; let r = NSRect(x: L, y: top, width: W, height: y - top); boxes.append((r, T.white(0.04), nil)); if p.before != nil { links.append((r, .proof(id))) }
     }
     func ask(_ a: Ask) {
       let decide = { (d: Manager.Decision) in { m.decide(id, a.id, d) } }
@@ -87,7 +87,7 @@ final class CardView: Pane {
       case .rerun: gap(); text(T.str(a.reason ?? "Run this command?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; small("It runs in the agent's copy of your project, not in your folder. A yes also covers later runs of this exact command for this card."); row([Button("Run it", .main, go: decide(.once)), Button("Do not run it", go: decide(.deny))])
       case .question:
         for q in a.questions { gap(); text(T.str(q.question, T.ui(), T.text, wrap: true)); let f = fields.first { $0.0 == q.question }?.1 ?? { let f = Field("Or write your own", label: "Your answer"); fields.append((q.question, f)); f.typed = { [weak self, weak f] in self?.answers[q.question] = f?.stringValue; self?.ready() }; return f }()
-          row(q.options.map { o in let b = Button(o.label, .chip) { [unowned self] in answers[q.question] = o.label; f.stringValue = o.label; list.redo(self) }; b.on = answers[q.question] == o.label; b.toolTip = o.description; return b }); y += 8; field(f) }
+          row(q.options.map { o in let b = Button(o.label) { [unowned self] in answers[q.question] = o.label; f.stringValue = o.label; list.redo(self) }; b.on = answers[q.question] == o.label; b.toolTip = o.description; return b }); y += 8; field(f) }
         let b = Button("Answer", .main) { [unowned self] in m.answer(id, a.id, answers) }; row([b]); send = b; ready() }
     }
     clock.isHidden = false; layer?.borderColor = T.border.cgColor; setAccessibilityLabel("\(word): \(c.request)"); beat(tone); needsDisplay = true; return y
@@ -105,7 +105,7 @@ final class CardView: Pane {
       if c.conflicts != nil { return [Button("Resolve with an agent", .main) { [unowned self] in act { [unowned self] in let n = try await m.resolve(id); list.focus(n.id) } }, again, toss, log] }
       return (c.files.isEmpty ? [] : [Button("Keep", .main) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { list.toast("Kept. The changes are in your folder, not staged.", false) } } }]) + [again, toss, log]
     case .failed: let retry = { (l: Button.Look) in Button("Retry", l) { [unowned self] in act { try await m.retry(id) } } }; let back = (c.failure?.kind == .interrupted || c.failure?.kind == .limit) && c.session != nil
-      return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.pill)] : [retry(.main)]) + [again, toss, log]
+      return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + [again, toss, log]
     case .kept: return [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); list.toast("Undone. Your earlier files are back.", false) } }, log] }
   }
   func toggleRedirect() {
@@ -121,11 +121,13 @@ final class CardView: Pane {
     if live, !T.still { if pulse.animation(forKey: "beat") == nil { let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 1; a.toValue = 0.3; a.duration = 0.8; a.autoreverses = true; a.repeatCount = .infinity; a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); a.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 10); a.isRemovedOnCompletion = false; pulse.add(a, forKey: "beat") } } else { pulse.removeAllAnimations() }
   }
   override func draw(_ d: NSRect) {
-    let (tone, _) = c.look; (!c.overlaps.isEmpty && c.state != .needsMe && c.state != .failed ? T.orange : tone).setFill(); NSRect(x: 0, y: 10, width: 2, height: bounds.height - 20).fill()
-    for (r, f, s) in boxes { if let f { f.setFill(); r.round(6).fill() }; if let s { s.setStroke(); let p = r.insetBy(dx: 0.5, dy: 0.5).round(r.height == 32 ? 99 : 7); p.lineWidth = 1; p.stroke() } }
+    let (tone, _) = c.look; (!c.overlaps.isEmpty && c.state != .needsMe && c.state != .failed ? T.orange : tone).setFill()
+    // The edge is the card's own rounded shape with the same shape, moved a little to the right, cut out of it.
+    NSGraphicsContext.saveGraphicsState(); bounds.round(10).addClip(); let edge = NSBezierPath(rect: bounds); edge.append(bounds.offsetBy(dx: 3, dy: 0).insetBy(dx: 0, dy: 0).round(10)); edge.windingRule = .evenOdd; NSBezierPath(rect: NSRect(x: 0, y: 0, width: 13, height: bounds.height)).addClip(); edge.fill(); NSGraphicsContext.restoreGraphicsState()
+    for (r, f, s) in boxes { if let f { f.setFill(); r.round(6).fill() }; if let s { s.setStroke(); let p = r.insetBy(dx: 0.5, dy: 0.5).round(6); p.lineWidth = 1; p.stroke() } }
     if let o = over, o < links.count { T.white(0.04).setFill(); links[o].0.insetBy(dx: -4, dy: -1).round(6).fill() }
     for (i, (col, x, y)) in dots.enumerated() where !(i == 0 && c.state == .working) { col.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 6, height: 6)).fill() }; for (i, x, y) in pics { i.at(x, y) }; for (s, r) in parts { T.draw(s, r) }
-    if number > 0, number < 10 { T.draw(T.str("\(number)", T.mono(), T.dim), NSRect(x: bounds.width - 24, y: 12, width: 12, height: 20)) }
+    if number > 0, number < 10 { T.draw(T.str("⌘\(number)", T.ui(12), T.dim), NSRect(x: bounds.width - 38, y: 12, width: 26, height: 20)) }
     if window?.firstResponder === self { T.line.setStroke(); bounds.insetBy(dx: 0.5, dy: 0.5).round(10).stroke() }
   }
   override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }; override func resignFirstResponder() -> Bool { needsDisplay = true; return true }

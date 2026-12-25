@@ -146,7 +146,8 @@ public final class Session {
         }
         from = to
       }
-      return out + found.reversed()
+      // Test runners print a failure once where it happens and again in the summary. That is one error, and the last print is the one to point at.
+      var seenOnce = Set<String>(); return out + found.reversed().filter { s in let i = s.item; return seenOnce.insert([i.label, i.title ?? "", i.test ?? "", i.path ?? "", "\(i.line ?? 0)", i.command ?? ""].joined(separator: "\0")).inserted }
     }
   }
 

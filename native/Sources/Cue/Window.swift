@@ -67,14 +67,16 @@ import CueCore
     DispatchQueue.global(qos: .userInitiated).async { let f = Tools.all.map { $0.detect() }; DispatchQueue.main.async { self.finding = false; self.cards.again.enabled = true; self.store.tools = f; self.ready() } }
   }
   private func ready() { cards.missing = store.tools.isEmpty || store.tools.contains(where: \.signedIn) ? nil : store.tools.first }
-  func togglePoint() {
+  func togglePoint(_ again: Item? = nil) {
     if point != nil { return closePoint() }; guard let p = project, sheet == nil else { return }; _ = p; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
     if viewer.isHidden, let v = term { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } }
-    if store.settings.sidebar { for i in side.tree.shown { let r = side.tree.rect(i); if r.minY >= -1, r.maxY <= side.tree.bounds.height + 1 { let e = side.tree.rows[i].e; t.append(.init(item: Item(kind: .path, label: e.path, path: e.path, dir: e.dir), rect: convert(r, from: side.tree).insetBy(dx: 4, dy: 1))) } }
-      for i in side.changes.shown where !side.changes.isHidden { let r = side.changes.rect(i); if r.minY >= -1, r.maxY <= side.changes.bounds.height + 1 { let q = side.changes.list[i].path; t.append(.init(item: Item(kind: .path, label: q, path: q, dir: q.hasSuffix("/")), rect: convert(r, from: side.changes).insetBy(dx: 4, dy: 1))) } } }
+    if store.settings.sidebar { for i in side.tree.shown { let r = side.tree.rect(i); if r.minY >= -1, r.maxY <= side.tree.bounds.height + 1 { let e = side.tree.rows[i].e; t.append(.init(item: Item(kind: .path, label: e.path, path: e.path, dir: e.dir), rect: convert(r, from: side.tree))) } }
+      for i in side.changes.shown where !side.changes.isHidden { let r = side.changes.rect(i); if r.minY >= -1, r.maxY <= side.changes.bounds.height + 1 { let q = side.changes.list[i].path; t.append(.init(item: Item(kind: .path, label: q, path: q, dir: q.hasSuffix("/")), rect: convert(r, from: side.changes))) } } }
     if store.settings.cards { for id in cards.order { if let v = cards.views[id], [.done, .kept].contains(v.c.state) { let r = v.visibleRect; if r.height > 60 { var i = Item(kind: .card, label: v.c.request, text: (try? String(contentsOfFile: store.folder(id) + "/change.diff", encoding: .utf8)).map { String($0.prefix(200_000)) } ?? v.c.answer ?? ""); i.card = id; i.request = v.c.request; t.append(.init(item: i, rect: convert(r, from: v))) } } } }
     let m = store.tools.filter(\.signedIn).flatMap(\.models), v = Point(t, models: m, recents: store.settings.recents, wanted: store.settings.model, none: finding || store.tools.isEmpty ? nil : store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready"); v.frame = bounds; v.close = { [unowned self] in closePoint() }
     v.start = { [unowned self] text, items, model, from in Task { await launch(text, items, model, from) } }; point = v; addSubview(v); v.begin()
+    // A very tall error leaves no free place. The cards panel makes one, and the new card lands there anyway.
+    if !store.settings.cards, again == nil { v.noRoom = { [unowned self] i in closePoint(); toggleCards(); togglePoint(i) } }; if let again { v.pick(like: again) }
   }
   func closePoint() { guard let p = point else { return }; point = nil; p.removeFromSuperview(); if viewer.isHidden { focusTerm() } else { window?.makeFirstResponder(viewer.body) } }
   private func launch(_ text: String, _ items: [Item], _ model: Model, _ from: NSRect) async {

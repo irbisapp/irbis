@@ -67,4 +67,16 @@ import XCTest
   }
   func testQuestionsChangeNothing() async throws { try open(); let c = try await until(try await ask("Explain this [write notes.txt no] [say Because it does]"), .done); XCTAssertEqual(c.answer, "Because it does"); XCTAssertEqual(c.files, []); XCTAssertEqual(file("notes.txt"), "hello\n") }
   func testFailuresSayWhy() async throws { try open(); let c = try await until(try await ask("Go [fail You have hit your usage limit]"), .failed); XCTAssertEqual(c.failure?.kind, .limit) }
+
+  /// Everything this test looks for was started by its own agent, and carries a number no other program uses.
+  private func alive(_ mark: String) throws -> Int { let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep"); p.arguments = ["-f", "sleep \(mark)"]; p.standardOutput = o; try p.run(); let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return String(decoding: d, as: UTF8.self).split(separator: "\n").count }
+  func testStopEndsEverythingTheAgentStarted() async throws {
+    try open(); let mark = "61.\(getpid())\(Int.random(in: 1000...9999))", id = try await ask("Serve [child \(mark)] [sleep 60000]"); let end = Date().addingTimeInterval(15); while try alive(mark) < 3, Date() < end { try await Task.sleep(nanoseconds: 100_000_000) }
+    XCTAssertGreaterThanOrEqual(try alive(mark), 3, "a detached shell with two sleeps"); await m.stop(id); XCTAssertEqual(m.card(id)?.failure?.kind, .stopped); XCTAssertEqual(try alive(mark), 0)
+  }
+  func testTossAndQuitAlsoEndThem() async throws {
+    try open(); let a = "62.\(getpid())\(Int.random(in: 1000...9999))", b = "63.\(getpid())\(Int.random(in: 1000...9999))", one = try await ask("Serve [child \(a)] [sleep 60000]"); _ = try await ask("Serve [child \(b)] [sleep 60000]"); let end = Date().addingTimeInterval(15); while try alive(a) < 3 || alive(b) < 3, Date() < end { try await Task.sleep(nanoseconds: 100_000_000) }
+    XCTAssertGreaterThanOrEqual(try alive(b), 3); try await m.toss(one); XCTAssertEqual(try alive(a), 0); XCTAssertGreaterThanOrEqual(try alive(b), 3, "the other agent goes on"); m.shutdown(); XCTAssertEqual(try alive(b), 0)
+  }
+  func testFinishingEndsWhatTheAgentLeftRunning() async throws { try open(); let a = "64.\(getpid())\(Int.random(in: 1000...9999))", id = try await ask("Serve [child \(a)] [write a.txt x]"); try await until(id, .done); XCTAssertEqual(try alive(a), 0) }
 }

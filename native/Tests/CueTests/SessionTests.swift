@@ -55,4 +55,9 @@ final class SessionTests: XCTestCase {
   }
   func testSelectionIsASpotAndFullScreenProgramsAreNot() { let s = Session(cols: 60, rows: 12); s.feed("alpha beta\r\n" + crash); s.beginSelection(x: 7, y: 0, unit: .word); XCTAssertEqual(s.spots().first?.item.text, "beta"); s.feed("\u{1b}[?1049h" + crash); XCTAssertTrue(s.spots().allSatisfy { $0.item.kind != .error }) }
   func testDiffRows() { let r = DiffRow.rows("diff --git a/a.js b/a.js\nindex 1..2 100644\n--- a/a.js\n+++ b/a.js\n@@ -1,2 +1,2 @@ f()\n same\n-old\n+new\n\\ No newline\n"); XCTAssertEqual(r.map(\.kind), [.file, .hunk, .same, .del, .add]); XCTAssertEqual(r.map(\.number), [nil, nil, 1, 2, 2]); XCTAssertEqual(r[0].text, "a.js") }
+
+  func testARepeatedErrorIsOneTargetAndTheLastOneCounts() {
+    let s = Session(cols: 80, rows: 40), t = "✖ adds up (0.5ms)\r\n  TypeError: x is undefined\r\n      at total (/a/cart.js:4:39)\r\n"; s.feed("\u{1b}]633;E;npm test\u{7}\u{1b}]133;C\u{7}" + t + "\r\nℹ tests 1\r\n\r\n✖ failing tests:\r\n\r\ntest at cart.test.js:5:1\r\n" + t + "\u{1b}]133;D;1\u{7}$ ")
+    let e = s.spots(); XCTAssertEqual(e.count, 1, "\(e.map(\.item.label))"); XCTAssertGreaterThan(e.first?.rows.lowerBound ?? 0, 5)
+  }
 }

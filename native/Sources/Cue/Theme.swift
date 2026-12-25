@@ -6,7 +6,7 @@ enum T {
   static func rgb(_ v: UInt32, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: a) }
   static let text = rgb(0xF5F5F5), dim = rgb(0xA0A0A0), quiet = rgb(0x7A7A7A), solid = rgb(0x0A0A0A), blue = rgb(0x4C9AFF), green = rgb(0x3DD68C), red = rgb(0xFF5A4A), yellow = rgb(0xF5C542), orange = rgb(0xFF8A3D), gray = rgb(0x8A8A8A)
   static func white(_ a: CGFloat) -> NSColor { NSColor(srgbRed: 1, green: 1, blue: 1, alpha: a) }
-  static let border = white(0.09), line = white(0.17), hover = white(0.07), card = white(0.045), panel = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.3), page = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.25), float = rgb(0x0E0E0E, 0.985), sunk = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
+  static let border = white(0.09), line = white(0.17), hover = white(0.07), card = white(0.045), panel = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.3), page = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.25), float = rgb(0x121212), sunk = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
   static func ui(_ s: CGFloat = 13, medium: Bool = false) -> NSFont { NSFont(name: medium ? "Geist-Medium" : "Geist-Regular", size: s) ?? .systemFont(ofSize: s, weight: medium ? .medium : .regular) }
   static func mono(_ s: CGFloat = 12) -> NSFont { NSFont(name: "GeistMono-Regular", size: s) ?? .monospacedSystemFont(ofSize: s, weight: .regular) }
   static let fast = 0.14, launch = 0.23, ease = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
@@ -61,18 +61,18 @@ class Pane: NSView {
 }
 /// A button. Pills for actions, chips for suggestions, plain ones for icons and rows of text.
 final class Button: Pane {
-  enum Look { case main, pill, chip, ghost }
+  enum Look { case main, plain, row, ghost }
   var title: String { didSet { if title != oldValue { needsDisplay = true; setAccessibilityLabel(title) } } }
   var look: Look, picture: NSImage?, color: NSColor?, go: () -> Void
   var on = false { didSet { needsDisplay = true } }
   var enabled = true { didSet { needsDisplay = true } }
-  private var over = false, down = false
-  init(_ t: String, _ l: Look = .pill, picture p: NSImage? = nil, label: String? = nil, go g: @escaping () -> Void) { title = t; look = l; picture = p; go = g; super.init(); setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(label ?? t); toolTip = label; focusRingType = .none }
+  private var over = false, down = false; var hover: () -> Void = {}
+  init(_ t: String, _ l: Look = .plain, picture p: NSImage? = nil, label: String? = nil, go g: @escaping () -> Void) { title = t; look = l; picture = p; go = g; super.init(); setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(label ?? t); toolTip = label; focusRingType = .none }
   required init?(coder: NSCoder) { fatalError() }
-  private var font: NSFont { T.ui(look == .pill || look == .main || look == .ghost ? 13 : 12) }
-  var wanted: NSSize { let p = picture.map { $0.size.width + (title.isEmpty ? 0 : 6) } ?? 0; return NSSize(width: (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + p + (look == .ghost ? (title.isEmpty ? 10 : 16) : 26), height: look == .ghost ? 24 : 28) }
+  private var font: NSFont { T.ui(13) }
+  var wanted: NSSize { let p = picture.map { $0.size.width + (title.isEmpty ? 0 : 6) } ?? 0; return NSSize(width: (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + p + (look == .ghost ? (title.isEmpty ? 10 : 16) : look == .main ? 26 : 20), height: look == .ghost ? 24 : 28) }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  override func mouseEntered(with e: NSEvent) { over = true; needsDisplay = true }; override func mouseExited(with e: NSEvent) { over = false; down = false; needsDisplay = true }
+  override func mouseEntered(with e: NSEvent) { over = look != .row; needsDisplay = true; hover() }; override func mouseExited(with e: NSEvent) { over = false; down = false; needsDisplay = true }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { down = enabled; needsDisplay = true }
   override func mouseUp(with e: NSEvent) { let was = down; down = false; needsDisplay = true; if was, bounds.contains(convert(e.locationInWindow, from: nil)) { go() } }
@@ -83,18 +83,18 @@ final class Button: Pane {
   override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }; override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
   override func keyDown(with e: NSEvent) { if e.keyCode == 36 || e.keyCode == 49 { go() } else { super.keyDown(with: e) } }
   override func draw(_ d: NSRect) {
-    let r = bounds.insetBy(dx: 0.5, dy: 0.5), a: CGFloat = enabled ? 1 : 0.4, lit = over && enabled; NSGraphicsContext.current?.cgContext.setAlpha(a); var ink = color ?? T.text
+    let a: CGFloat = enabled ? 1 : 0.4, lit = over && enabled; NSGraphicsContext.current?.cgContext.setAlpha(a); var ink = color ?? T.text
+    let keys = window?.firstResponder === self && enabled
     switch look {
-    case .main: (lit || down ? T.rgb(0xD9D9D9) : T.text).setFill(); bounds.round(99).fill(); ink = .black
-    case .pill, .chip: if lit || on { T.hover.setFill(); r.round(99).fill() }; (lit || on ? T.white(0.34) : T.line).setStroke(); let p = r.round(99); p.lineWidth = 1; p.stroke()
-    case .ghost: if lit || on { T.hover.setFill(); bounds.round(6).fill() }; if color == nil { ink = lit ? T.text : T.dim } }
-    if window?.firstResponder === self, NSApp.currentEvent?.type == .keyDown { T.text.setStroke(); let p = bounds.insetBy(dx: 1.5, dy: 1.5).round(99); p.lineWidth = 1; p.stroke() }
-    let s = T.str(title, font, ink, line: 18), tw = title.isEmpty ? 0 : min(s.size().width.rounded(.up), bounds.width - 12), pw = picture?.size.width ?? 0, gap: CGFloat = pw > 0 && tw > 0 ? 6 : 0; var x = max(6, (bounds.width - tw - pw - gap) / 2); if title.isEmpty { x = (bounds.width - pw) / 2 }
+    case .main: (lit || down ? T.rgb(0xD9D9D9) : T.text).setFill(); bounds.round(6).fill(); ink = .black; if keys { NSColor.black.setStroke(); let p = bounds.insetBy(dx: 3, dy: 3).round(4); p.lineWidth = 1.5; p.stroke() }
+    case .plain, .row, .ghost: if keys || lit || on { (keys ? T.white(0.24) : down ? T.white(0.14) : T.white(0.09)).setFill(); bounds.round(6).fill() }; if look == .ghost, color == nil { ink = lit || keys ? T.text : T.dim } }
+    let s = T.str(title, font, ink, line: 18), tw = title.isEmpty ? 0 : min(s.size().width.rounded(.up), bounds.width - 12), pw = picture?.size.width ?? 0, gap: CGFloat = pw > 0 && tw > 0 ? 6 : 0; var x = max(6, (bounds.width - tw - pw - gap) / 2); if title.isEmpty { x = (bounds.width - pw) / 2 }; if look == .row { x = 10 }
     if let picture { picture.at(x, (bounds.height - picture.size.height) / 2); x += pw + gap }; if tw > 0 { T.draw(s, NSRect(x: x, y: (bounds.height - 18) / 2, width: bounds.width - x - 4, height: 18)) }
   }
 }
 /// One line you can type in. Keys it does not use itself go to `key` first.
 final class Field: NSTextField, NSTextFieldDelegate {
+  var hint = "" { didSet { if hint != oldValue { placeholderAttributedString = NSAttributedString(string: hint, attributes: [.font: font ?? T.ui(13), .foregroundColor: T.dim]) } } }
   var key: ((Selector, NSEvent.ModifierFlags) -> Bool)?, typed: (() -> Void)?
   init(_ hint: String, size: CGFloat = 13, label: String) {
     super.init(frame: .zero); isBordered = false; drawsBackground = false; focusRingType = .none; font = T.ui(size); textColor = T.text; usesSingleLineMode = true; cell?.isScrollable = true; cell?.wraps = false; delegate = self; setAccessibilityLabel(label)
