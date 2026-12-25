@@ -8,24 +8,32 @@ public enum AgentEvent {
   /// What the tool said about your plan, a finished tool call, and the moment between calls when it can be paused.
   case limits([String: Any]), step(Step), boundary
 }
-public struct RunOptions { public var owner: String, cwd: String, prompt: String, model: String, readOnly: Bool, resume: String?, folders: [String], env: [String: String] }
+public struct RunOptions { public var owner: String, cwd: String, prompt: String, model: String, readOnly: Bool, resume: String?, folders: [String], env: [String: String], images: [String] = [] }
 public protocol AgentRun: AnyObject {
   func decide(_ id: String, allow: Bool, note: String?)
   func answer(_ id: String, _ answers: [String: String])
   /// Blocks until every process is gone.
   func stop()
 }
-public struct ToolStatus: Codable, Equatable { public var id: String, name: String, signedIn = false, hint: String? = nil, fix: String? = nil, models: [Model] = [], at: Double = 0 }
+public struct ToolStatus: Codable, Equatable { public var id: String, name: String, signedIn = false, hint: String? = nil, fix: String? = nil, models: [Model] = [], at: Double = 0, installed: Bool? = nil }
 /// Adding another agent means adding one type like this. Events may arrive on any thread, one at a time.
-public protocol AgentTool { var id: String { get }; var name: String { get }; func detect() -> ToolStatus; func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun }
+public protocol AgentTool {
+  /// Whether it can ask you before a command, and whether it can use `nokto browser`.
+  var asks: Bool { get }; var browser: Bool { get }
+  var id: String { get }; var name: String { get }; func detect() -> ToolStatus; func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun }
+
+public extension AgentTool { var asks: Bool { true }; var browser: Bool { true } }
 
 public enum Tools {
   #if NOKTO_DRIVER
   /// A scripted agent, only in the test build and only when NOKTO_FAKE_AGENT points at its script.
-  public static let all: [AgentTool] = ProcessInfo.processInfo.environment["NOKTO_FAKE_AGENT"].map { [Fake(script: $0)] } ?? [Claude()]
+  public static let all: [AgentTool] = ProcessInfo.processInfo.environment["NOKTO_FAKE_AGENT"].map { [Fake(script: $0)] } ?? real
   #else
-  public static let all: [AgentTool] = [Claude()]
+  public static let all: [AgentTool] = real
   #endif
+  private static let real: [AgentTool] = [Claude(), Codex()]
+  /// Worked in a full run with the real tool: fix, proof, Keep, Undo, Stop. Everything else says Experimental until a real run of yours passes.
+  public static let tested: Set<String> = ["claude", "codex", "fake"]
   public static func find(_ id: String) -> AgentTool? { all.first { $0.id == id } }
 }
 

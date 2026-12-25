@@ -67,7 +67,7 @@ final class Head: Pane {
       for n in c.notices where n != "Paused when Nokto closed" { small(n) }
     }
     if let f = c.usage?.full, f >= 0.7, c.session != nil, c.kind != .explain, c.state == .done || c.ask?.paused == true {
-      small("Its memory is \(percent(f)!) full. Before more work, compact it, or start fresh with a short summary.", T.orange); row((c.model.maker == .claude ? [Button("Compact") { [unowned self] in act { try await m.compact(id) } }] : []) + [Button("Start fresh") { [unowned self] in act { try m.freshSession(id) } }]) }
+      small("Its memory is \(percent(f)!) full. Before more work, compact it, or start fresh with a short summary.", T.orange); row((c.model.maker == .claude && c.model.via == nil ? [Button("Compact") { [unowned self] in act { try await m.compact(id) } }] : []) + [Button("Start fresh") { [unowned self] in act { try m.freshSession(id) } }]) }
     if let u = c.usage, u.total > 0 || c.state == .queued || c.state == .working {
       let b = c.budget ?? 0; small("\(u.total.formatted(.number.locale(Locale(identifier: "en_US")))) tokens" + (b > 0 ? " of \(Budget.name(b))" : ""), c.near == true && !settled ? T.orange : T.dim)
       if !settled { let v = Button("Budget", .ghost) { [unowned self] in budgets(c) }; v.toolTip = "Change how many tokens this agent may use"; let s = v.wanted; v.frame = NSRect(x: L + W - s.width + 8, y: y - 20, width: s.width, height: 24); v.enabled = !waiting; addSubview(v); kids.append(v) } }; y += 12

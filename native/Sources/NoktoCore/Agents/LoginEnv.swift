@@ -12,5 +12,6 @@ public enum LoginEnv {
     if parts.count > 2 { for l in parts[1].split(separator: "\0") { if let i = l.firstIndex(of: "=") { got[String(l[..<i])] = String(l[l.index(after: i)...]) } } }
     saved = got.isEmpty ? base : ShellEnv.clean(got); return saved!
   }
-  public static func which(_ bin: String) -> String? { (get()["PATH"] ?? "").split(separator: ":").map { "\($0)/\(bin)" }.first { Disk.has($0) && access($0, X_OK) == 0 } }
+  /// The real program. cmux puts wrappers of the same name in front, some for tools that are not even installed.
+  public static func which(_ bin: String) -> String? { (get()["PATH"] ?? "").split(separator: ":").filter { !$0.contains("/cmux.app/") }.map { "\($0)/\(bin)" }.first { Disk.has($0) && access($0, X_OK) == 0 } }
 }

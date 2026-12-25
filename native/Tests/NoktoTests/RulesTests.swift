@@ -111,4 +111,14 @@ final class RulesTests: XCTestCase {
     let diff = "diff --git a/t/a.test.js b/t/a.test.js\n--- a/t/a.test.js\n+++ b/t/a.test.js\n@@ -1,3 +1,2 @@\n-test('a', () => { expect(1).toBe(1) })\n+test.skip('b', () => {})\ndiff --git a/test_b.py b/test_b.py\ndeleted file mode 100644\n--- a/test_b.py\n+++ /dev/null\n"
     XCTAssertEqual(Checks.weakened(diff), ["Skipped tests in t/a.test.js", "Fewer assertions in t/a.test.js", "Deleted test file test_b.py"])
   }
+  func testCodexCommandsReadPlainly() {
+    XCTAssertEqual(Codex.plain(#"/bin/zsh -lc 'npm test'"#), "npm test"); XCTAssertEqual(Codex.plain(#"/bin/zsh -lc "echo \"\$HOME\" 'x'""#), #"echo "$HOME" 'x'"#); XCTAssertEqual(Codex.plain("/bin/zsh -lc 'rg -g '\"'!a.txt'\"''"), "rg -g '!a.txt'"); XCTAssertEqual(Codex.plain("ls -l"), "ls -l")
+  }
+  /// The sandbox is always named, always before `resume`, and never the open one.
+  func testCodexKeepsItsSandbox() {
+    for (ro, r) in [(false, nil), (false, "s1"), (true, nil), (true, "s1")] as [(Bool, String?)] {
+      let a = Codex.arguments(RunOptions(owner: "o", cwd: "/", prompt: "", model: "m", readOnly: ro, resume: r, folders: [], env: [:], images: ["/x.png"])), i = a.firstIndex(of: "--sandbox")!; XCTAssertEqual(a[i + 1], ro ? "read-only" : "workspace-write"); if let n = a.firstIndex(of: "resume") { XCTAssertLessThan(i, n); XCTAssertEqual(a[n + 1], "s1") } else { XCTAssertNil(r) }
+      XCTAssertFalse(a.contains { $0.contains("danger") || $0.contains("bypass") }); XCTAssertEqual(a.last, "-")
+    }
+  }
 }

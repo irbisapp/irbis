@@ -106,12 +106,12 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     if info != nil, a.card.proof == nil, a.card.files.isEmpty { try await proveBefore(a, token) }
     if info != nil, a.card.visual == nil, a.card.files.isEmpty { try await lookBefore(a, token) }
     let sees = browser(a)
-    let env = try await environment(a), mine = store.settings.checks[a.card.project], check = try await background { mine ?? Checks.detect(cwd) }; try fresh(a, token); var prompt = Prompt.build(a.card, check: check, browser: sees)
+    let env = try await environment(a), mine = store.settings.checks[a.card.project], check = try await background { mine ?? Checks.detect(cwd) }; try fresh(a, token); let asks = Tools.find(a.card.model.tool)?.asks ?? true; var prompt = Prompt.build(a.card, check: check, browser: sees, asks: asks)
     if let message {
-      let c = a.card; prompt = resume != nil ? message + (moved.map { "\n\nIf you start a dev server, use port \($0) now. The earlier port is taken." } ?? "") : Prompt.build(c, request: message, check: check, browser: sees) + "\n\nEarlier request, already worked on in this folder: \(c.request)" + (c.summary.map { "\nWhat was done so far: \($0)" } ?? "") + (c.files.isEmpty ? "" : "\nFiles changed so far: \(c.files.prefix(40).map(\.path).joined(separator: ", "))")
+      let c = a.card; prompt = resume != nil ? message + (moved.map { "\n\nIf you start a dev server, use port \($0) now. The earlier port is taken." } ?? "") : Prompt.build(c, request: message, check: check, browser: sees, asks: asks) + "\n\nEarlier request, already worked on in this folder: \(c.request)" + (c.summary.map { "\nWhat was done so far: \($0)" } ?? "") + (c.files.isEmpty ? "" : "\nFiles changed so far: \(c.files.prefix(40).map(\.path).joined(separator: ", "))")
     }
     log(a, .you, message ?? a.card.request); set(a) { $0.action = "Starting" }; guard let tool = Tools.find(a.card.model.tool) else { throw Problem("\(a.card.model.name) is no longer available.") }
-    let out = store.folder(a.card.id) + "/output"; if sees { try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true) }; let o = RunOptions(owner: a.card.id, cwd: cwd, prompt: prompt, model: a.card.requested, readOnly: a.card.kind == .explain, resume: resume, folders: Disk.exists(out) ? [out] : [], env: env)
+    let out = store.folder(a.card.id) + "/output"; if sees { try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true) }; let o = RunOptions(owner: a.card.id, cwd: cwd, prompt: prompt, model: a.card.requested, readOnly: a.card.kind == .explain, resume: resume, folders: Disk.exists(out) ? [out] : [], env: env, images: a.card.items.compactMap(\.image).filter(Disk.exists))
     let run = try await background { try tool.start(o) { e in DispatchQueue.main.async { [weak self, weak a] in MainActor.assumeIsolated { if let self, let a, a.token == token { self.handle(a, e, cwd, token) } } } } }
     guard a.token == token, !closing else { try? await background { run.stop() }; return }; a.run = run; for e in early.removeValue(forKey: a.card.id) ?? [] { answerEarly(a, e) }
     if info != nil, a.card.kind != .explain { a.poll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self, weak a] _ in MainActor.assumeIsolated { if let self, let a { self.look(a, token) } } }; a.poll?.tolerance = 0.5 }
@@ -144,7 +144,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let own = a.own, port = a.card.port, bin = bin, key = a.web.key, at = browser(a) ? hub?.path : nil; return try await background { var e = Checks.environment(LoginEnv.get(), project: own.project); e.merge(Policy.noPush) { $1 }; e["GIT_TERMINAL_PROMPT"] = "0"; e["NOKTO_WORKTREE"] = own.worktree; if let port { e["PORT"] = String(port) }; if let at, let bin { e["PATH"] = bin + ":" + (e["PATH"] ?? "/usr/bin:/bin"); e["NOKTO_BROWSER"] = at; e["NOKTO_BROWSER_KEY"] = key }; return e }
   }
   /// True when this agent can use `nokto browser`.
-  private func browser(_ a: Agent) -> Bool { guard makePage != nil, bin != nil, a.card.kind != .explain, a.own.base != nil else { return false }; if hub == nil { hub = Hub { [weak self] q in await self?.answer(q) ?? .init(false, "Nokto is closing.") } }; return hub != nil }
+  private func browser(_ a: Agent) -> Bool { guard makePage != nil, bin != nil, a.card.kind != .explain, a.own.base != nil, Tools.find(a.card.model.tool)?.browser != false else { return false }; if hub == nil { hub = Hub { [weak self] q in await self?.answer(q) ?? .init(false, "Nokto is closing.") } }; return hub != nil }
   /// Every unfinished card has a port of its own. Returns the new port when an earlier one had to change.
   func reservePort(_ a: Agent, _ token: Int) async throws -> Int? {
     let was = a.card.port; func others() -> Set<Int> { Set(agents.values.filter { $0 !== a && $0.card.state != .kept }.compactMap(\.card.port)) }
@@ -312,7 +312,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   public func freshSession(_ id: String) throws { let a = try must(id); guard !a.busy else { return }; a.own.resume = nil; set(a) { $0.session = nil; $0.usage?.context = nil } }
   /// Asks the tool to shorten its own memory of the session. Only when you ask for it.
   public func compact(_ id: String) async throws {
-    let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .needsMe, let s = a.card.session, a.card.model.maker == .claude, let tool = Tools.find(a.card.model.tool) else { throw Problem("This agent cannot be compacted right now.") }
+    let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .needsMe, let s = a.card.session, Self.onPlan(a.card), let tool = Tools.find(a.card.model.tool) else { throw Problem("This agent cannot be compacted right now.") }
     let was = a.card; a.token += 1; let token = a.token; a.busy = true; before[id] = a.own.spent; set(a) { $0.state = .working; $0.action = "Compacting"; $0.ask = nil }
     func back() { set(a) { $0.state = was.state; $0.action = was.action; $0.ask = was.ask; $0.doneAt = was.doneAt } }
     do {
