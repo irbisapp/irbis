@@ -36,7 +36,7 @@ public enum Tools {
   #endif
   private static let real: [AgentTool] = [Claude(), Codex()]
   /// Worked in a full run with the real tool: fix, proof, Keep, Undo, Stop. Everything else says Experimental until a real run of yours passes.
-  public static let tested: Set<String> = ["claude", "codex", "acp:opencode"]
+  public static let tested: Set<String> = ["claude", "codex", "acp:opencode", "acp:github-copilot-cli", "acp:cursor", "acp:antigravity-acp"]
   private static let lock = NSLock(); nonisolated(unsafe) private static var more: [AgentTool] = []
   /// The ones that come with Nokto, then the ones you added.
   public static var all: [AgentTool] { lock.lock(); defer { lock.unlock() }; return own + more }

@@ -51,7 +51,8 @@ final class Acp: AgentTool {
   let a: Added; init(_ a: Added) { self.a = a }
   var id: String { a.tool }; var name: String { a.name }; let browser = false, needsCopy = true
   private static let hello: [String: Any] = ["protocolVersion": 1, "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false], "clientInfo": ["name": "nokto", "title": "Nokto", "version": "1"]]
-  private func command() throws -> [String] { guard let b = a.command[0].hasPrefix("/") ? (Disk.has(a.command[0]) ? a.command[0] : nil) : LoginEnv.which(a.command[0]) else { throw Tracked.Failed(description: "\(name) is not installed.") }; return [b] + a.command.dropFirst() }
+  private func command() throws -> [String] { guard let b = a.command[0].hasPrefix("/") ? (Disk.has(a.command[0]) ? a.command[0] : nil) : LoginEnv.which(a.command[0]) else { throw Tracked.Failed(description: "\(name) is not installed.") }; let trust = (b as NSString).lastPathComponent == "cursor-agent" && !a.command.contains("--trust") // only skips "do you trust this folder", which is always a copy or an empty one
+    return [b] + (trust ? ["--trust"] : []) + a.command.dropFirst() }
 
   /// Each tool's own way to sign in, from its help or its docs. The others are opened by name.
   private var signIn: String { let b = (a.command[0] as NSString).lastPathComponent; return ["opencode": "opencode auth login", "copilot": "copilot login", "cursor-agent": "cursor-agent login", "agy": "agy acp --login"][b] ?? b }
@@ -81,7 +82,7 @@ final class Acp: AgentTool {
   static func model(_ s: [String: Any]) -> String? { option(s, "model")?["currentValue"] as? String ?? (s["models"] as? [String: Any])?["currentModelId"] as? String }
   /// The one it would use by itself comes first.
   static func models(_ s: [String: Any], _ a: Added) -> [Model] {
-    let all = option(s, "model").map { flat($0["options"]) } ?? ((s["models"] as? [String: Any])?["availableModels"] as? [[String: Any]] ?? []).compactMap { m in (m["modelId"] as? String).map { ($0, m["name"] as? String ?? $0) } }, now = model(s); if all.isEmpty { return [Model(tool: a.tool, id: now ?? "", name: a.name, via: a.name)] }
+    var seen = Set<String>(); let all = (option(s, "model").map { flat($0["options"]) } ?? ((s["models"] as? [String: Any])?["availableModels"] as? [[String: Any]] ?? []).compactMap { m in (m["modelId"] as? String).map { ($0, m["name"] as? String ?? $0) } }).filter { seen.insert($0.id).inserted }, now = model(s); if all.isEmpty { return [Model(tool: a.tool, id: now ?? "", name: a.name, via: a.name)] }
     let short = { (n: String) in n.components(separatedBy: CharacterSet(charactersIn: "/·")).last!.trimmingCharacters(in: .whitespaces) }, many = Dictionary(all.map { (short($0.name), 1) }, uniquingKeysWith: +)
     return (all.filter { $0.id == now } + all.filter { $0.id != now }).map { m in let n = short(m.name); return Model(tool: a.tool, id: m.id, name: n.isEmpty || many[n]! > 1 ? m.name : n, maker: m.id.components(separatedBy: ":").map(Maker.of).first { $0 != .other } ?? .other, via: a.name) }
   }
@@ -107,7 +108,7 @@ final class Acp: AgentTool {
   // ---- one run ----
 
   final class Run: AgentRun {
-    private let w: Wire, a: Added, o: RunOptions, on: (AgentEvent) -> Void, root: String, lock = NSRecursiveLock(); private var over = false, replay = false, text = "", last = "", cost: Double?, calls: [String: [String: Any]] = [:], said: [String: String] = [:], asks: [String: (Any, [[String: Any]])] = [:], n = 0
+    private let w: Wire, a: Added, o: RunOptions, on: (AgentEvent) -> Void, root: String, lock = NSRecursiveLock(); private var over = false, replay = false, text = "", last = "", cost: Double?, calls: [String: [String: Any]] = [:], said: [String: String] = [:], asks: [String: (Any, [[String: Any]], String?)] = [:], fine: Set<String> = [], n = 0
     init(_ c: [String], _ a: Added, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
       self.a = a; self.o = o; self.on = on; root = o.env["NOKTO_WORKTREE"] ?? o.cwd; Acp.fence(c[0], root); w = try Wire(Fence.wrap(c, root: o.env["NOKTO_WORKTREE"], also: o.folders), cwd: o.cwd, env: o.env.merging(a.env) { $1 }, owner: o.owner)
       w.notify = { [weak self] m, p in self?.locked { $0.update(m, p) } }; w.ask = { [weak self] i, m, p in self?.locked { $0.asked(i, m, p) } }; Thread.detachNewThread { [weak self] in self?.go() }
@@ -126,6 +127,8 @@ final class Acp: AgentTool {
         if load || resume { tell(.session(sid)) }
         if !o.model.isEmpty, Acp.model(s) != o.model { if let c = Acp.option(s, "model") { s.merge(try w.call("session/set_config_option", ["sessionId": sid, "configId": c["id"] ?? "model", "value": o.model])) { $1 } } else if s["models"] != nil { _ = try w.call("session/set_model", ["sessionId": sid, "modelId": o.model]); s["models"] = nil } }
         if let m = Acp.model(s) ?? (o.model.isEmpty ? nil : o.model) { tell(.model(m)) }
+        // Copilot has a switch of its own for this, which could have been left on.
+        if let c = Acp.option(s, "permissions"), let now = c["currentValue"] as? String, now != "off", let off = Acp.flat(c["options"]).first(where: { $0.id == "off" }) { _ = try w.call("session/set_config_option", ["sessionId": sid, "configId": c["id"] ?? "permissions", "value": off.id]) }
         switch Acp.mode(s, readOnly: o.readOnly) {
         case .keep: break
         case .unsafe: return end(.failed(Failure(kind: .crash, message: "\(a.name) only offers a mode that never asks. Nokto does not use it.")))
@@ -142,7 +145,11 @@ final class Acp: AgentTool {
       if let s = command(c) { return "$ " + s }; let k = c["kind"] as? String, l = Set(paths(c).map { Disk.relative(Disk.resolve(o.cwd, $0), to: o.cwd) ?? $0 }).filter { !$0.isEmpty }.sorted().joined(separator: ", ")
       if !l.isEmpty, let v = ["edit": "Edit", "read": "Read", "delete": "Delete", "move": "Move"][k ?? ""] { return "\(v) \(l)" }; return c["title"] as? String ?? "Using a tool"
     }
-    private func merged(_ c: [String: Any]) -> [String: Any] { let id = c["toolCallId"] as? String ?? "", m = (calls[id] ?? [:]).merging(c.filter { !($0.value is NSNull) }) { $1 }; calls[id] = m; return m }
+    private func merged(_ c: [String: Any]) -> [String: Any] { 
+      let id = c["toolCallId"] as? String ?? "", was = calls[id] ?? [:]; var m = was.merging(c.filter { !($0.value is NSNull) }) { $1 }
+      // Copilot asks about a command's web address first. The command itself is what you need to see.
+      if command(m) == nil, command(was) != nil { m["rawInput"] = was["rawInput"]; m["kind"] = was["kind"] }; calls[id] = m; return m
+    }
     private func update(_ method: String, _ p: [String: Any]) {
       guard method == "session/update", !replay, !over, let u = p["update"] as? [String: Any] else { return }
       switch u["sessionUpdate"] as? String {
@@ -159,13 +166,14 @@ final class Acp: AgentTool {
       default: break }
     }
     private func asked(_ i: Any, _ method: String, _ p: [String: Any]) {
-      guard method == "session/request_permission" else { return w.refuse(i) }; let c = merged(p["toolCall"] as? [String: Any] ?? [:]), l = paths(c), kind = c["kind"] as? String ?? "", mine = !l.isEmpty && l.allSatisfy { Acp.inside($0, cwd: o.cwd, root: root) }; n += 1; let key = "acp-\(n)"; asks[key] = (i, p["options"] as? [[String: Any]] ?? []); guard !over else { return decide(key, allow: false, note: nil) }
+      guard method == "session/request_permission" else { return w.refuse(i) }; let c = merged(p["toolCall"] as? [String: Any] ?? [:]), l = paths(c), kind = c["kind"] as? String ?? "", mine = !l.isEmpty && l.allSatisfy { Acp.inside($0, cwd: o.cwd, root: root) }; n += 1; let key = "acp-\(n)"; let once = command(c).map { "\(c["toolCallId"] as? String ?? "") \($0)" }; asks[key] = (i, p["options"] as? [[String: Any]] ?? [], once); guard !over else { return decide(key, allow: false, note: nil) }
+      if let once, fine.contains(once) { return decide(key, allow: true, note: nil) } // the same command of the same call, asked twice
       // Its own copy is there to be edited. Everything else is judged by Nokto's rules, or by you.
       if ["edit", "delete", "move"].contains(kind), command(c) == nil { if o.readOnly { return decide(key, allow: false, note: nil) }; if mine { return decide(key, allow: true, note: nil) }; if !l.isEmpty { on(.log(.error, "Blocked, outside its copy: \(label(c))")); return decide(key, allow: false, note: nil) } }; if ["read", "search"].contains(kind), mine, command(c) == nil { return decide(key, allow: true, note: nil) }
       on(.permission(id: key, command: command(c) ?? label(c), reason: (c["rawInput"] as? [String: Any])?["description"] as? String))
     }
     /// Always the choice that counts once. Nokto keeps its own memory of what you allowed.
-    func decide(_ id: String, allow: Bool, note: String?) { locked { r in guard let (i, l) = r.asks.removeValue(forKey: id) else { return }; let pick = l.first { $0["kind"] as? String == (allow ? "allow_once" : "reject_once") }?["optionId"]; r.w.reply(i, ["outcome": pick.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]]) } }
+    func decide(_ id: String, allow: Bool, note: String?) { locked { r in guard let (i, l, once) = r.asks.removeValue(forKey: id) else { return }; if allow, let once { r.fine.insert(once) }; let pick = l.first { $0["kind"] as? String == (allow ? "allow_once" : "reject_once") }?["optionId"]; r.w.reply(i, ["outcome": pick.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]]) } }
     func answer(_ id: String, _ answers: [String: String]) {}
     func stop() { locked { $0.over = true }; w.stop() }
   }
