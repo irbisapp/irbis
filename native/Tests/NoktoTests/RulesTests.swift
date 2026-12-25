@@ -129,6 +129,9 @@ final class RulesTests: XCTestCase {
     for (c, id) in [("opencode acp", "opencode"), ("copilot --acp", "github-copilot-cli"), ("/x/cursor-agent acp", "cursor"), ("agy acp", "antigravity-acp"), ("gemini --acp", "gemini")] {
       XCTAssertEqual(try Added.typed(c).id, id); XCTAssertTrue(FileManager.default.fileExists(atPath: URL(fileURLWithPath: #filePath).deletingLastPathComponent().path + "/../../Resources/logos/agents/\(id).svg"), id) }
   }
+  func testFindsAgentsOnThisMac() {
+    let l = Added.found { ["opencode", "agy"].contains($0) ? "/b/\($0)" : nil }; XCTAssertEqual(l.map(\.id), ["opencode", "antigravity-acp"]); XCTAssertEqual(l[0].command, ["/b/opencode", "acp"]); XCTAssertTrue(l.allSatisfy { Tools.tested.contains($0.tool) }); XCTAssertTrue(Added.found { _ in nil }.isEmpty)
+  }
   func testAcpModes() {
     let s = { (now: String, l: [String]) -> [String: Any] in ["modes": ["currentModeId": now, "availableModes": l.map { ["id": $0, "name": $0] }]] }
     XCTAssertEqual(Acp.mode(s("default", ["default", "yolo"]), readOnly: false), .keep); XCTAssertEqual(Acp.mode(s("yolo", ["yolo", "default"]), readOnly: false), .set("default")); XCTAssertEqual(Acp.mode(s("yolo", ["yolo"]), readOnly: false), .unsafe); XCTAssertEqual(Acp.mode(s("default", ["default", "plan"]), readOnly: true), .set("plan")); XCTAssertEqual(Acp.mode([:], readOnly: true), .keep)

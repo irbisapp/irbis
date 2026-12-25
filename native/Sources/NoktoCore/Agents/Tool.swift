@@ -35,6 +35,14 @@ public enum Tools {
   private static let own: [AgentTool] = real
   #endif
   private static let real: [AgentTool] = [Claude(), Codex()]
+  /// False with the scripted agent, which must stay alone.
+  public static var looks: Bool {
+    #if NOKTO_DRIVER
+    return ProcessInfo.processInfo.environment["NOKTO_FAKE_AGENT"] == nil
+    #else
+    return true
+    #endif
+  }
   /// Worked in a full run with the real tool: fix, proof, Keep, Undo, Stop. Everything else says Experimental until a real run of yours passes.
   public static let tested: Set<String> = ["claude", "codex", "acp:opencode", "acp:github-copilot-cli", "acp:cursor", "acp:antigravity-acp"]
   private static let lock = NSLock(); nonisolated(unsafe) private static var more: [AgentTool] = []

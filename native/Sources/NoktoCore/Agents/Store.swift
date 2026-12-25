@@ -13,7 +13,7 @@ public struct Settings: Codable, Equatable { public var see = 65, sidebar = true
     /// How each project's web server is started, when Nokto cannot tell, the ones you said yes to, and the page you looked at last.
   public var serves: [String: String] = [:], served: [String: [String]] = [:], pages: [String: String] = [:], browserWidth = 640.0
   /// Agents you added, and the tools whose real run here ended with a proven fix.
-  public var added: [Added] = [], passed: [String] = []; public func experimental(_ tool: String) -> Bool { !Tools.tested.contains(tool) && !passed.contains(tool) }
+  public var added: [Added] = [], passed: [String] = [], removed: [String] = []; public func experimental(_ tool: String) -> Bool { !Tools.tested.contains(tool) && !passed.contains(tool) }
   public static let ownFont = "Geist Mono", sizes = 8.0...32.0, lines = 1.0...1.8, scrollbacks = [2, 10, 50, 200]
   /// Whatever the file says, these stay usable.
   public var safeSize: Double { fontSize.isFinite ? min(32, max(8, fontSize)) : 13 }; public var safeLine: Double { lineHeight.isFinite ? min(1.8, max(1, lineHeight)) : 1.08 }; public var scrollbackBytes: Int { min(1000, max(1, scrollback)) * 1_000_000 }

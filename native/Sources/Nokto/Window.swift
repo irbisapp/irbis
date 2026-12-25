@@ -157,22 +157,27 @@ import NoktoCore
 
   // ---- agents ----
 
+  /// Adds the proven agents on this Mac, except those you removed. Then asks every tool what it can do, once a day.
   func findTools(force: Bool = false) {
+    guard Tools.looks else { return ask(force) }
+    DispatchQueue.global(qos: .userInitiated).async { let l = Added.found(); DispatchQueue.main.async { let s = self.store.settings, new = l.filter { a in !s.removed.contains(a.id) && !s.added.contains { $0.id == a.id } }; if !new.isEmpty { self.change { $0.added += new } }; self.ask(force) } }
+  }
+  private func ask(_ force: Bool) {
     let known = store.tools, new = Date().timeIntervalSince1970 - 86400; ready(); guard force || known.isEmpty || !known.contains(where: \.signedIn) || known.contains(where: { $0.at < new }) || Set(known.map(\.id)) != Set(Tools.all.map(\.id)), !finding else { return }; finding = true; agents.again.enabled = false
     DispatchQueue.global(qos: .userInitiated).async { let git = Git.ready; DispatchQueue.main.async { self.needGit(!git) } }
-    DispatchQueue.global(qos: .userInitiated).async { let l = Tools.all, f = Self.askAll(l); DispatchQueue.main.async { self.finding = false; self.agents.again.enabled = true; self.store.tools = f; self.ready(); self.sheet?.build(); if l.map(\.id) != Tools.all.map(\.id) { self.findTools(force: true) } } }
+    DispatchQueue.global(qos: .userInitiated).async { let l = Tools.all, f = Self.askAll(l); DispatchQueue.main.async { self.finding = false; self.agents.again.enabled = true; self.store.tools = f; self.ready(); self.sheet?.build(); if l.map(\.id) != Tools.all.map(\.id) { self.ask(true) } } }
   }
   /// All at once, because one that does not answer takes its time.
   nonisolated private static func askAll(_ l: [AgentTool]) -> [ToolStatus] { let lock = NSLock(); nonisolated(unsafe) var out = [Int: ToolStatus](); DispatchQueue.concurrentPerform(iterations: l.count) { i in let s = l[i].detect(); lock.lock(); out[i] = s; lock.unlock() }; return l.indices.compactMap { out[$0] } }
   /// Adds an agent and asks only that one what it can do.
   func add(_ a: Added, icon: String? = nil) {
-    guard !store.settings.added.contains(where: { $0.id == a.id }) else { return say("\(a.name) is already added", bad: true) }; change { $0.added.append(a) }; store.tools.append(ToolStatus(id: a.tool, name: a.name, waiting: "Asking it which models it has")); sheet?.build(); let logos = T.logos
+    guard !store.settings.added.contains(where: { $0.id == a.id }) else { return say("\(a.name) is already added", bad: true) }; change { $0.added.append(a); $0.removed.removeAll { $0 == a.id } }; store.tools.append(ToolStatus(id: a.tool, name: a.name, waiting: "Asking it which models it has")); sheet?.build(); let logos = T.logos
     DispatchQueue.global(qos: .userInitiated).async {
       if let icon, let u = URL(string: icon), u.scheme == "https", u.host == Listed.address.host, let d = try? Data(contentsOf: u), d.count < 200_000 { try? FileManager.default.createDirectory(atPath: logos, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: "\(logos)/\(a.id).svg"), options: .atomic) }
       guard let s = Tools.find(a.tool)?.detect() else { return }; DispatchQueue.main.async { if let i = self.store.tools.firstIndex(where: { $0.id == a.tool }) { self.store.tools[i] = s }; self.ready(); self.sheet?.build() }
     }
   }
-  func drop(_ id: String) { change { $0.added.removeAll { $0.tool == id }; $0.passed.removeAll { $0 == id } }; store.tools.removeAll { $0.id == id }; ready(); sheet?.build() }
+  func drop(_ id: String) { change { $0.removed.append(String(id.dropFirst(Added.mark.count))); $0.added.removeAll { $0.tool == id }; $0.passed.removeAll { $0 == id } }; store.tools.removeAll { $0.id == id }; ready(); sheet?.build() }
   /// A new Mac has no git until Apple's command line tools are there.
   private func needGit(_ no: Bool) {
     guard no else { if gitless { gitless = false; welcome.need = nil; project?.refresh() }; return }; gitless = true

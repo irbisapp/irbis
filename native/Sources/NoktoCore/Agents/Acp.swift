@@ -7,6 +7,11 @@ public struct Added: Codable, Equatable {
   public var tool: String { Added.mark + id }; public static let mark = "acp:"
   /// Well-known commands keep their name and logo when you type them.
   private static let known = ["opencode": ("opencode", "OpenCode"), "copilot": ("github-copilot-cli", "GitHub Copilot"), "cursor-agent": ("cursor", "Cursor"), "agy": ("antigravity-acp", "Google Antigravity"), "gemini": ("gemini", "Gemini CLI"), "goose": ("goose", "goose")]
+  /// Agents proven with Nokto that are on this Mac. They need no adding by hand. Looks only for their files and starts nothing.
+  public static func found() -> [Added] { found(LoginEnv.which) }
+  static func found(_ which: (String) -> String?) -> [Added] {
+    [("opencode", ["acp"]), ("copilot", ["--acp"]), ("cursor-agent", ["acp"]), ("agy", ["acp", "--process-per-session"])].compactMap { b, args in which(b).flatMap { f in known[b].map { Added(id: $0.0, name: $0.1, command: [f] + args) } } }
+  }
   private static let loose = Rx(#"yolo|dangerous|bypass|skip.?perm|allow.?all|trust.?all|always.?approve|auto.?approve|approve.?all|full.?access|accept.?hooks"#, .caseInsensitive)
   /// Reads a typed command. Nokto never starts an agent with its questions turned off.
   public static func typed(_ s: String) throws -> Added {
