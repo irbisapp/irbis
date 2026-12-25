@@ -63,6 +63,14 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | Proof of concept | 39 MB | 209 MB | 44 MB | 3.2 to 4.6 ms, 8 to 10 ms | 0.23 s | 0.07% | not built |
 | 1. Memory peak | 34 to 38 MB | 82 to 84 MB | 36 to 38 MB | 1.4 to 3.1 ms, 8 to 14 ms | 0.22 s | 0.04% | not built |
 | 2. Git safety | not measured | | | | | | not built |
+| 3. Real window and core loop, see-through on | 43 to 44 MB | 73 MB (one 40 MB print, not the 5 s burst) | 44 MB | 1.4 ms, 4 ms | 0.22 s | 0.06 to 0.15% | 60 MB, 44% CPU |
+
+Step 3, measured on battery with the screen unlocked:
+
+- Idle memory grew 7 to 8 MB for the whole new window: sidebar, cards, blur, UI font. That is under the 10 MB limit.
+- 4 agents (`perf/agents.py`): four fake agents each printing roughly 2,000 lines a second, far more than a real one. Their own processes, 81 MB, are not Cue's. Typing stayed at 0.4 to 1.3 ms. CPU was 60 to 64% until log lines were written in batches. What is left was not profiled further; hiding secrets in every line is the likely cause.
+- After those agents finished Cue kept 53 to 59 MB, so about 10 to 15 MB did not come back within 9 s. To look at in step 5.
+- See-through on against off (`perf/glass.py`, two turns each, nothing happening, 1x screen): 26 MB both, 0.05 to 0.07% CPU both, 0.04 to 0.06 mW both. The macOS window server was at 18 to 20% with it on and 22 to 24% with it off, which is noise from everything else on screen. No cost could be seen. A long battery run was not done.
 
 Step 2 added code that the app does not call yet, and the screen was locked, which pauses drawing. The next real numbers come with step 3.
 
@@ -96,8 +104,8 @@ Printing speed. Ghostty prints about 1.6 times as fast. What was learned:
 
 - Warp and Rex are not installed.
 - cmux was running and in use, so it was left alone.
-- 8 tabs and 4 agents in the native app, because it has neither yet.
-- Battery use, and the see-through window, which the native app does not have yet.
+- 8 tabs in the native app, which has no tabs yet.
+- A long battery run. Only short energy readings exist, see step 3.
 - A true cold start, right after a reboot.
 
 Cue may not be called the lightest anywhere until these are measured and show it.

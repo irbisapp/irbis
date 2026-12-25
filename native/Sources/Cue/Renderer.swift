@@ -49,7 +49,8 @@ final class Renderer {
     // The rows the cursor left and entered are drawn again.
     if f.cursor != last.cursor || force { version += 1; if rows.indices.contains(cursorRow) { rows[cursorRow].version = version }; if rows.indices.contains(f.cursor.y) { rows[f.cursor.y].version = version } }
     last = f; cursorRow = f.cursor.shown ? f.cursor.y : -1
-    let ground = Self.pack(f.background), over = overlay(f), h = glyphs.cellH
+    // Nothing where the terminal has no color of its own, so the window shows through.
+    let ground: UInt32 = 0, over = overlay(f), h = glyphs.cellH
     IOSurfaceLock(target.surface, [], nil); let stride = IOSurfaceGetBytesPerRow(target.surface), base = IOSurfaceGetBaseAddress(target.surface).assumingMemoryBound(to: UInt8.self)
     if target.versions.count != rows.count || target.ground != ground || force { cue_fill(base, stride, Int32(W), Int32(H), ground); target.versions = Array(repeating: -1, count: rows.count); target.ground = ground }
     for y in rows.indices where target.versions[y] != rows[y].version {
@@ -88,6 +89,6 @@ final class Renderer {
   private func settle() { trim?.cancel(); let i = DispatchWorkItem { [weak self] in guard let self else { return }; self.targets.removeAll { $0 !== self.front } }; trim = i; DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: i) }
   func snapshot() -> CGImage? {
     guard let s = front?.surface else { return nil }; IOSurfaceLock(s, .readOnly, nil); defer { IOSurfaceUnlock(s, .readOnly, nil) }; let w = IOSurfaceGetWidth(s), h = IOSurfaceGetHeight(s), r = IOSurfaceGetBytesPerRow(s)
-    return CGContext(data: IOSurfaceGetBaseAddress(s), width: w, height: h, bitsPerComponent: 8, bytesPerRow: r, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
+    return CGContext(data: IOSurfaceGetBaseAddress(s), width: w, height: h, bitsPerComponent: 8, bytesPerRow: r, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
   }
 }

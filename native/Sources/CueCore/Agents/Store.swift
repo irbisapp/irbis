@@ -23,17 +23,23 @@ public final class Store {
   func save(_ c: Card, _ p: Private) { let first = waiting.isEmpty; waiting[c.id] = Saved(card: c, more: p); if first { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.push() } } }
   private func push() { let w = waiting; waiting = [:]; for (id, s) in w { write(s, folder(id) + "/card.json") } }
   func forget(_ id: String) { waiting[id] = nil }
-  public func flush() { push(); disk.sync {} }
+  public func flush() { push(); disk.sync { writeLines() } }
   func cards() -> [Saved] { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/cards")) ?? []).filter { !Disk.exists(folder($0) + "/tossed") }.compactMap { Self.load(folder($0) + "/card.json") }.sorted { $0.card.createdAt < $1.card.createdAt } }
 
   // ---- logs: straight to disk, read only while one is open ----
 
+  /// Lines are collected for a moment and written together, so a chatty agent costs little.
   func log(_ id: String, _ kind: LogLine.Kind, _ text: String) {
-    let f = folder(id) + "/log.jsonl"
-    disk.async { [weak self] in
-      guard var d = try? JSONEncoder().encode(LogLine(at: Date().timeIntervalSince1970, kind: kind, text: Secrets.redact(text))) else { return }; d.append(10)
+    let at = Date().timeIntervalSince1970
+    disk.async { [weak self] in guard let self else { return }; let first = self.lines.isEmpty; self.lines[id, default: []].append(LogLine(at: at, kind: kind, text: text)); if first { self.disk.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.writeLines() } } }
+  }
+  private var lines: [String: [LogLine]] = [:]
+  private func writeLines() {
+    let all = lines, j = JSONEncoder(); lines = [:]
+    for (id, l) in all where !Disk.exists(folder(id) + "/tossed") {
+      let f = folder(id) + "/log.jsonl"; var d = Data(); for var x in l { x.text = Secrets.redact(x.text); if let e = try? j.encode(x) { d.append(e); d.append(10) } }
       if let h = FileHandle(forWritingAtPath: f) { defer { try? h.close() }; _ = try? h.seekToEnd(); try? h.write(contentsOf: d) } else { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f)) }
-      if let w = self?.watching, w.0 == id { DispatchQueue.main.async(execute: w.1) }
+      if let w = watching, w.0 == id { DispatchQueue.main.async(execute: w.1) }
     }
   }
   private var watching: (String, () -> Void)?

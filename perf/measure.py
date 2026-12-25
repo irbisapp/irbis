@@ -39,6 +39,7 @@ def exe(b): return f"{b}/Contents/MacOS/{plistlib.load(open(b + '/Contents/Info.
 def clean_env(home, name):
   e = {k: os.environ[k] for k in ('USER', 'LOGNAME', 'TMPDIR', 'LANG') if k in os.environ}
   e.update(HOME=home, SHELL='/bin/zsh', PATH='/usr/bin:/bin:/usr/sbin:/sbin'); 
+  if name == 'cue-native': e['CUE_PROJECT'] = home + '/project'
   if name == 'cue-electron': e['CUE_DATA_DIR'] = home + '/cue-data'
   return e
 def args(name, home):
@@ -61,6 +62,9 @@ def sample(pid, bundle, secs):
   app, other = split(pid, bundle); return dict(memory=mem(app), inside=mem(other), processes=len(app), cpu_percent=round((b - a) / d * 100, 2), wakeups_per_s=round((wb - wa) / d, 1))
 def prepare(home, name):
   open(home + '/.zshrc', 'w').write(ZSHRC); os.makedirs(home + '/project', exist_ok=True)
+  if name == 'cue-native': # a small repository, so the sidebar has something to show
+    for i in range(12): open(f'{home}/project/file{i}.js', 'w').write(f'module.exports = {i}\n')
+    for a in (['init', '-q'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x']): subprocess.run(['git', '-C', home + '/project', *a], check=True, stdout=subprocess.DEVNULL)
   if name == 'cue-electron': # the prototype opens a terminal once it has a project
     subprocess.run(['node', HERE + '/seed-electron.cjs', home], check=True, env={**os.environ, 'HOME': home}, stdout=subprocess.DEVNULL)
 def measure(name, b, runs, settle, secs):

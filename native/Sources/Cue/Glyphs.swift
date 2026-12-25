@@ -12,7 +12,7 @@ final class Glyphs {
   /// Goes up when the glyphs were cleared, so rows must be built again.
   private(set) var generation = 0
 
-  static func register() { for n in ["Regular", "Bold", "Italic", "BoldItalic"] { if let u = Bundle.main.url(forResource: "GeistMono-\(n)", withExtension: "ttf") { CTFontManagerRegisterFontsForURL(u as CFURL, .process, nil) } } }
+  static func register() { for n in ["GeistMono-Regular", "GeistMono-Bold", "GeistMono-Italic", "GeistMono-BoldItalic", "Geist-Regular", "Geist-Medium"] { if let u = Bundle.main.url(forResource: n, withExtension: "ttf") { CTFontManagerRegisterFontsForURL(u as CFURL, .process, nil) } } }
   init(family: String, size: CGFloat, scale: CGFloat) {
     self.scale = scale
     // Prompt symbols come from a Nerd Font when one is installed.

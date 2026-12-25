@@ -1,13 +1,16 @@
 import XCTest
+@testable import CueCore
 
 /// Runs the built app (build.sh first) in a real window with real key and mouse events, a throwaway home and its own clipboard.
 final class AppTests: XCTestCase {
   static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
-  func run(_ steps: [[Any]], home extra: [String: String] = [:]) throws -> [[String: Any]] {
+  func run(_ steps: [[Any]], home extra: [String: String] = [:], agent: Bool = false, setup: ((String) throws -> Void)? = nil) throws -> [[String: Any]] {
     let home = NSTemporaryDirectory() + "cue-app-" + UUID().uuidString, fm = FileManager.default; try fm.createDirectory(atPath: home, withIntermediateDirectories: true); defer { try? fm.removeItem(atPath: home) }
     var files = extra; files[".zshrc"] = "PROMPT='%% '\n" + (extra[".zshrc"] ?? ""); files["steps"] = try (steps + [["quit"]]).map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }.joined(separator: "\n")
     for (n, t) in files { try t.write(toFile: home + "/" + n, atomically: true, encoding: .utf8) }
-    let p = Process(); p.executableURL = URL(fileURLWithPath: Self.root + "/build/Cue.app/Contents/MacOS/Cue"); p.environment = ["HOME": home, "SHELL": "/bin/zsh", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "CUE_SCRIPT": home + "/steps", "CUE_OUT": home + "/out", "USER": NSUserName()]
+    let p = Process(); p.executableURL = URL(fileURLWithPath: Self.root + "/build/Cue.app/Contents/MacOS/Cue"); p.environment = ["HOME": home, "SHELL": "/bin/zsh", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "CUE_SCRIPT": home + "/steps", "CUE_OUT": home + "/out", "CUE_PROJECT": home, "USER": NSUserName()]
+    if agent { let node = try XCTUnwrap(["/opt/homebrew/bin/node", "/usr/local/bin/node"].first { fm.isExecutableFile(atPath: $0) } ?? LoginEnv.which("node")); p.environment!.merge(["CUE_FAKE_AGENT": (Self.root as NSString).deletingLastPathComponent + "/tests/fake-agent.mjs", "CUE_FAKE_NODE": node, "CUE_FAKE_DIR": home, "CUE_PROJECT": home + "/shop", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"]) { $1 } }
+    try setup?(home)
     try p.run(); let end = Date().addingTimeInterval(40); while p.isRunning, Date() < end { Thread.sleep(forTimeInterval: 0.02) }; if p.isRunning { p.terminate(); XCTFail("The app did not finish") }; XCTAssertEqual(p.terminationStatus, 0)
     let out = try String(contentsOfFile: home + "/out", encoding: .utf8).split(separator: "\n").map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
     for o in out { if let f = o["failed"] { XCTFail("\(f)\n\(o["text"] ?? "")") } }; return out
@@ -42,4 +45,21 @@ final class AppTests: XCTestCase {
   /// Every key must reach the screen, also when macOS still holds all the drawing surfaces.
   func testEveryKeyIsDrawn() throws { let o = try run([prompt, ["retina"], ["wait", 1500], ["latency", 120], ["text"]]); XCTAssertEqual(o[0]["samples"] as? Int, 120); XCTAssertEqual((o[1]["text"] as! String).filter { $0 == "x" }.count, 120) }
   func testComposedTextIsShown() throws { let o = try run([prompt, ["marked", "かん"], ["wait", 80], shot("composing"), ["text"]]); XCTAssertFalse((o[0]["text"] as! String).contains("かん")) }
+
+  // ---- agents ----
+  private func shop(_ home: String) throws { let d = home + "/shop"; try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); try "const user = undefined\nconsole.log(user.name)\n".write(toFile: d + "/app.js", atomically: true, encoding: .utf8); try "hello\n".write(toFile: d + "/notes.txt", atomically: true, encoding: .utf8); for a in [["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]] { try Git.text(d, a) } }
+  private func words(_ o: [String: Any]) -> [String] { (o["cards"] as! [[String: Any]]).map { $0["word"] as! String } }
+  func testPointSayProveKeepUndo() throws {
+    let o = try run([prompt, ["type", "node app.js"], ["key", "return"], ["until", "Node.js v.*\n(.|\n)*% ?$"], ["wait", 200], ["cmd", "k"], ["state"], ["key", "return"], ["type", "Fix it [sub app.js user.name=>1]"], ["key", "return"], ["wait", 150], ["state"], ["card", "Fixed"], ["press", "Keep"], ["card", "Kept"], ["wait", 700], ["state"], ["press", "Undo Keep"], ["card", "Fixed"], ["wait", 700], ["state"], ["type", "echo typed"], ["key", "return"], ["until", "\ntyped\n"]], agent: true, setup: shop)
+    XCTAssertEqual(o[0]["command"] as? String, "node app.js"); XCTAssertEqual(o[0]["exit"] as? Int, 1); XCTAssertTrue((o[0]["targets"] as! [String])[0].contains("reading 'name'")); XCTAssertEqual(o[1]["terminal_focus"] as? Bool, true, "the terminal gets the keyboard back"); XCTAssertEqual(o[2]["changes"] as? [String], ["app.js"]); XCTAssertEqual(o[3]["changes"] as? [String], [])
+  }
+  func testPointWithTheMouseThenDenyThenToss() throws {
+    let o = try run([prompt, ["wait", 300], ["cmd", "k"], ["file-row", "notes.txt"], ["type", "Go [ask touch x]"], ["key", "return"], ["card", "Needs you"], ["state"], ["press", "Deny"], ["card", "Done, not verified"], ["press", "Toss"], ["state"], ["press", "Toss for good?"], ["wait", 500], ["state"]], agent: true, setup: shop)
+    XCTAssertEqual(o[0]["viewing"] as? Bool, false, "a click in point mode must not open the file"); XCTAssertEqual(words(o[1]), ["Done, not verified"], "one click never tosses"); XCTAssertEqual(words(o[2]), [])
+  }
+  func testViewerLogAndStop() throws {
+    let o = try run([prompt, ["wait", 300], ["file-row", "notes.txt"], ["wait", 200], ["state"], ["key", "escape"], ["cmd", "k"], ["file-row", "app.js"], ["type", "Go [say talking] [sleep 60000]"], ["key", "return"], ["card", "Working"], ["wait", 2500], ["press", "Open log"], ["wait", 400], ["state"], ["cmd", "w"], ["press", "Stop"], ["card", "Stopped"], ["state"]], agent: true, setup: shop)
+    XCTAssertEqual(o[0]["viewer"] as? String, "hello"); XCTAssertTrue((o[1]["viewer"] as! String).contains("talking"), "\(o[1])"); XCTAssertEqual(o[2]["viewing"] as? Bool, false)
+  }
+  func testEscapeLeavesPointModeAndTypingGoesOn() throws { let o = try run([prompt, ["wait", 200], ["cmd", "k"], ["state"], ["key", "escape"], ["state"], ["type", "echo ok"], ["key", "return"], ["until", "\nok\n"]], agent: true, setup: shop); XCTAssertEqual(o[0]["point"] as? Bool, true); XCTAssertEqual(o[1]["point"] as? Bool, false); XCTAssertEqual(o[1]["terminal_focus"] as? Bool, true) }
 }

@@ -18,7 +18,7 @@ public struct Cell {
 public struct Cursor: Equatable { public var x = 0, y = 0, shown = false, wide = false, style = 1 } // 0 bar, 1 block, 2 underline, 3 hollow
 public struct Frame { public var cols = 0, rows = 0, full = false, changed = false, cursor = Cursor(), background = RGB(0), foreground = RGB(0), cursorColor: RGB?; public init() {} }
 public struct Theme { public var background = RGB(0x000000), foreground = RGB(0xF5F5F5), cursor = RGB(0xF5F5F5), ansi: [RGB]; public init(ansi: [UInt32]) { self.ansi = ansi.map(RGB.init) }
-  public static let cue = Theme(ansi: [0x1F1F1F, 0xFF6B5E, 0x7BD88F, 0xF2C94C, 0x5B9DFF, 0xC792EA, 0x6FD3E0, 0xD4D4D4, 0x8C8C8C, 0xFF6B5E, 0x7BD88F, 0xF2C94C, 0x5B9DFF, 0xC792EA, 0x6FD3E0, 0xFFFFFF]) }
+  public static let cue = Theme(ansi: [0x1F1F1F, 0xFF6B5E, 0x7BD88F, 0xF2C94C, 0x5B9DFF, 0xC792EA, 0x6FD3E0, 0xD4D4D4, 0x949494, 0xFF6B5E, 0x7BD88F, 0xF2C94C, 0x5B9DFF, 0xC792EA, 0x6FD3E0, 0xFFFFFF]) }
 public struct Mods: OptionSet { public let rawValue: UInt16; public init(rawValue: UInt16) { self.rawValue = rawValue }; public static let shift = Mods(rawValue: 1), ctrl = Mods(rawValue: 2), alt = Mods(rawValue: 4), cmd = Mods(rawValue: 8), caps = Mods(rawValue: 16) }
 
 /// A shell and its screen. Output is parsed off the main thread. `changed` may be called on any thread.

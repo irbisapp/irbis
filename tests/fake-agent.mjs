@@ -8,7 +8,9 @@ const p = await prompt; fs.writeFileSync(path.join(process.env.CUE_FAKE_DIR ?? '
 out({ type: 'session', id: resume || `fake-${process.pid}` }); out({ type: 'model', id: model })
 if (p.includes('CUE_ONESHOT_COMMAND')) { out({ type: 'done', summary: 'echo drafted-by-cue' }); process.exit() }
 if (p.includes('CUE_ONESHOT_SPLIT')) { out({ type: 'done', summary: '[{"request":"[write s1.txt one] first part","kind":"build"},{"request":"[write s2.txt two] second part","kind":"build"},{"request":"third part","kind":"build"}]' }); process.exit() }
-const req = p.split('# Context I pointed at')[0].split('# How to work')[0]
+let req = p.split('# Context I pointed at')[0].split('# How to work')[0]
+// Pictures should show plain requests, so what to do for each can also come from a file.
+try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(path.join(process.env.CUE_FAKE_DIR, 'plan.json'), 'utf8')))) if (req.includes(k)) req += v } catch {}
 let used = 0, n = 0, summary = 'Made the change'
 for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   const [f, ...rest] = a.split(' '), text = rest.join(' ').replaceAll('\\n', '\n'); out({ type: 'action', text: `${d} ${f}` }); out({ type: 'log', kind: 'tool', text: `${d} ${a}` })

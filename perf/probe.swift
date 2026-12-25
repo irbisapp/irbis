@@ -22,6 +22,8 @@ case "window":
   }
   exit(1)
 case "mem": for p in a.dropFirst(2) { print(p, usage(pid_t(p)!)?.ri_phys_footprint ?? 0) }
+case "energy": // nanojoules used so far, as macOS counts them for this process
+  var r = rusage_info_v6(); _ = withUnsafeMutablePointer(to: &r) { p in p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid_t(a[2])!, RUSAGE_INFO_V6, $0) } }; print(r.ri_energy_nj)
 default:
   var tb = mach_timebase_info(); mach_timebase_info(&tb)
   for p in a.dropFirst(2) { if let u = usage(pid_t(p)!) { print(p, Double(u.ri_user_time + u.ri_system_time) * Double(tb.numer) / Double(tb.denom) / 1e9, u.ri_pkg_idle_wkups + u.ri_interrupt_wkups) } }

@@ -6,16 +6,18 @@ final class TermView: NSView, NSTextInputClient {
   private var link: CADisplayLink?, idle: DispatchWorkItem?, dirty = false, forceNext = false, queued = false, quietFrames = 0, typed: [String]?, wheel: CGFloat = 0, unit = Session.Unit.cell, dragging = false, pressed = false
   private let flag = NSLock()
   var onFrame: (() -> Void)?
+  /// Return after the shell ended. True when a new one was started.
+  var closed: () -> Bool = { false }
   static let pad: CGFloat = 12
   private var scale: CGFloat { window?.backingScaleFactor ?? 2 }
 
   init(session: Session, renderer: Renderer, board: NSPasteboard, frame: NSRect) {
     self.session = session; self.renderer = renderer; self.board = board; super.init(frame: frame)
-    let l = CALayer(); l.isOpaque = true; l.contentsGravity = .topLeft; l.backgroundColor = .black; layer = l; wantsLayer = true; layerContentsRedrawPolicy = .never
+    let l = CALayer(); l.isOpaque = false; l.contentsGravity = .topLeft; layer = l; wantsLayer = true; layerContentsRedrawPolicy = .never
     session.changed = { [weak self] in self?.poke() }
   }
   required init?(coder: NSCoder) { fatalError() }
-  override var acceptsFirstResponder: Bool { true }; override var isFlipped: Bool { true }; override var isOpaque: Bool { true }
+  override var acceptsFirstResponder: Bool { true }; override var isFlipped: Bool { true }; override var isOpaque: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   // ---- drawing only when something changed ----
@@ -46,6 +48,8 @@ final class TermView: NSView, NSTextInputClient {
   @objc func visibilityChanged() { if visible { if dirty { drawNow() } } else { link?.isPaused = true } }
 
   func grid(_ s: CGSize) -> (UInt16, UInt16) { let p = Int(Self.pad * scale) * 2; return (UInt16(max(2, (Int(s.width * scale) - p) / renderer.glyphs.cellW)), UInt16(max(1, (Int(s.height * scale) - p) / renderer.glyphs.cellH))) }
+  /// Where these visible rows are, for pointing at them.
+  func rect(_ r: ClosedRange<Int>) -> NSRect { let h = CGFloat(renderer.glyphs.cellH) / scale; return NSRect(x: 6, y: Self.pad + CGFloat(r.lowerBound) * h - 2, width: bounds.width - 12, height: CGFloat(r.count) * h + 4) }
   func fit() { renderer.padding = Int(Self.pad * scale); let (c, r) = grid(bounds.size); if c != session.cols || r != session.rowCount { session.resize(cols: c, rows: r, cellW: UInt32(renderer.glyphs.cellW), cellH: UInt32(renderer.glyphs.cellH)) } }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); guard window != nil else { return }; fit(); drawNow(force: true) }
   override func viewDidChangeBackingProperties() { layer?.contentsScale = scale; guard scale != renderer.glyphs.scale else { return }; renderer.glyphs = Glyphs(family: "Geist Mono", size: 13, scale: scale); fit(); drawNow(force: true) }
@@ -56,7 +60,7 @@ final class TermView: NSView, NSTextInputClient {
   /// What the key types with nothing held down.
   private func plain(_ e: NSEvent) -> UInt32 { let s = e.characters(byApplyingModifiers: []) ?? ""; return (s.isEmpty ? e.charactersIgnoringModifiers ?? "" : s).unicodeScalars.first?.value ?? 0 }
   override func keyDown(with e: NSEvent) {
-    NSCursor.setHiddenUntilMouseMoves(true); let m = mods(e), had = !renderer.marked.isEmpty; var text = ""
+    if e.keyCode == 36, closed() { return }; NSCursor.setHiddenUntilMouseMoves(true); let m = mods(e), had = !renderer.marked.isEmpty; var text = ""
     if m.isDisjoint(with: [.ctrl, .alt, .cmd]) || had {
       typed = []; interpretKeyEvents([e]); text = (typed ?? []).joined(); typed = nil
       if had || !renderer.marked.isEmpty { if !text.isEmpty { session.send(text) }; return }
