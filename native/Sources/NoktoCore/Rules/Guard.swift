@@ -17,6 +17,18 @@ public struct Limits: Codable, Equatable {
     let five = window("five_hour"), week = window("seven_day"); guard five != nil || week != nil else { return before }; return Limits(at: at, five: five ?? before?.five, week: week ?? before?.week)
   }
 
+  /// Reads `rate_limits` from Claude Code's status line. Several terminals each tell what they last heard, some of it old,
+  /// so within one period only a higher number is news, and an earlier period never is.
+  static func terminal(_ d: Data, at: Double, before: Limits?) -> Limits? {
+    guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return before }; var news = false
+    func window(_ name: String, _ was: Window?) -> Window? {
+      guard let w = o[name] as? [String: Any], let u = number(w["used_percentage"]).map({ $0 / 100 }), let end = number(w["resets_at"]), end > at else { return was }
+      if let was, let e = was.resetsAt { if end < e - 300 { return was }; if end <= e + 300, u < (was.used ?? 0) || (was.reached && u < 1) { return was } }
+      news = true; return Window(used: u, resetsAt: end, reached: u >= 1)
+    }
+    let five = window("five_hour", before?.five), week = window("seven_day", before?.week); return news ? Limits(at: max(at, before?.at ?? 0), five: five, week: week) : before
+  }
+
   public enum Tone: Int, Comparable { case ok, warn, high, reached; public static func < (a: Tone, b: Tone) -> Bool { a.rawValue < b.rawValue } }
   public struct Row: Equatable { public var name: String, long: String, used: Double?, resetsAt: Double?, tone: Tone, /// The reset time has passed, so the last number no longer holds.
     over: Bool }
@@ -26,11 +38,13 @@ public struct Limits: Codable, Equatable {
   }
   /// The limit closest to stopping you.
   public func worst(_ now: Double) -> Row? { rows(now).filter { !$0.over }.max { ($0.tone, $0.used ?? 0, $0.resetsAt ?? 0) < ($1.tone, $1.used ?? 0, $1.resetsAt ?? 0) } }
+  /// 0.29 times 100 is a hair under 29, and must still say 29%.
+  public static func percent(_ u: Double) -> String { "\(Int((u * 100 + 1e-6).rounded(.down)))%" }
   public func stale(_ now: Double) -> Bool { now - at > 1800 }
   /// Lines crossed since the last reading, so each is announced once per period.
   static func crossed(_ a: Limits?, _ b: Limits) -> [(name: String, at: Int, now: String)] {
     let level = { (w: Window?) in w.map { $0.reached ? 1 : $0.used ?? 0 } ?? 0 }
-    return [("5 hour limit", a?.five, b.five), ("weekly limit", a?.week, b.week)].compactMap { n, x, y in let was = x?.resetsAt == y?.resetsAt ? level(x) : 0, now = level(y); let say = y?.reached == true ? "reached" : "\(Int(now * 100))% used"; return now >= 0.9 && was < 0.9 ? (n, 90, say) : now >= 0.75 && was < 0.75 ? (n, 75, say) : nil }
+    return [("5 hour limit", a?.five, b.five), ("weekly limit", a?.week, b.week)].compactMap { n, x, y in let was = x?.resetsAt == y?.resetsAt ? level(x) : 0, now = level(y); let say = y?.reached == true ? "reached" : "\(percent(now)) used"; return now >= 0.9 && was < 0.9 ? (n, 90, say) : now >= 0.75 && was < 0.75 ? (n, 75, say) : nil }
   }
   /// Whether a new Claude agent should wait. Near a limit, one at a time is fine.
   func hold(_ now: Double, others: Int) -> Hold? { guard let w = worst(now), w.tone == .reached || (w.tone == .high && others > 0) else { return nil }; return Hold(reached: w.tone == .reached, name: w.long.lowercased(), used: w.used, resetsAt: w.resetsAt) }

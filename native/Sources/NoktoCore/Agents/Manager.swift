@@ -244,8 +244,11 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   }
   // ---- guardrails ----
 
-  private func got(_ info: [String: Any]) {
-    let was = store.limits; guard let l = Limits.read(info, at: now(), before: was), l != was else { return }; store.limits = l; limitsChanged?(); watchReset()
+  private func got(_ info: [String: Any]) { took(Limits.read(info, at: now(), before: store.limits)) }
+  /// The same limits, heard from Claude Code in one of your terminals.
+  public func terminal(_ d: Data, at: Double) { took(Limits.terminal(d, at: at, before: store.limits)) }
+  private func took(_ l: Limits?) {
+    let was = store.limits; guard let l, l != was else { return }; store.limits = l; limitsChanged?(); watchReset()
     for c in Limits.crossed(was, l) { note?(Note(.limits, "Claude's \(c.name) is \(c.now)", c.at == 75 && !store.settings.saver ? "Saver mode can make it last longer." : "New Claude agents start one at a time.")) }; pump()
   }
   private var reset: Timer?

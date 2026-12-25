@@ -12,6 +12,7 @@ import NoktoCore
     manager.changed = { [unowned self] c in if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if first { side.show(.agents) } }; count() }
     manager.removed = { [unowned self] id in agents.remove(id); if details.what?.card == id { closeDetails() }; count() }; manager.filesChanged = { [unowned self] in project?.refresh() }
     manager.limitsChanged = { [unowned self] in bar.meter.limits = store.limits; bar.meter.tick(); panel?.build() }; bar.meter.limits = s.limits; bar.meter.go = { [unowned self] in usage() }
+    watch = Watch(line.limits) { [unowned self] d, at in manager.terminal(d, at: at) }
     manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.note = { [unowned self] n in if NSApp.isActive || always { say("\(n.title). \(n.body)") }; notes.add(n) }
     let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; details.toast = toast; side.toast = toast; deck.toast = toast; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? "Nokto" : t }; deck.point = { [unowned self] in togglePoint($0, at: $1) }
     agents.show = { [unowned self] in open(.agent($0)) }; agents.recheck = { [unowned self] in findTools(force: true) }; side.tree.show = { [unowned self] in open($1 ? .change($0) : .file($0)) }; agents.leave = { [unowned self] in leave() }; side.tree.leave = { [unowned self] in leave() }
@@ -23,6 +24,17 @@ import NoktoCore
   required init?(coder: NSCoder) { fatalError() }
 
   // ---- usage and news ----
+
+  private var watch: Watch?
+  /// Claude Code's own settings folder. The test driver never touches the real one.
+  private lazy var line: StatusLine = {
+    #if NOKTO_DRIVER
+    StatusLine(claude: store.home + "/claude", data: store.home)
+    #else
+    StatusLine(claude: ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude", data: store.home)
+    #endif
+  }()
+  private func join(_ on: Bool) -> Bool { do { if on { try line.connect(); say("Connected. Your status line looks the same") } else { try line.disconnect(); say("Disconnected. Your status line is as it was") } } catch { say("\(error)", bad: true) }; return line.on }
 
   static let hello = Note(.done, "Notifications work", "Nokto tells you here when an agent is done or needs you.")
   #if NOKTO_DRIVER
@@ -41,7 +53,7 @@ import NoktoCore
   /// A notification opens its agent, also when another project is in front.
   func find(_ id: String) { guard let c = manager.card(id) else { return }; closePoint(); if project?.path != c.project { open(c.project) }; if project?.path == c.project { side.show(.agents); open(.agent(id)) } }
   func usage() {
-    if let p = panel { p.removeFromSuperview(); panel = nil; focusTerm(); return }; guard project != nil, sheet == nil else { return }; closePoint(); let p = UsagePanel(store) { [unowned self] in project.map { manager.cards($0.path) } ?? [] }
+    if let p = panel { p.removeFromSuperview(); panel = nil; focusTerm(); return }; guard project != nil, sheet == nil else { return }; closePoint(); let p = UsagePanel(store, linked: line.on, join: { [unowned self] in join($0) }) { [unowned self] in project.map { manager.cards($0.path) } ?? [] }
     p.frame = bounds; p.close = { [unowned self] in usage() }; p.turn = { [unowned self] in manager.setSaver($0) }; panel = p; addSubview(p); p.appear(); window?.makeFirstResponder(p)
   }
 
