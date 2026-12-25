@@ -28,6 +28,28 @@ final class RulesTests: XCTestCase {
   func testOrdinaryOutputIsNotAnError() { XCTAssertEqual(one("$ ls\nREADME.md  src\n$ git log\nFix error handling\nAll tests passed\n200 OK in 5ms\n  ● Welcome back"), []) }
 
   func testPolicyBlocksEveryPush() { for c in ["git push", "git -C /x push origin main", "git -c a=b push", "cd a && git push -f", "sh -c \"git push\"", "bash -lc \"cd x; git push\"", "echo $(git push)", "FOO=1 env git push", "/usr/bin/git push", "echo x | xargs git push", "git -c alias.p=push p", "true; `git push`", "eval 'git push'", "git subtree push -P a o m"] { XCTAssertTrue(Policy.judge(c, worktree: "/w/tree").blocked, c) } }
+  func testWhatAllowForThisAgentRemembers() {
+    let key = { (c: String) in Policy.repeatable(c, worktree: "/w/tree") }
+    XCTAssertEqual(key("npm run lint"), key("npm run lint -- --fix")); XCTAssertNotEqual(key("npm run lint"), key("npm run deploy")); XCTAssertNotEqual(key("python3 -c 'print(1)'"), key("python3 -c 'print(2)'")); XCTAssertNotEqual(key("node -e a"), key("node -e b")); XCTAssertEqual(key("git -C /w/tree/a status"), key("git status")); XCTAssertNotNil(key("cd /w/tree && ls src 2> /dev/null"))
+    for c in ["cd /Users/me/shop && touch x", "git -C /Users/me/shop reset --hard", "cp a.txt ~/.zshrc", "tee ../x", "make --directory=/Users/me/shop", "touch $HOME/x", "curl x.com", "git push"] { XCTAssertNil(key(c), c) }
+  }
+  func testLowMemoryIsNotJustAWellUsedMac() { XCTAssertFalse(Memory.short(pressure: 2, free: 31)); XCTAssertTrue(Memory.short(pressure: 4, free: 31)); XCTAssertTrue(Memory.short(pressure: 2, free: 6)); XCTAssertFalse(Memory.short(pressure: nil, free: nil)) }
+  /// The shortcut must never let through what the patterns hide.
+  func testTheFastSecretFilterHidesExactlyTheSame() {
+    let long = "Abcdefgh1234567890Abcdefgh1234567890", bits = ["-----BEGIN RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY-----", "sk-", "SK-", "ghp_", "ghr_", "github_pat_", "xoxb-", "AKIA", "ABCDEFGHIJKLMNOP", "AIza", "glpat-", "npm_", "sk_live_", "rk_test_", "hf_", "eyJabcdefgh.abcdefgh.abcdefgh", "Bearer ", "basic ", "https://", "me:pw@host", "PASSWORD", "passwd", "Secret", "api_key", "apiKey", "access-key", "AUTH_TOKEN", "private_key", "token", "auth", "author", " --", " -", " -u ", " --user ", "me:", "=", ": ", "\"", "'", " ", "\n", long, "x", "12", "é", "to\u{212A}en", "pa\u{17F}\u{17F}word", "[hidden]"]
+    var g = SystemRandomNumberGenerator(), hid = 0; for _ in 0..<20_000 { let s = (0..<Int.random(in: 1...8, using: &g)).map { _ in bits.randomElement(using: &g)! }.joined(), a = Secrets.redact(s); XCTAssertEqual(a, Secrets.redactSlowly(s), s); if a != s { hid += 1 } }; XCTAssertGreaterThan(hid, 3000)
+    for s in ["ghp_" + long, "AKIAABCDEFGHIJKLMNOP", "curl -u me:hunter22 x", "PASSWORD=hunter22", "postgres://a:b1b2b3@h/d"] { XCTAssertTrue(Secrets.redact(s).contains("[hidden]"), s) }; XCTAssertEqual(Secrets.redact(""), "")
+  }
+  /// Output arrives in pieces cut anywhere. Every cut of a text full of secrets, through the same reader the agents use, old filter against new.
+  func testASecretSplitAcrossTwoChunksIsHidden() throws {
+    let secrets = ["ghp_Abcdefgh1234567890Abcd", "hunter22x", "eyJabcdefgh.abcdefgh1.abcdefgh2", "MIIabc123privatekeybody", "sk-Abcdefgh1234567890"], text = "run\nGITHUB=\(secrets[0])\nPASSWORD=\(secrets[1]) é\nAuthorization: Bearer \(secrets[2])\n-----BEGIN RSA PRIVATE KEY-----\n\(secrets[3])\n-----END RSA PRIVATE KEY-----\nkey \(secrets[4]) end"
+    let line = json(["text": text]); for cut in 0...line.count { var got = ""; let r = JSONLines({ got = $0["text"] as? String ?? "" }, other: { got += $0 }); r.feed(line.prefix(cut)); r.feed(line.dropFirst(cut)); let new = Secrets.redact(got); XCTAssertEqual(got, text); XCTAssertEqual(new, Secrets.redactSlowly(got)); for s in secrets { XCTAssertFalse(new.contains(s), "cut at \(cut): \(s)") } }
+    let half = Shell.run("printf 'PASSWORD=hunt'; sleep 0.3; printf 'er22x\\nghp_Abcdefgh12'; sleep 0.3; echo 34567890Abcd", cwd: "/", env: [:], owner: "chunks"); XCTAssertTrue(half.output.contains("hunter22x"), "the pieces arrive whole"); let hid = Secrets.redact(half.output); XCTAssertFalse(hid.contains("hunt") || hid.contains("ghp_"), hid); XCTAssertEqual(hid, Secrets.redactSlowly(half.output))
+  }
+  func testCuttingNeverLeavesHalfASecret() {
+    let key = "ghp_Abcdefgh1234567890Abcd"; for pad in 40...90 { XCTAssertFalse(shorten(String(repeating: "a", count: pad) + " " + key, 80).contains("ghp_"), "\(pad)") }
+    let f = Failure.explain(key + String(repeating: " x", count: 2990), "Tool", 1); XCTAssertFalse(f.output!.contains("1234567890Abcd"), "the front is cut off")
+  }
   func testPolicyWarnings() {
     for (c, r) in [("npm install x", "install"), ("cd a && pnpm add y", "install"), ("npx foo", "install"), ("python3 -m pip install z", "install"), ("rm -rf /Users/me/x", "outside"), ("rm ../x", "outside"), ("git fetch", "remote"), ("git stash", "real repository"), ("curl x.com", "network"), ("sudo ls", "whole Mac"), ("echo hi > ~/.zshrc", "outside")] { let v = Policy.judge(c, worktree: "/w/tree"); XCTAssertTrue(v.risk?.lowercased().contains(r.lowercased()) == true, c); XCTAssertFalse(v.canAlwaysAllow) }
     for c in ["npm test", "git status", "git commit -m \"push it\"", "rm -rf dist", "rm /w/tree/a", "grep push x", "node a.js 2> /dev/null"] { XCTAssertEqual(Policy.judge(c, worktree: "/w/tree"), Verdict(blocked: false), c) }

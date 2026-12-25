@@ -22,6 +22,7 @@ for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   if (d === 'question') { const r = await ask({ type: 'question', id: `q${++n}`, questions: [{ question: a, multi: false, options: [{ label: 'Red' }, { label: 'Blue' }] }] }); fs.writeFileSync('answer.txt', Object.values(r.answers)[0] + '\n') }
   if (d === 'child') { spawn('/bin/sh', ['-c', `sleep ${f} & sleep ${f}`], { detached: true, stdio: 'ignore' }).unref() }
   if (d === 'say') { summary = a; out({ type: 'text', text: a }) }
+  if (d === 'halves') { const l = JSON.stringify({ type: 'log', kind: 'output', text: a }) + '\n', cut = l.indexOf('hunter') + 4; process.stdout.write(l.slice(0, cut)); await new Promise(r => setTimeout(r, 200)); process.stdout.write(l.slice(cut)) }
   if (d === 'model') out({ type: 'model', id: f })
   if (d === 'flood') for (let i = 0; i < +f; i++) { out({ type: 'log', kind: 'output', text: `line ${i} ${'x'.repeat(80)}` }); if (i % 20 === 0) await new Promise(r => setTimeout(r, 10)) }
   const pause = async () => { out({ type: 'boundary' }); await new Promise(r => setTimeout(r, 400)) }

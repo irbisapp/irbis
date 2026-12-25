@@ -2,8 +2,10 @@ import CryptoKit
 import Foundation
 
 /// What only Cue needs to know about a card.
-struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage() }
-public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, cards = true, cardsWidth = 360.0, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil; public init() {} }
+struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage(), queued: Double? = nil }
+public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, cards = true, cardsWidth = 360.0, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil; public init() {}
+  /// 1 to 8 agents at once, whatever the file says.
+  public var limit: Int { min(8, max(1, agents)) } }
 
 /// Plain files in one folder: settings, and one folder per card with its state, change and log.
 public final class Store {

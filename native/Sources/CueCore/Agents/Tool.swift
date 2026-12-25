@@ -35,7 +35,8 @@ final class JSONLines {
   func end() { take(buf); buf = Data() }
   private func take(_ l: Data) { autoreleasepool { guard l.contains(where: { $0 > 32 }) else { return }; if let m = try? JSONSerialization.jsonObject(with: l) as? [String: Any] { on(m) } else { other(String(decoding: l, as: UTF8.self)) } } }
 }
-func shorten(_ s: String, _ n: Int = 100) -> String { let o = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); return o.count > n ? String(o.prefix(n - 1)) + "…" : o }
+/// Secrets are hidden before the cut. Half a secret would no longer be recognized.
+func shorten(_ s: String, _ n: Int = 100) -> String { let o = Secrets.redact(s).split(whereSeparator: \.isWhitespace).joined(separator: " "); return o.count > n ? String(o.prefix(n - 1)) + "…" : o }
 func json(_ o: Any) -> Data { ((try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)) + Data("\n".utf8) }
 
 #if CUE_DRIVER

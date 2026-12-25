@@ -65,6 +65,14 @@ Retina screen, same window size. "Peak" is 5 seconds of nonstop colored output i
 | 2. Git safety | not measured | | | | | | not built |
 | 3. Real window and core loop, see-through on | 43 to 44 MB | 73 MB (one 40 MB print, not the 5 s burst) | 44 MB | 1.4 ms, 4 ms | 0.22 s | 0.06 to 0.15% | 60 MB, 44% CPU |
 | 4. Tabs, splits, search, links | 39 to 45 MB | 69 to 74 MB (one 40 MB print) | 40 to 45 MB | 1.2 to 2.0 ms, 5 to 6 ms | 0.25 s | 0.06% | 60 MB, 45% CPU |
+| 5. Parallel agents | 42 to 45 MB | 72 to 74 MB (one 40 MB print) | 44 to 47 MB | 0.4 to 2.5 ms, 5 to 9 ms | 0.26 s | 0.04% | 54 MB, 30% CPU |
+
+Step 5, on AC power, with your own Cue and other apps open (`perf/agents.py`, `perf/measure.py --path`, `perf/load.py native`):
+
+- Four very chatty agents: 40% CPU and 66 MB before, 30% and 54 MB after, same day. A profile showed that hiding secrets took about two thirds of the busy time. Now a pattern only runs when a word it needs is in the text. 20,000 random texts and every possible cut of a text full of secrets give exactly the same result as before.
+- After those agents finished Cue kept 7 MB over idle, down from 14.
+- Printing speed: 85 and 114 MB/s in two runs. It was 121 to 127 in step 4. Nothing in the path of terminal output changed, and other work was running, so this needs a repeat on a quiet Mac.
+- macOS called memory pressure "warning" the whole time, with 31% free. So Cue holds agents back only at "critical" or under 10% free. That limit is tested with made-up values, not on a Mac that really ran out.
 
 Step 4, on AC power (`perf/tabs.py`, `perf/load.py`, `perf/measure.py`):
 

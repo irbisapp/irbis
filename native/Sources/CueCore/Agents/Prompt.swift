@@ -33,7 +33,7 @@ extension Failure {
   private static let auth = Rx(#"not logged in|log ?in (again|required)|please (run|use) .*login|unauthori[sz]ed|authenticat|invalid api key|api key is missing|\b401\b|token (has )?expired|sign in"#, .caseInsensitive), network = Rx(#"ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network|fetch failed|connection (error|lost|closed|refused)|unable to connect|offline|stream disconnected"#, .caseInsensitive)
   /// Turns whatever a tool printed into a plain reason.
   static func explain(_ text: String, _ tool: String, _ code: Int32?) -> Failure {
-    let t = String(text.suffix(6000)), o = t.trimmingCharacters(in: .whitespacesAndNewlines), out = o.isEmpty ? nil : o
+    let t = String(Secrets.redact(text).suffix(6000)), o = t.trimmingCharacters(in: .whitespacesAndNewlines), out = o.isEmpty ? nil : o
     if limit.test(t) { return Failure(kind: .limit, message: "\(tool) hit a usage limit. Try again later or pick another model.", output: out) }
     if auth.test(t) { return Failure(kind: .auth, message: "\(tool) is not signed in. Sign in from the terminal, then retry.", output: out) }
     if network.test(t) { return Failure(kind: .network, message: "\(tool) lost its network connection. Check your connection and retry.", output: out) }

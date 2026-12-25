@@ -85,7 +85,7 @@ import CueCore
   func jump(_ n: Int) { if cards.order.indices.contains(n - 1) { if !store.settings.cards { toggleCards() }; cards.focus(cards.order[n - 1]) } }
   func toggleSide() { closePoint(); store.settings.sidebar.toggle(); place() }; func toggleCards() { closePoint(); store.settings.cards.toggle(); place() }
   func openPanel() { closePoint(); pick() }
-  func settings() { if let s = sheet { s.removeFromSuperview(); sheet = nil; focusTerm(); return }; closePoint(); let s = SettingsSheet(store.settings.see); s.frame = bounds; s.change = { [unowned self] v, end in if end { store.settings.see = v } else { let k = store.settings; var n = k; n.see = v; preview(n.see) }; if end { glass() } }; s.close = { [unowned self] in settings() }; sheet = s; addSubview(s); s.appear(); window?.makeFirstResponder(s) }
+  func settings() { if let s = sheet { s.removeFromSuperview(); sheet = nil; focusTerm(); return }; closePoint(); let s = SettingsSheet(store.settings.see, store.settings.limit); s.frame = bounds; s.agents = { [unowned self] in manager.setLimit($0) }; s.change = { [unowned self] v, end in if end { store.settings.see = v } else { let k = store.settings; var n = k; n.see = v; preview(n.see) }; if end { glass() } }; s.close = { [unowned self] in settings() }; sheet = s; addSubview(s); s.appear(); window?.makeFirstResponder(s) }
   private func preview(_ v: Int) { let off = T.opaque || v == 0; back.isHidden = off; tint.fill = off ? T.solid : NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1 - CGFloat(v) / 100) }
 }
 final class Welcome: Pane {
@@ -98,16 +98,21 @@ final class Welcome: Pane {
   override func draw(_ d: NSRect) { T.wordmark(124)?.at((bounds.width - 124) / 2, mark + 20 - 62); let t = NSMutableAttributedString(attributedString: T.str("Every click is an agent.", T.ui(24, medium: true), T.text, line: 32, center: true)); t.addAttribute(.kern, value: -0.48, range: NSRange(location: 0, length: t.length)); T.draw(t, NSRect(x: 0, y: top, width: bounds.width, height: 32)); for (n, r) in names { T.draw(T.str(n, T.ui(), T.dim), r) } }
 }
 final class SettingsSheet: Pane {
-  private let slider: NSSlider; private var value: Int; var change: (Int, Bool) -> Void = { _, _ in }, close: () -> Void = {}
-  private var box: NSRect { NSRect(x: (bounds.width - 480) / 2, y: bounds.height * 0.16, width: 480, height: 150) }
-  init(_ v: Int) { value = v; slider = NSSlider(value: Double(v), minValue: 0, maxValue: 90, target: nil, action: nil); super.init(); fill = T.sunk; slider.target = self; slider.action = #selector(moved); slider.trackFillColor = T.text; slider.isEnabled = !T.opaque; slider.setAccessibilityLabel("See-through"); addSubview(slider) }
+  private let slider: NSSlider; private var value: Int, limit: Int; var change: (Int, Bool) -> Void = { _, _ in }, agents: (Int) -> Void = { _ in }, close: () -> Void = {}
+  private lazy var less = Button("−", label: "Fewer agents at once") { [weak self] in self?.step(-1) }
+  private lazy var more = Button("+", label: "More agents at once") { [weak self] in self?.step(1) }
+  private var box: NSRect { NSRect(x: (bounds.width - 480) / 2, y: bounds.height * 0.16, width: 480, height: 216) }
+  init(_ v: Int, _ n: Int) { value = v; limit = n; slider = NSSlider(value: Double(v), minValue: 0, maxValue: 90, target: nil, action: nil); super.init(); fill = T.sunk; slider.target = self; slider.action = #selector(moved); slider.trackFillColor = T.text; slider.isEnabled = !T.opaque; slider.setAccessibilityLabel("See-through"); addSubview(slider); addSubview(less); addSubview(more); step(0) }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }
+  private func step(_ d: Int) { let n = min(8, max(1, limit + d)); if n != limit { limit = n; agents(n); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: "\(n) agents at once", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }; less.enabled = limit > 1; more.enabled = limit < 8; needsDisplay = true }
   @objc private func moved() { value = Int(slider.doubleValue.rounded()); change(value, ![.leftMouseDown, .leftMouseDragged].contains(NSApp.currentEvent?.type)); needsDisplay = true }
-  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); slider.frame = NSRect(x: box.minX + 140, y: box.minY + 60, width: 260, height: 24); needsDisplay = true }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); slider.frame = NSRect(x: box.minX + 140, y: box.minY + 60, width: 260, height: 24); less.frame = NSRect(x: box.minX + 140, y: box.minY + 136, width: 28, height: 28); more.frame = NSRect(x: box.minX + 200, y: box.minY + 136, width: 28, height: 28); needsDisplay = true }
   override func draw(_ d: NSRect) {
     let b = box, r = b.insetBy(dx: 0.5, dy: 0.5).round(14); T.float.setFill(); r.fill(); T.line.setStroke(); r.stroke(); T.draw(T.str("Settings", T.ui(14, medium: true), T.text), NSRect(x: b.minX + 20, y: b.minY + 16, width: 200, height: 20)); T.draw(T.str("See-through", T.ui(), T.text), NSRect(x: b.minX + 20, y: b.minY + 60, width: 110, height: 20)); T.draw(T.str("\(T.opaque ? 0 : value)%", T.ui(), T.dim), NSRect(x: b.minX + 416, y: b.minY + 60, width: 50, height: 20))
-    T.draw(T.str(T.opaque ? "Solid, because Reduce Transparency is on in macOS." : "Only the background is see-through. Text always stays solid.", T.ui(12), T.dim), NSRect(x: b.minX + 20, y: b.minY + 104, width: 440, height: 20))
+    T.draw(T.str(T.opaque ? "Solid, because Reduce Transparency is on in macOS." : "Only the background is see-through. Text always stays solid.", T.ui(12), T.dim), NSRect(x: b.minX + 20, y: b.minY + 90, width: 440, height: 20))
+    T.draw(T.str("Agents at once", T.ui(), T.text), NSRect(x: b.minX + 20, y: b.minY + 140, width: 110, height: 20)); T.draw(T.str("\(limit)", T.ui(), T.text, center: true), NSRect(x: b.minX + 168, y: b.minY + 140, width: 32, height: 20))
+    T.draw(T.str("The rest wait in line. Low memory can hold them back too.", T.ui(12), T.dim), NSRect(x: b.minX + 20, y: b.minY + 176, width: 440, height: 20))
   }
   override func mouseDown(with e: NSEvent) { if !box.contains(convert(e.locationInWindow, from: nil)) { change(value, true); close() } }
   override func keyDown(with e: NSEvent) { if e.keyCode == 53 { change(value, true); close() } }

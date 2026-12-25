@@ -59,13 +59,48 @@ import XCTest
   func testStopAndRetry() async throws {
     try open(); let id = try await ask("Slow [write a.txt x] [sleep 60000]"); var end = Date().addingTimeInterval(15); while m.card(id)?.files.isEmpty != false, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }; let pid = pid_t((try XCTUnwrap(m.card(id)?.session)).dropFirst(5))!; XCTAssertEqual(kill(pid, 0), 0)
     await m.stop(id); XCTAssertEqual(m.card(id)?.failure?.kind, .stopped); XCTAssertEqual(kill(pid, 0), -1); XCTAssertEqual(m.card(id)?.files.map(\.path), ["a.txt"], "what it made so far is kept on the card")
-    try await m.retry(id); end = Date().addingTimeInterval(15); while m.card(id)?.session == nil, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }; XCTAssertEqual(m.card(id)?.state, .working); await m.stop(id)
+    try await m.retry(id); end = Date().addingTimeInterval(15); while m.card(id)?.session == nil, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }; XCTAssertEqual(m.card(id)?.state, .working); await m.stop(id); XCTAssertEqual(m.card(id)?.failure?.kind, .stopped, "a retried agent can be stopped too")
   }
   func testCardsComeBackAfterARestart() async throws {
     try open(); let a = try await ask("One [write a.txt x]"); try await until(a, .done); let b = try await ask("Two [sleep 60000]"); let end = Date().addingTimeInterval(15); while m.card(b)?.session == nil, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
     m.shutdown(); m = Manager(Store(home + "/data")); await m.restore(); XCTAssertEqual(m.card(a)?.state, .done); XCTAssertEqual(m.card(b)?.failure?.kind, .interrupted); let r = try await m.keep(a); XCTAssertNil(r); XCTAssertEqual(file("a.txt"), "x\n"); try m.resume(b); try await until(b, .done); XCTAssertTrue(prompts.contains("You were interrupted"))
   }
   func testQuestionsChangeNothing() async throws { try open(); let c = try await until(try await ask("Explain this [write notes.txt no] [say Because it does]"), .done); XCTAssertEqual(c.answer, "Because it does"); XCTAssertEqual(c.files, []); XCTAssertEqual(file("notes.txt"), "hello\n") }
+  private func wait(_ why: String, line: UInt = #line, _ f: () throws -> Bool) async throws { let end = Date().addingTimeInterval(20); while Date() < end { if try f() { return }; try await Task.sleep(nanoseconds: 20_000_000) }; XCTFail("waited too long: \(why)", line: line); throw Problem(why) }
+  private func states(_ ids: [String]) -> [Card.State?] { ids.map { m.card($0)?.state } }
+
+  func testFourRunAFifthWaitsAndPortsDiffer() async throws {
+    try open(); var ids: [String] = []; for i in 0..<6 { ids.append(try await ask("Job \(i) [sleep 60000]")) }
+    try await wait("four running") { ids.prefix(4).allSatisfy { m.card($0)?.session != nil } }; XCTAssertEqual(states(ids), [.working, .working, .working, .working, .queued, .queued]); XCTAssertEqual(m.card(ids[4])?.position, 1); XCTAssertEqual(m.card(ids[5])?.position, 2)
+    let ports = ids.prefix(4).compactMap { m.card($0)?.port }; XCTAssertEqual(Set(ports).count, 4, "started in the same moment, still a port each: \(ports)")
+    await m.stop(ids[1]); XCTAssertEqual(states(ids)[4], .working, "the first in line takes the free place"); XCTAssertEqual(m.card(ids[5])?.position, 1)
+    m.setLimit(2); XCTAssertEqual(states(ids).filter { $0 == .working }.count, 4, "a lower limit stops nobody"); await m.stop(ids[0]); await m.stop(ids[2]); XCTAssertEqual(states(ids)[5], .queued); m.setLimit(3); XCTAssertEqual(states(ids)[5], .working); m.shutdown()
+  }
+  func testTheLimitStaysBetweenOneAndEight() throws { try open(); m.setLimit(99); XCTAssertEqual(m.store.settings.limit, 8); m.setLimit(0); XCTAssertEqual(m.store.settings.limit, 1) }
+  func testAWaitingAgentKeepsItsPlaceAndARedirectGoesToTheEnd() async throws {
+    try open(); m.setLimit(1); let a = try await ask("One [write a.txt x]"); try await until(a, .done); let b = try await ask("Two [ask touch x]"), c = try await ask("Three [write c.txt x]"); try await until(b, .needsMe); XCTAssertEqual(states([c]), [.queued], "waiting for you still takes a place")
+    try m.redirect(a, "More [write d.txt x]"); XCTAssertEqual(m.card(a)?.position, 2, "older card, later in line"); m.decide(b, m.card(b)!.ask!.id, .deny); try await until(c, .done); try await until(a, .done)
+  }
+  func testLowMemoryQueuesInsteadOfStarting() async throws {
+    try open(); var low = true; m.short = { low }; Manager.again = 0.2; defer { Manager.again = 5 }; let a = try await ask("One [sleep 60000]"), b = try await ask("Two [sleep 60000]"), c = try await ask("Three [sleep 60000]"); XCTAssertEqual(states([a, b, c]), [.working, .queued, .queued], "one may always run"); XCTAssertEqual(m.card(b)?.waitsForMemory, true)
+    m.startNow(c); XCTAssertEqual(states([b, c]), [.queued, .working], "Start now is your choice"); XCTAssertNil(m.card(c)?.waitsForMemory); low = false; try await wait("memory is back") { states([b]) == [.working] }; m.shutdown()
+  }
+  func testAllowForThisAgentIsOnlyForThisAgent() async throws {
+    try open(); let a = try await ask("One [ask touch one] [ask touch one more] [ask cp notes.txt ~/x] [write a.txt x]"), b = try await ask("Two [ask touch one]"); try await until(a, .needsMe); try await until(b, .needsMe); XCTAssertEqual(m.card(a)!.ask!.id, m.card(b)!.ask!.id, "both agents number their questions the same way")
+    m.decide(a, m.card(a)!.ask!.id, .always); try await wait("the third question") { m.card(a)?.ask?.command == "cp notes.txt ~/x" }; XCTAssertFalse(m.card(a)!.ask!.canAlwaysAllow, "never remembered outside its own copy"); XCTAssertEqual(m.card(b)?.state, .needsMe); m.decide(a, m.card(a)!.ask!.id, .deny); try await until(a, .done)
+    try m.redirect(a, "Again [ask touch one again]"); try await until(a, .done); m.decide(b, m.card(b)!.ask!.id, .deny); try await until(b, .done)
+  }
+  func testOverlapsAreNamedAndGoAway() async throws {
+    try open(); let a = try await ask("One [write notes.txt a] [write a.txt x]"); try await until(a, .done); let b = try await ask("Two [write notes.txt b] [sleep 60000]"); try await wait("both warned") { m.card(b)?.overlaps == ["notes.txt"] && m.card(a)?.overlaps == ["notes.txt"] }; XCTAssertEqual(m.card(b)?.state, .working, "nobody is stopped")
+    await m.stop(b); XCTAssertEqual(m.card(a)?.overlaps, []); XCTAssertEqual(m.card(b)?.overlaps, []); let c = try await ask("Three [write notes.txt c]"); try await until(c, .done); XCTAssertEqual(m.card(a)?.overlaps, ["notes.txt"]); m.shutdown(); m = Manager(Store(home + "/data")); await m.restore(); XCTAssertEqual(m.card(a)?.overlaps, ["notes.txt"]); try await m.toss(c); XCTAssertEqual(m.card(a)?.overlaps, [])
+  }
+  func testAPortInUseIsNotGivenOut() async throws {
+    try open(); func listen(_ v6: Bool, _ port: Int) throws -> Int32 { let s = socket(v6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0); var r: Int32; if v6 { var a = sockaddr_in6(); a.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size); a.sin6_family = sa_family_t(AF_INET6); a.sin6_port = UInt16(port).bigEndian; a.sin6_addr = in6addr_loopback; r = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(s, $0, socklen_t(MemoryLayout<sockaddr_in6>.size)) } } } else { var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); a.sin_family = sa_family_t(AF_INET); a.sin_port = UInt16(port).bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1"); r = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } }; guard r == 0, Darwin.listen(s, 4) == 0 else { close(s); throw Problem("could not listen on \(port)") }; return s }
+    let id = try await ask("One [write a.txt x]"), one = try await until(id, .done), first = try XCTUnwrap(one.port); for v6 in [false, true] { let now = m.card(id)!.port!, s = try listen(v6, now); defer { close(s) }; XCTAssertTrue(Manager.taken(now)); try m.redirect(id, "Again [write a.txt \(v6)]"); let c = try await until(id, .done); XCTAssertNotEqual(c.port, now); XCTAssertTrue(prompts.contains("use port \(c.port!) now")) }; XCTAssertGreaterThanOrEqual(first, 4310)
+  }
+  func testASecretInTwoPiecesNeverReachesTheLogOnDisk() async throws {
+    try open(); let id = try await ask("Print [halves PASSWORD=hunter22x and ghp_Abcdefgh1234567890Abcd]"); try await until(id, .done); m.store.flush(); let raw = try XCTUnwrap(Disk.read(m.store.folder(id) + "/log.jsonl")); XCTAssertTrue(raw.contains("PASSWORD=[hidden] and [hidden]"), raw); XCTAssertFalse(raw.contains("hunt") || raw.contains("ghp_"), raw)
+  }
   func testFailuresSayWhy() async throws { try open(); let c = try await until(try await ask("Go [fail You have hit your usage limit]"), .failed); XCTAssertEqual(c.failure?.kind, .limit) }
 
   /// Everything this test looks for was started by its own agent, and carries a number no other program uses.

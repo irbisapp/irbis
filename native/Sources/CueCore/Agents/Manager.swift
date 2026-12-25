@@ -8,11 +8,14 @@ private func now() -> Double { Date().timeIntervalSince1970 }
 
 /// Every card and the agent behind it. State lives on the main thread, slow work does not.
 @MainActor public final class Manager {
-  final class Agent { var card: Card, own: Private, run: AgentRun?, asks: [Ask] = [], busy = false, token = 0, poll: Timer?, gate: ((Bool) -> Void)?; init(_ c: Card, _ p: Private) { card = c; own = p } }
+  final class Agent { var card: Card, own: Private, run: AgentRun?, asks: [Ask] = [], busy = false, token = 0, poll: Timer?, gate: ((Bool) -> Void)?, keys: [String: String] = [:]; init(_ c: Card, _ p: Private) { card = c; own = p } }
   public enum Attention { case done, failed, needsMe }
   public let store: Store
   public var changed: ((Card) -> Void)?, removed: ((String) -> Void)?, attention: ((Card, Attention) -> Void)?, filesChanged: (() -> Void)?
   private var agents: [String: Agent] = [:], closing = false, baselines: [String: Int32] = [:]
+  /// True when macOS is short of memory. Tests replace it.
+  var short: () -> Bool = Memory.short
+  private var retry: Timer?
   public init(_ s: Store) { store = s }
 
   /// Brings every card back. A Keep that was cut off is finished or undone first, and work that was cut off is marked.
@@ -30,6 +33,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       if a.card.checks.status == .running { a.card.checks = CheckResult(); a.card.checks.note = "Cue closed before the check finished" }
       agents[id] = a; save(a)
     }
+    for a in agents.values { overlaps(a) }
   }
   static let paused = "Paused when Cue closed"
   public func cards(_ project: String) -> [Card] { agents.values.map(\.card).filter { $0.project == project } }
@@ -50,30 +54,38 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: store.worktrees + "/" + id)); agents[id] = a; save(a); pump(); return a.card
   }
   func pump() {
-    guard !closing else { return }; let waiting = agents.values.filter { $0.card.state == .queued }.sorted { $0.card.createdAt < $1.card.createdAt }
-    for a in waiting where !a.own.paused && agents.values.filter(\.busy).count < store.settings.agents { launch(a) }
-    for (i, a) in waiting.filter({ $0.card.state == .queued }).enumerated() { set(a) { $0.position = i + 1 } }
+    guard !closing else { return }; retry?.invalidate(); retry = nil; let waiting = agents.values.filter { $0.card.state == .queued && !$0.own.paused }.sorted { ($0.own.queued ?? $0.card.createdAt) < ($1.own.queued ?? $1.card.createdAt) }; var held = false
+    // One agent may always run, so low memory slows the queue down but never stops it.
+    for a in waiting where running < store.settings.limit { if running > 0, short() { held = true; break }; launch(a) }
+    for (i, a) in waiting.filter({ $0.card.state == .queued }).enumerated() { set(a) { $0.position = i + 1; $0.waitsForMemory = held } }
+    if held { retry = Timer.scheduledTimer(withTimeInterval: Self.again, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.pump() } }; retry?.tolerance = 1 }
   }
+  static var again = 5.0
+  /// Agents that hold a place. One that waits for your answer still does.
+  private var running: Int { agents.values.filter { $0.card.state == .working || $0.card.state == .needsMe }.count }
+  /// More places start waiting agents at once. Fewer never stop one that runs.
+  public func setLimit(_ n: Int) { store.settings.agents = n; pump() }
+  private func queue(_ a: Agent) { a.own.queued = now(); set(a) { $0.state = .queued } }
   public func startNow(_ id: String) { if let a = agents[id], a.card.state == .queued { a.own.paused = false; launch(a) } }
 
   private struct Stale: Error {}
   private func fresh(_ a: Agent, _ token: Int) throws { if a.token != token || closing { throw Stale() } }
   private func launch(_ a: Agent) {
-    a.token += 1; let token = a.token, message = a.own.message, resume = a.own.resume; a.own.message = nil; a.own.resume = nil; a.own.paused = false; a.busy = true; a.asks = []
+    a.token += 1; let token = a.token, message = a.own.message, resume = a.own.resume; a.own.message = nil; a.own.resume = nil; a.own.paused = false; a.busy = true; a.asks = []; a.keys = [:]
     // A resumed session keeps counting. A new one starts from zero on top of what earlier ones used.
     if resume == nil { a.own.past = a.card.usage ?? Usage(); a.own.spent = Usage() }; before[a.card.id] = a.own.spent
-    set(a) { $0.state = .working; $0.action = "Copying your files"; $0.position = nil; $0.startedAt = now(); $0.doneAt = nil; $0.failure = nil; $0.conflicts = nil; $0.ask = nil; $0.notices.removeAll { $0 == Self.paused } }
+    set(a) { $0.state = .working; $0.action = "Copying your files"; $0.position = nil; $0.waitsForMemory = nil; $0.startedAt = now(); $0.doneAt = nil; $0.failure = nil; $0.conflicts = nil; $0.ask = nil; $0.notices.removeAll { $0 == Self.paused } }
     Task { do { try await work(a, token, message, resume) } catch is Stale {} catch { if a.token == token { fail(a, Failure(kind: .git, message: "\(error)")) } } }
   }
   private var before: [String: Usage] = [:]
   private func work(_ a: Agent, _ token: Int, _ message: String?, _ resume: String?) async throws {
     let own = a.own, info = try await background { try RepoInfo.read(own.project) }; try fresh(a, token); let cwd = info == nil ? own.project : try await prepare(a, info, token)
     if a.card.kind != .explain, info != nil { let m = try await background { Checks.needsModules(cwd) && !Disk.exists(cwd + "/node_modules") }; try fresh(a, token); if m { set(a) { $0.action = "Copying dependencies" }; _ = try await background { try Clone.modules(from: own.root, to: own.worktree) }; try fresh(a, token) } }
-    if a.card.port == nil { let used = Set(agents.values.compactMap(\.card.port)); a.card.port = try await background { try Self.freePort(used) }; try fresh(a, token) }
+    let moved = try await reservePort(a, token)
     if info != nil, a.card.proof == nil, a.card.files.isEmpty { try await proveBefore(a, token) }
     let env = try await environment(a), check = try await background { Checks.detect(cwd) }; try fresh(a, token); var prompt = Prompt.build(a.card, check: check)
     if let message {
-      let c = a.card; prompt = resume != nil ? message : Prompt.build(c, request: message, check: check) + "\n\nEarlier request, already worked on in this folder: \(c.request)" + (c.summary.map { "\nWhat was done so far: \($0)" } ?? "") + (c.files.isEmpty ? "" : "\nFiles changed so far: \(c.files.prefix(40).map(\.path).joined(separator: ", "))")
+      let c = a.card; prompt = resume != nil ? message + (moved.map { "\n\nIf you start a dev server, use port \($0) now. The earlier port is taken." } ?? "") : Prompt.build(c, request: message, check: check) + "\n\nEarlier request, already worked on in this folder: \(c.request)" + (c.summary.map { "\nWhat was done so far: \($0)" } ?? "") + (c.files.isEmpty ? "" : "\nFiles changed so far: \(c.files.prefix(40).map(\.path).joined(separator: ", "))")
     }
     log(a, .you, message ?? a.card.request); set(a) { $0.action = "Starting" }; guard let tool = Tools.find(a.card.model.tool) else { throw Problem("\(a.card.model.name) is no longer available.") }
     let out = store.folder(a.card.id) + "/output", o = RunOptions(owner: a.card.id, cwd: cwd, prompt: prompt, model: a.card.requested, readOnly: a.card.kind == .explain, resume: resume, folders: Disk.exists(out) ? [out] : [], env: env)
@@ -108,13 +120,26 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   private func environment(_ a: Agent) async throws -> [String: String] {
     let own = a.own, port = a.card.port; return try await background { var e = Checks.environment(LoginEnv.get(), project: own.project); e.merge(Policy.noPush) { $1 }; e["GIT_TERMINAL_PROMPT"] = "0"; e["CUE_WORKTREE"] = own.worktree; if let port { e["PORT"] = String(port) }; return e }
   }
+  /// Every unfinished card has a port of its own. Returns the new port when an earlier one had to change.
+  private func reservePort(_ a: Agent, _ token: Int) async throws -> Int? {
+    let was = a.card.port; func others() -> Set<Int> { Set(agents.values.filter { $0 !== a && $0.card.state != .kept }.compactMap(\.card.port)) }
+    while true {
+      let used = others(), p = try await background { () throws -> Int in if let was, !used.contains(was), !Self.taken(was) { return was }; return try Self.freePort(used) }; try fresh(a, token)
+      // Another agent may have taken it while this one was looking.
+      if !others().contains(p) { a.card.port = p; save(a); return was != nil && was != p ? p : nil }
+    }
+  }
   /// Asks by connecting, so Cue itself never listens.
   private nonisolated static func freePort(_ used: Set<Int>) throws -> Int {
-    for p in 4310..<4900 where !used.contains(p) {
-      let s = socket(AF_INET, SOCK_STREAM, 0); guard s >= 0 else { break }; defer { close(s) }; var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); a.sin_family = sa_family_t(AF_INET); a.sin_port = UInt16(p).bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
-      if withUnsafePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }) != 0 { return p }
-    }
+    for p in 4310..<4900 where !used.contains(p) && !taken(p) { return p }
     throw Problem("No free port was found.")
+  }
+  /// Dev servers listen on 127.0.0.1, on ::1, or on both.
+  nonisolated static func taken(_ p: Int) -> Bool {
+    var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); a.sin_family = sa_family_t(AF_INET); a.sin_port = UInt16(p).bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var b = sockaddr_in6(); b.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size); b.sin6_family = sa_family_t(AF_INET6); b.sin6_port = UInt16(p).bigEndian; b.sin6_addr = in6addr_loopback
+    func open<T>(_ family: Int32, _ v: inout T) -> Bool { let s = socket(family, SOCK_STREAM, 0); guard s >= 0 else { return false }; defer { close(s) }; return withUnsafePointer(to: &v) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<T>.size)) } } == 0 }
+    return open(AF_INET, &a) || open(AF_INET6, &b)
   }
 
   // ---- proof and checks: the agent's word is never used ----
@@ -166,7 +191,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     guard try await allowed(a, command, cwd, "Run this check on the change?", token) else { return none("You chose not to run \(command)") }
     c.status = .running; c.command = command; set(a) { $0.action = "Running \(command)"; $0.checks = c }; log(a, .info, "Cue is checking: \(command)"); let env = try await environment(a)
     let r = try await background { Shell.run(command, cwd: cwd, env: env, owner: id) }; try fresh(a, token)
-    let o = Secrets.redact(String(r.output.suffix(60_000))); log(a, r.code == 0 ? .output : .error, "\(o)\nExit code \(r.code)"); c.status = r.code == 0 ? .passed : .failed; c.exitCode = r.code; c.output = o
+    let o = String(Secrets.redact(r.output).suffix(60_000)); log(a, r.code == 0 ? .output : .error, "\(o)\nExit code \(r.code)"); c.status = r.code == 0 ? .passed : .failed; c.exitCode = r.code; c.output = o
     if r.code != 0, let base = own.base {
       set(a) { $0.action = "Checking whether it failed before" }; let key = base + "\0" + command, home = store.worktrees, dir = home + "/" + id + "-before"
       if baselines[key] == nil { baselines[key] = try await background { defer { try? Worktree.remove(own.root, dir: dir, home: home) }; try Worktree.add(own.root, dir: dir, commit: base); let at = sub.isEmpty ? dir : dir + "/" + sub; if Checks.needsModules(at) { _ = try Clone.modules(from: own.root, to: dir) }; return Shell.run(command, cwd: at, env: env, owner: id, timeout: 180).code }; try fresh(a, token) }
@@ -191,45 +216,52 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     case .permission(let id, let command, let reason):
       let v = Policy.judge(command, worktree: a.own.worktree), bare = command.replacingOccurrences(of: "cd \(cwd) && ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
       if v.blocked { log(a, .error, "Blocked: \(command)\n\(v.reason ?? "")"); set(a) { let n = "Blocked \(bare.prefix(80))"; if !$0.notices.contains(n) { $0.notices.append(n) } }; return reply(a, id, false, v.reason) }
-      if v.risk == nil, a.own.allow.contains(Policy.allowKey(command)) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
+      let key = Policy.repeatable(command, worktree: a.own.worktree); if let key, a.own.allow.contains(key) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
       let own = a.own, proof = a.card.proof
       Task { // the project's own check, and the proven command, need no question when they are harmless
         let env = try await environment(a), free = try await background { (bare == Checks.detect(cwd) || (bare == proof?.command && Disk.resolve(own.worktree, proof!.folder) == cwd)) && (own.approved.contains(bare) || Rerun.risk(bare, cwd: cwd, root: own.worktree, env: env) == nil) }; guard a.token == token else { return }
+        if let key, a.own.allow.contains(key) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) } // allowed while this one was being looked at
         if free { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
-        a.asks.append(Ask(id: id, kind: .permission, command: Secrets.redact(command), reason: reason, risk: v.risk, canAlwaysAllow: v.canAlwaysAllow && !Policy.allowKey(command).isEmpty)); real[id] = Policy.allowKey(command); show(a)
+        a.asks.append(Ask(id: id, kind: .permission, command: Secrets.redact(command), reason: reason, risk: v.risk, canAlwaysAllow: key != nil)); a.keys[id] = key; show(a)
       }
     case .question(let id, let q): a.asks.append(Ask(id: id, kind: .question, questions: q)); show(a)
     case .failed(let f): let t = token; a.poll?.invalidate(); Task { try? await take(a, t); guard a.token == t else { return }; log(a, .error, f.message); fail(a, Failure(kind: f.kind, message: f.message, output: f.output.map(Secrets.redact))) }
     case .done(let s): Task { do { try await finish(a, s, cwd, token) } catch is Stale {} catch { if a.token == token { fail(a, Failure(kind: .git, message: "\(error)")) } } }
     }
   }
-  /// What "Allow for this agent" would remember, by question.
-  private var real: [String: String] = [:]
   private func show(_ a: Agent) { let first = a.card.ask == nil && !a.asks.isEmpty; set(a) { if let q = a.asks.first { $0.state = .needsMe; $0.ask = q } else { $0.state = .working; $0.ask = nil; $0.action = "Working" } }; if first { attention?(a.card, .needsMe) } }
   public enum Decision { case once, always, deny }
   public func decide(_ id: String, _ ask: String, _ d: Decision) {
     guard let a = agents[id], let q = a.asks.first(where: { $0.id == ask }) else { return }; a.asks.removeAll { $0.id == ask }; a.card.ask = nil
     if q.kind == .rerun { let g = a.gate; show(a); g?(d != .deny); return }
-    if d == .always, q.canAlwaysAllow, let k = real[ask] { a.own.allow.append(k) }; real[ask] = nil; log(a, .info, "\(d == .deny ? "Denied" : "Allowed"): \(q.command)"); reply(a, ask, d != .deny); show(a)
+    let key = a.keys.removeValue(forKey: ask); log(a, .info, "\(d == .deny ? "Denied" : d == .always ? "Allowed for this agent" : "Allowed"): \(q.command)"); reply(a, ask, d != .deny)
+    if d == .always, q.canAlwaysAllow, let key {
+      if !a.own.allow.contains(key) { a.own.allow.append(key) }; save(a)
+      // The same kind of command may already be waiting behind this one.
+      for o in a.asks where o.kind == .permission && o.canAlwaysAllow && a.keys[o.id] == key { a.asks.removeAll { $0.id == o.id }; a.keys[o.id] = nil; log(a, .info, "Allowed: \(o.command)"); reply(a, o.id, true) }
+    }
+    show(a)
   }
   public func answer(_ id: String, _ ask: String, _ answers: [String: String]) { guard let a = agents[id], a.asks.contains(where: { $0.id == ask }) else { return }; a.asks.removeAll { $0.id == ask }; a.card.ask = nil; log(a, .you, answers.values.joined(separator: ", ")); a.run?.answer(ask, answers); show(a) }
 
   private func look(_ a: Agent, _ token: Int) {
     guard let b = a.own.base else { return }; let d = a.own.worktree
-    Task { guard let n = try? await background({ try Worktree.live(d, base: b) }), a.token == token, a.busy, a.poll != nil else { return }; if n != a.card.files.map(\.path) { set(a) { $0.files = n.map { FileChange(path: $0, oldPath: nil, status: .modified, additions: 0, deletions: 0, binary: false) } } }; overlaps(a.card.project) }
+    Task { guard let n = try? await background({ try Worktree.live(d, base: b) }), a.token == token, a.busy, a.poll != nil else { return }; if n != a.card.files.map(\.path) { set(a) { $0.files = n.map { FileChange(path: $0, oldPath: nil, status: .modified, additions: 0, deletions: 0, binary: false) } } }; overlaps(a) }
   }
-  /// Marks cards that edit the same file. A finished card counts until it is kept or tossed.
-  private func overlaps(_ project: String) {
-    let live = agents.values.filter { $0.card.project == project && ($0.busy || $0.card.state == .done || $0.card.state == .needsMe) }; var n: [String: Int] = [:]; for a in live { for f in Set(a.card.files.map(\.path)) { n[f, default: 0] += 1 } }
-    for a in live { let o = a.card.files.map(\.path).filter { n[$0]! > 1 }; set(a) { $0.overlaps = o } }
+  /// Marks cards that edit the same file of the same repository. A finished card counts until it is kept or tossed.
+  private func overlaps(_ of: Agent) {
+    let all = agents.values.filter { $0.own.root == of.own.root }, live = all.filter { [.working, .needsMe, .done].contains($0.card.state) }; var n: [String: Int] = [:]
+    let touched = { (a: Agent) in Set(a.card.files.flatMap { [$0.path, $0.oldPath].compactMap { $0 } }) }
+    for a in live { for f in touched(a) { n[f, default: 0] += 1 } }
+    for a in all { let o = live.contains { $0 === a } ? touched(a).filter { n[$0]! > 1 }.sorted() : []; set(a) { $0.overlaps = o } }
   }
   private func settle(_ a: Agent) { a.poll?.invalidate(); a.poll = nil; a.busy = false; a.asks = []; early[a.card.id] = nil; a.gate?(false); if let r = a.run { a.run = nil; DispatchQueue.global().async { r.stop() } } }
-  private func fail(_ a: Agent, _ f: Failure) { settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.failure = f }; attention?(a.card, .failed); pump() }
+  private func fail(_ a: Agent, _ f: Failure) { settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.failure = f }; overlaps(a); attention?(a.card, .failed); pump() }
 
   public func stop(_ id: String) async {
     guard let a = agents[id], a.busy else { return }; a.token += 1; let token = a.token, r = a.run; a.run = nil; set(a) { $0.action = "Stopping" }
     try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token); guard a.token == token else { return }; if a.card.proof.map({ [.waiting, .before, .after].contains($0.state) }) == true { a.card.proof = nil }
-    settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.checks = CheckResult(); $0.failure = Failure(kind: .stopped, message: "You stopped this.") }; pump()
+    settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.checks = CheckResult(); $0.failure = Failure(kind: .stopped, message: "You stopped this.") }; overlaps(a); pump()
   }
 
   // ---- finishing ----
@@ -249,11 +281,11 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       if own.base != nil { try await background { try Worktree.remove(own.root, dir: own.worktree, home: home); Worktree.dropRefs(own.root, id: id) }; try fresh(a, token); a.own.base = nil }
       a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.ask = nil; $0.answer = Secrets.redact(summary); $0.doneAt = now() }; attention?(a.card, .done); return pump()
     }
-    try await take(a, token); set(a) { $0.state = .working; $0.ask = nil; $0.summary = Secrets.redact(Self.first(summary)) }; overlaps(a.card.project)
+    try await take(a, token); set(a) { $0.state = .working; $0.ask = nil; $0.summary = Secrets.redact(Self.first(summary)) }; overlaps(a)
     try await proveAfter(a, token); try await check(a, cwd, token)
     // What those runs wrote is not the agent's work, so a later Redirect must not pick it up.
     if a.card.proof?.after != nil || a.card.checks.command != nil, let res = a.own.result { let keep = a.card.leftOut.map(\.path); try? await background { try Self.reset(own.worktree, to: res, keep: keep) }; try fresh(a, token) }
-    a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.doneAt = now() }; overlaps(a.card.project); attention?(a.card, .done); pump()
+    a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.doneAt = now() }; overlaps(a); attention?(a.card, .done); pump()
   }
   private static let lead = Rx(#"^[#>*\-\s]+|\*\*|`"#)
   static func first(_ s: String) -> String { let l = s.components(separatedBy: "\n").map { lead.replace($0, "").trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? "Finished without a summary"; return l.count > 240 ? String(l.prefix(239)) + "…" : l }
@@ -266,29 +298,30 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let r = try await background { try Keep.keep(own.root, patch: FileManager.default.contents(atPath: dir + "/change.patch") ?? Data(), backup: dir) }
     switch r {
     case .conflict(let f, _): set(a) { $0.conflicts = f.isEmpty ? ["unknown files"] : f }; return a.card.conflicts
-    case .kept: try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) } }; set(a) { $0.state = .kept; $0.decidedAt = now(); $0.conflicts = nil; $0.overlaps = [] }; overlaps(a.card.project); filesChanged?(); return nil }
+    case .kept: try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) } }; set(a) { $0.state = .kept; $0.decidedAt = now(); $0.conflicts = nil; $0.overlaps = [] }; overlaps(a); filesChanged?(); return nil }
   }
   public func undo(_ id: String) async throws {
     let a = try must(id), dir = store.folder(id); guard a.card.state == .kept, !a.busy else { return }; a.busy = true; defer { a.busy = false }
-    switch try await background({ try Keep.undo(dir) }) { case .undone: set(a) { $0.state = .done; $0.decidedAt = nil }; overlaps(a.card.project); filesChanged?(); case .changed(let f): throw Problem("Nothing was undone. You changed \(f.joined(separator: ", ")) after keeping."); case .gone: throw Problem("The earlier files are no longer saved.") }
+    switch try await background({ try Keep.undo(dir) }) { case .undone: set(a) { $0.state = .done; $0.decidedAt = nil }; overlaps(a); filesChanged?(); case .changed(let f): throw Problem("Nothing was undone. You changed \(f.joined(separator: ", ")) after keeping."); case .gone: throw Problem("The earlier files are no longer saved.") }
   }
   /// Stops everything and puts the card away. Its change can come back for 7 days.
   public func toss(_ id: String) async throws {
     let a = try must(id); a.token += 1; let token = a.token, r = a.run, own = a.own, home = store.worktrees, dir = store.folder(id); a.run = nil
     if a.busy { try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token) }; settle(a); store.forget(id); store.flush()
     try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir + "/change.patch") { try TossBin(home: (dir as NSString).deletingLastPathComponent).toss(id) } else { try Data(String(now()).utf8).write(to: URL(fileURLWithPath: dir + "/tossed")) } }
-    agents[id] = nil; removed?(id); overlaps(a.card.project); pump()
+    agents[id] = nil; removed?(id); overlaps(a); pump()
   }
   public func redirect(_ id: String, _ message: String) throws {
     let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .failed else { throw Problem("Wait for this agent to finish first.") }
-    a.own.message = message; a.own.resume = a.card.session; set(a) { $0.redirects.append(Secrets.redact(message)); $0.state = .queued; $0.checks = CheckResult(); $0.answer = nil }; pump()
+    a.own.message = message; a.own.resume = a.card.session; set(a) { $0.redirects.append(Secrets.redact(message)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
   }
-  public func resume(_ id: String) throws { let a = try must(id); guard !a.busy, let s = a.card.session else { return }; a.own.message = "You were interrupted. Continue the task from where you stopped."; a.own.resume = s; set(a) { $0.state = .queued }; pump() }
+  public func resume(_ id: String) throws { let a = try must(id); guard !a.busy, let s = a.card.session else { return }; a.own.message = "You were interrupted. Continue the task from where you stopped."; a.own.resume = s; queue(a); pump() }
   /// Starts over from your current files.
   public func retry(_ id: String) async throws {
     let a = try must(id), own = a.own, home = store.worktrees, dir = store.folder(id); guard !a.busy, a.card.state == .failed else { return }; a.busy = true
-    defer { a.busy = false }; try await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); for f in ["change.patch", "change.diff"] where Disk.exists(dir + "/" + f) { try FileManager.default.removeItem(atPath: dir + "/" + f) } }
-    a.busy = false; a.own.base = nil; a.own.result = nil; a.own.message = nil; a.own.resume = nil; set(a) { $0.state = .queued; $0.files = []; $0.proof = nil; $0.session = nil; $0.checks = CheckResult(); $0.summary = nil }; pump()
+    // Cleared before the queue moves on. Clearing it on the way out would mark the new run as not running.
+    do { try await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); for f in ["change.patch", "change.diff"] where Disk.exists(dir + "/" + f) { try FileManager.default.removeItem(atPath: dir + "/" + f) } } } catch { a.busy = false; throw error }
+    a.busy = false; a.own.base = nil; a.own.result = nil; a.own.message = nil; a.own.resume = nil; set(a) { $0.files = []; $0.proof = nil; $0.session = nil; $0.checks = CheckResult(); $0.summary = nil }; queue(a); pump()
   }
   /// A second agent fits the change onto the files as they are now.
   public func resolve(_ id: String) async throws -> Card {

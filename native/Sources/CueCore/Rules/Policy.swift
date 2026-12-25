@@ -75,8 +75,20 @@ public enum Policy {
     return Verdict(blocked: false, risk: risks.isEmpty ? nil : risks.joined(separator: ". "))
   }
   private static func outside(_ p: String, _ w: String) -> Bool { if p.hasPrefix("~") || p.hasPrefix("$") { return true }; if p.hasPrefix("/") { return (p != w && !p.hasPrefix(w + "/")) || p.contains("/../") }; return p.components(separatedBy: "/").contains("..") }
-  /// What "Allow for this agent" remembers: the same program and subcommand, never a risky one.
-  public static func allowKey(_ c: String) -> String { commands(c).map(strip).filter { !$0.isEmpty && $0[0] != "cd" }.map { $0.prefix(2).joined(separator: " ") }.sorted().joined(separator: " && ") }
+  /// What "Allow for this agent" remembers: the same program and subcommand. Code typed into the command itself is remembered whole.
+  public static func allowKey(_ c: String) -> String {
+    commands(c).map(strip).filter { !$0.isEmpty && $0[0] != "cd" }.map { w in
+      let p = base(w[0]); if p == "git" { return "git " + (gitSub(w).first ?? "") }
+      if runsCode.test(p), w.dropFirst().contains(where: inline.test) { return w.joined(separator: " ") }
+      return w.prefix(["npm", "pnpm", "yarn", "bun"].contains(p) && w.count > 1 && w[1].hasPrefix("run") ? 3 : 2).joined(separator: " ")
+    }.sorted().joined(separator: " && ")
+  }
+  private static let runsCode = Rx(#"^((ba|z|da|k)?sh|python[\d.]*|node|deno|bun|ruby|perl|php|osascript|awk|gawk)$"#), inline = Rx(#"^(-\w*[cepErR]\w*|--eval|--print|eval)$"#), pathFlag = Rx(#"^-[^=]*="#)
+  /// The key to remember, or nil when this must be asked every time: it is risky, or names a place outside the worktree.
+  public static func repeatable(_ c: String, worktree: String) -> String? {
+    let v = judge(c, worktree: worktree), key = allowKey(c); guard v.canAlwaysAllow, !key.isEmpty else { return nil }
+    let out = commands(c).map(strip).contains { $0.dropFirst().contains { w in let p = pathFlag.replace(w, ""); return p != "/dev/null" && outside(p, worktree) } }; return out ? nil : key
+  }
   /// Makes git itself refuse to push, whatever command line gets there.
   public static let noPush = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.cue-push-blocked://.pushInsteadOf", "GIT_CONFIG_VALUE_0": ""]
 }

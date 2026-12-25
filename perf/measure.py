@@ -3,6 +3,7 @@
 
   perf/measure.py                       every app it can find, idle with one tab
   perf/measure.py --app cue-electron    one app
+  perf/measure.py --app cue-native --path COPY   a copy, when your own Cue is open
   perf/measure.py --attach PID NAME     an app that is already running, no launching or quitting
 
 Memory is the physical footprint, the number Activity Monitor shows. Shells are counted on their own.
@@ -82,13 +83,13 @@ def measure(name, b, runs, settle, secs):
     return dict(app=name, **r, window_s=med(0), prompt_s=med(1), size=size(b))
   finally: shutil.rmtree(home, ignore_errors=True)
 if __name__ == '__main__':
-  a = argparse.ArgumentParser(); a.add_argument('--app', action='append'); a.add_argument('--runs', type=int, default=5); a.add_argument('--settle', type=float, default=8); a.add_argument('--secs', type=float, default=15); a.add_argument('--attach', nargs=2); a.add_argument('--out'); o = a.parse_args()
+  a = argparse.ArgumentParser(); a.add_argument('--app', action='append'); a.add_argument('--runs', type=int, default=5); a.add_argument('--settle', type=float, default=8); a.add_argument('--secs', type=float, default=15); a.add_argument('--attach', nargs=2); a.add_argument('--path'); a.add_argument('--out'); o = a.parse_args()
   subprocess.run(['swiftc', '-O', HERE + '/probe.swift', '-o', PROBE], check=True)
   res, skip = [], []
   if o.attach: pid = int(o.attach[0]); c = sh('/bin/ps', '-o', 'comm=', '-p', str(pid)).strip(); res.append(dict(app=o.attach[1], **sample(pid, c.split('/Contents/MacOS/')[0], o.secs)))
   else:
     for n in o.app or APPS:
-      b = next((x for x in APPS[n] if os.path.exists(x)), None)
+      b = o.path or next((x for x in APPS[n] if os.path.exists(x)), None)
       if not b: skip.append(f'{n}: not installed'); continue
       if running(b): skip.append(f'{n}: already running, so it was left alone'); continue
       res.append(measure(n, b, o.runs, o.settle, o.secs))

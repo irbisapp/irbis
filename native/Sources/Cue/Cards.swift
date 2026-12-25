@@ -52,7 +52,7 @@ final class CardView: Pane {
     if let i = T.logo(c.model.maker, 14) { pics.append((i, L, y + 1)) }; let name = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text, line: 16)); if let v = c.model.via { name.append(T.str("  via \(v)", T.ui(11), T.dim, line: 16)) }; text(name, x: L + 22, w: W - 22)
 
     switch c.state {
-    case .queued: small(c.notices.contains("Paused when Cue closed") ? "Paused when Cue closed" : "Number \(c.position ?? 1) in the queue")
+    case .queued: small(c.notices.contains("Paused when Cue closed") ? "Paused when Cue closed" : "Number \(c.position ?? 1) in the queue" + (c.waitsForMemory == true ? ". Waiting because this Mac is low on memory" : ""))
     case .working: if let a = c.action { gap(); parts.append((T.str(a.components(separatedBy: "\n")[0], T.mono(), T.dim), NSRect(x: L, y: y, width: W, height: 20))); y += 20 }
     case .needsMe: if let a = c.ask { ask(a) }
     case .failed: if let f = c.failure { gap(); text(T.str(f.message, T.ui(), T.text, wrap: true)); if let o = f.output, !o.isEmpty { code(o.components(separatedBy: "\n").suffix(6).joined(separator: "\n")) } }
@@ -61,7 +61,7 @@ final class CardView: Pane {
     if !c.files.isEmpty { gap(); let add = c.files.reduce(0) { $0 + $1.additions }, del = c.files.reduce(0) { $0 + $1.deletions }, n = c.files.count, r = NSRect(x: L, y: y, width: W, height: 16); parts.append((T.str((n == 1 ? c.files[0].path : "\(n) files") + (add + del > 0 ? "  +\(add) −\(del)" : ""), T.ui(12), T.dim, line: 16), r)); y += 16; if c.state != .working, c.state != .needsMe, c.state != .queued { links.append((r, .diff(id))) } }
     if c.state == .done || c.state == .kept, c.kind != .explain { gap(); let k = c.checks, top = y, x = dot(k.status == .passed ? T.green : k.status == .failed ? T.red : T.gray, k.status == .none ? "Not verified" : "Exit \(k.exitCode ?? 0)", L) + 8; let t = k.command.map { T.str($0, T.mono(11), T.dim, line: 20, wrap: true) } ?? T.str(k.note ?? "", T.ui(12), T.dim, line: 20, wrap: true); text(t, x: x, w: L + W - x); y = max(y, top + 20); if k.failedBefore { text(T.str("Also failed before this change", T.ui(12), T.dim, line: 16)) }; if k.command != nil { links.append((NSRect(x: L, y: top, width: W, height: y - top), .check(id))) } }
     if let p = c.proof, p.state != .waiting, c.state != .queued { proof(p) }
-    for s in c.checks.warnings { small(s, T.orange) }; for f in c.overlaps { small("Another agent also edits \(f)", T.orange) }
+    for s in c.checks.warnings { small(s, T.orange) }; if !c.overlaps.isEmpty { let n = c.overlaps.count; small("Another agent also edits " + c.overlaps.prefix(3).joined(separator: ", ") + (n > 3 ? " and \(n - 3) more" : ""), T.orange) }
     if let f = c.conflicts, c.state == .done { small("Nothing was changed. These files moved on since the agent started: \(f.joined(separator: ", "))", T.orange) }
     if c.state != .kept {
       for l in c.leftOut { small("Left out \(l.path) (\(l.why == .secret ? "may hold secrets" : l.why == .large ? "too large" : "separate repo"))"); if l.why == .secret, c.state == .working || c.state == .needsMe { row([Button("Give to agent") { [unowned self] in act { try await m.give(id, l.path) } }]) } }

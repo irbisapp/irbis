@@ -57,7 +57,7 @@ final class Claude: AgentTool {
           if b["type"] as? String == "tool_use" { let d = describe(b["name"] as? String ?? "", b["input"] as? [String: Any] ?? [:]); on(.action(d.0)); on(.log(.tool, d.1)) }
         }
       } else if type == "user" {
-        for b in msg?["content"] as? [[String: Any]] ?? [] where b["type"] as? String == "tool_result" { let s = b["content"] as? String ?? (b["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n"); if s.contains(where: { !$0.isWhitespace }) { on(.log(b["is_error"] as? Bool == true ? .error : .output, String(s.prefix(8000)))) } }
+        for b in msg?["content"] as? [[String: Any]] ?? [] where b["type"] as? String == "tool_result" { let s = b["content"] as? String ?? (b["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n"); if s.contains(where: { !$0.isWhitespace }) { on(.log(b["is_error"] as? Bool == true ? .error : .output, String(Secrets.redact(s).prefix(8000)))) } }
       } else if type == "control_request", let r = m["request"] as? [String: Any], r["subtype"] as? String == "can_use_tool", let i = m["request_id"] as? String {
         pending[i] = r; let tool = r["tool_name"] as? String ?? "", input = r["input"] as? [String: Any] ?? [:]
         if tool == "AskUserQuestion" { on(.question(id: i, (input["questions"] as? [[String: Any]] ?? []).map(Claude.question))) } else { on(.permission(id: i, command: tool == "Bash" ? input["command"] as? String ?? "" : describe(tool, input).1, reason: r["description"] as? String ?? input["description"] as? String)) }

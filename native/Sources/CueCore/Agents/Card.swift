@@ -28,6 +28,6 @@ public struct Card: Codable, Equatable {
   public enum State: String, Codable { case queued, working, needsMe, done, failed, kept }
   public var id: String, project: String, state = State.queued, kind: TaskKind, request: String, items: [Item], model: Model
   /// The model the tool reported. Until then the card shows the one you asked for.
-  public var reported = false, requested: String, action: String? = nil, files: [FileChange] = [], overlaps: [String] = [], leftOut: [LeftOut] = [], notices: [String] = [], summary: String? = nil, answer: String? = nil, usage: Usage? = nil, checks = CheckResult(), proof: Proof? = nil, ask: Ask? = nil, failure: Failure? = nil, conflicts: [String]? = nil, position: Int? = nil
+  public var reported = false, requested: String, action: String? = nil, files: [FileChange] = [], overlaps: [String] = [], leftOut: [LeftOut] = [], notices: [String] = [], summary: String? = nil, answer: String? = nil, usage: Usage? = nil, checks = CheckResult(), proof: Proof? = nil, ask: Ask? = nil, failure: Failure? = nil, conflicts: [String]? = nil, position: Int? = nil, waitsForMemory: Bool? = nil
   public var session: String? = nil, port: Int? = nil, createdAt: Double, startedAt: Double? = nil, doneAt: Double? = nil, decidedAt: Double? = nil, redirects: [String] = []
 }

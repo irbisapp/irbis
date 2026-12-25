@@ -91,7 +91,7 @@ public enum Shell {
   /// Blocks. Never call it on the main thread.
   public static func run(_ cmd: String, cwd: String, env: [String: String], owner: String, shell: String = "/bin/sh", timeout: TimeInterval = 600, started: ((Tracked) -> Void)? = nil) -> Result {
     var e = env; e["CI"] = "1"; e["FORCE_COLOR"] = "0"; e["NO_COLOR"] = "1"; let lock = NSLock(), done = DispatchSemaphore(value: 0); var out = Data(), code: Int32 = 1, late = false
-    let add = { (d: Data) in lock.lock(); out.append(d); if out.count > 400_000 { out = Data(out.suffix(300_000)) }; lock.unlock() }
+    let add = { (d: Data) in lock.lock(); out.append(d); if out.count > 400_000 { let s = out.suffix(300_000); out = Data(s[(s.firstIndex(of: 10) ?? s.startIndex)...]) }; lock.unlock() }
     guard let t = try? Tracked(shell, ["-c", cmd], cwd: cwd, env: e, owner: owner, out: add, err: add, exit: { code = $0; done.signal() }) else { return Result(code: 127, output: "This command could not start.", timedOut: false) }
     t.closeInput(); started?(t); if done.wait(timeout: .now() + timeout) == .timedOut { late = true }
     t.stop(); lock.lock(); let s = String(decoding: out, as: UTF8.self); lock.unlock()
