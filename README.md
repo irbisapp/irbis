@@ -75,3 +75,4 @@ Logos only label the model that is running. No company made or endorses Nokto.
 | Gemini | gstatic.com/lamda/images, Gemini sparkle |
 | DeepSeek | deepseek.com favicon, converted to PNG |
 | MiniMax | github.com/MiniMax-AI/MiniMax-01, figures/minimax.svg |
+| Copilot, Cursor, OpenCode, Antigravity and other added agents | cdn.agentclientprotocol.com, the official ACP registry. One color each, drawn in light gray |

@@ -45,7 +45,9 @@ enum T {
   /// Where the logos of agents you added are.
   static var logos = ""
   /// An added agent shows its own logo. The others show who made the model.
-  static func logo(_ m: Model, _ w: CGFloat = 16) -> NSImage? { m.tool.hasPrefix(Added.mark) ? mark(logos + "/" + m.tool.dropFirst(Added.mark.count) + ".svg", w) ?? logo(m.maker, w) : logo(m.maker, w) }
+  static func logo(_ m: Model, _ w: CGFloat = 16) -> NSImage? { m.tool.hasPrefix(Added.mark) ? agent(String(m.tool.dropFirst(Added.mark.count)), w) ?? logo(m.maker, w) : logo(m.maker, w) }
+  /// The official logo of an agent: the one that comes with Nokto, or a newer agent's from the list.
+  static func agent(_ id: String, _ w: CGFloat = 16) -> NSImage? { (Bundle.main.resourceURL.flatMap { mark($0.path + "/logos/agents/\(id).svg", w) }) ?? mark("\(logos)/\(id).svg", w) ?? mark("\(logos)/list/\(id).svg", w) }
   /// The registry's logos have one color, which is left open.
   static func mark(_ f: String, _ w: CGFloat = 16) -> NSImage? { bake("mark \(f)", w) { (try? String(contentsOfFile: f, encoding: .utf8)).flatMap { $0.count < 200_000 ? NSImage(data: Data($0.replacingOccurrences(of: "currentColor", with: "#EDEDED").utf8)) : nil } } }
   static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? {

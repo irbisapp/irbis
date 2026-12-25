@@ -5,6 +5,8 @@ public struct Added: Codable, Equatable {
   public var id: String, name: String, command: [String], env: [String: String] = [:]
   public init(id: String, name: String, command: [String], env: [String: String] = [:]) { self.id = id; self.name = name; self.command = command; self.env = env }
   public var tool: String { Added.mark + id }; public static let mark = "acp:"
+  /// Well-known commands keep their name and logo when you type them.
+  private static let known = ["opencode": ("opencode", "OpenCode"), "copilot": ("github-copilot-cli", "GitHub Copilot"), "cursor-agent": ("cursor", "Cursor"), "agy": ("antigravity-acp", "Google Antigravity"), "gemini": ("gemini", "Gemini CLI"), "goose": ("goose", "goose")]
   private static let loose = Rx(#"yolo|dangerous|bypass|skip.?perm|allow.?all|trust.?all|always.?approve|auto.?approve|approve.?all|full.?access|accept.?hooks"#, .caseInsensitive)
   /// Reads a typed command. Nokto never starts an agent with its questions turned off.
   public static func typed(_ s: String) throws -> Added {
@@ -12,7 +14,7 @@ public struct Added: Codable, Equatable {
     for c in s { if let x = q { if c == x { q = nil } else { now.append(c) } } else if c == "'" || c == "\"" { q = c; open = true } else if c.isWhitespace { if open || !now.isEmpty { w.append(now) }; now = ""; open = false } else { now.append(c) } }
     if open || !now.isEmpty { w.append(now) }; guard q == nil else { throw Problem("A quote is still open.") }; guard let bin = w.first, !bin.isEmpty else { throw Problem("Type the command that starts the agent.") }
     if let bad = w.dropFirst().first(where: loose.test) { throw Problem("\(bad) turns off the agent's questions. Nokto does not start agents that way.") }
-    let n = (bin as NSString).lastPathComponent, id = "own-" + w.joined(separator: " ").lowercased().map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined(); return Added(id: String(id.prefix(80)), name: n.prefix(1).uppercased() + n.dropFirst(), command: w)
+    let n = (bin as NSString).lastPathComponent; if let k = known[n] { return Added(id: k.0, name: k.1, command: w) }; let id = "own-" + w.joined(separator: " ").lowercased().map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined(); return Added(id: String(id.prefix(80)), name: n.prefix(1).uppercased() + n.dropFirst(), command: w)
   }
   static func isLoose(_ s: String) -> Bool { loose.test(s) || Rx(#"don.?t.?ask|unrestricted|autopilot|^never$"#, .caseInsensitive).test(s) }
 }
