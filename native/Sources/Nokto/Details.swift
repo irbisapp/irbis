@@ -26,9 +26,9 @@ final class Head: Pane {
   }
   private static let bits = Rx(#"`([^`\n]+)`|\*\*([^*\n]+)\*\*"#)
   /// Backticks and bold from an answer.
-  private func rich(_ s: String, _ color: NSColor = T.text) -> NSAttributedString {
+  static func rich(_ s: String, _ color: NSColor = T.text) -> NSAttributedString {
     let s = s.replacingOccurrences(of: #"(?m)^```\w*\n?|\n?```$"#, with: "", options: .regularExpression), o = NSMutableAttributedString(); var at = s.startIndex
-    for m in Self.bits.all(s) { guard let r = s.range(of: m[0]!, range: at..<s.endIndex) else { continue }; o.append(T.str(String(s[at..<r.lowerBound]), T.ui(), color, wrap: true)); let code = s[r.lowerBound] == "`"; let t = NSMutableAttributedString(attributedString: T.str((code ? m[1] : m[2]) ?? "", code ? T.mono() : T.ui(13, medium: true), color, wrap: true)); if code { t.addAttribute(.backgroundColor, value: T.white(0.09), range: NSRange(location: 0, length: t.length)) }; o.append(t); at = r.upperBound }
+    for m in bits.all(s) { guard let r = s.range(of: m[0]!, range: at..<s.endIndex) else { continue }; o.append(T.str(String(s[at..<r.lowerBound]), T.ui(), color, wrap: true)); let code = s[r.lowerBound] == "`"; let t = NSMutableAttributedString(attributedString: T.str((code ? m[1] : m[2]) ?? "", code ? T.mono() : T.ui(13, medium: true), color, wrap: true)); if code { t.addAttribute(.backgroundColor, value: T.white(0.09), range: NSRange(location: 0, length: t.length)) }; o.append(t); at = r.upperBound }
     o.append(T.str(String(s[at...]), T.ui(), color, wrap: true)); return o
   }
   /// Lays everything out and returns the height. Text you are typing survives.
@@ -50,8 +50,8 @@ final class Head: Pane {
     parts.append((who, NSRect(x: L + 22, y: y, width: room - 22, height: 20))); y += 22
 
     // What came of it, in the agent's words. Long ones open on a click.
-    if let s = c.summary, c.state != .working, c.state != .needsMe, c.answer == nil { y += 10; let r = rich(s), h = T.size(r, W).height; text(r, max: more ? 1200 : 60); if h > 60 { y += 4; let b = Button(more ? "Show less" : "Show more", .ghost) { [unowned self] in more.toggle(); redo() }; b.frame = NSRect(x: L - 8, y: y, width: b.wanted.width, height: 24); addSubview(b); kids.append(b); y += 24 } }
-    if let a = c.answer { y += 12; let r = rich(a), h = T.size(r, W).height; text(r, max: 2400); if h > 2400 { small("The activity below has the rest.") } }
+    if let s = c.summary, c.state != .working, c.state != .needsMe, c.answer == nil { y += 10; let r = Self.rich(s), h = T.size(r, W).height; text(r, max: more ? 1200 : 60); if h > 60 { y += 4; let b = Button(more ? "Show less" : "Show more", .ghost) { [unowned self] in more.toggle(); redo() }; b.frame = NSRect(x: L - 8, y: y, width: b.wanted.width, height: 24); addSubview(b); kids.append(b); y += 24 } }
+    if let a = c.answer { y += 12; let r = Self.rich(a), h = T.size(r, W).height; text(r, max: 2400); if h > 2400 { small("The activity below has the rest.") } }
 
     switch c.state {
     case .queued: small(c.notices.contains("Paused when Nokto closed") ? "Paused when Nokto closed" : c.hold.map(\.why) ?? "Number \(c.position ?? 1) in the queue" + (c.waitsForMemory == true ? ". Waiting because this Mac is low on memory" : ""))
@@ -130,11 +130,11 @@ final class Head: Pane {
   private func ready() { send?.enabled = !waiting && (c?.ask?.questions.allSatisfy { !(answers[$0.question] ?? "").trimmingCharacters(in: .whitespaces).isEmpty } ?? false) }
 
   override func draw(_ d: NSRect) {
-    for (r, f) in boxes { f.setFill(); r.round(6).fill() }; if let o = over, o < links.count { T.white(0.06).setFill(); links[o].0.round(6).fill() }; for r in corners { mark(r) }
+    for (r, f) in boxes { f.setFill(); r.round(6).fill() }; if let o = over, o < links.count { T.white(0.06).setFill(); links[o].0.round(6).fill() }; for r in corners { Self.mark(r) }
     for (col, x, y) in dots { col.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 6, height: 6)).fill() }; for (i, x, y) in pics { i.at(x, y) }; for (i, r, _) in shots { i.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)]) }; for (s, r) in parts { T.draw(s, r) }
   }
   /// Two opposite round corners, as in the app icon.
-  private func mark(_ b: NSRect) {
+  static func mark(_ b: NSRect) {
     let r = b.insetBy(dx: 0.75, dy: 0.75), k: CGFloat = 8, n: CGFloat = 16, p = NSBezierPath(); p.lineWidth = 1.5; p.lineCapStyle = .round
     p.move(to: NSPoint(x: r.minX, y: r.minY + n)); p.appendArc(from: NSPoint(x: r.minX, y: r.minY), to: NSPoint(x: r.minX + n, y: r.minY), radius: k); p.line(to: NSPoint(x: r.minX + n, y: r.minY))
     p.move(to: NSPoint(x: r.maxX, y: r.maxY - n)); p.appendArc(from: NSPoint(x: r.maxX, y: r.maxY), to: NSPoint(x: r.maxX - n, y: r.maxY), radius: k); p.line(to: NSPoint(x: r.maxX - n, y: r.maxY)); T.text.setStroke(); p.stroke()
@@ -246,8 +246,13 @@ final class Details: Pane {
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close details") { [weak self] in self?.close() }
   private lazy var back = Button("", .ghost, picture: T.icon("chevron-left", T.dim), label: "Back to the agent") { [weak self] in self?.leave() }
   private lazy var view = Button("", .ghost) { [weak self] in self?.flip() }
+  /// The chat instead of the result. It stays that way for the next agent too.
+  private var talking = false, raw: [LogLine] = []; private let talk = Talk()
+  private lazy var chat = Button("", .ghost, picture: T.icon("message-square", T.dim), label: "Show the chat") { [weak self] in self?.toggleTalk() }
+  func toggleTalk() { talking.toggle(); stopRedirect(); let l = talking ? "Show the result" : "Show the chat"; chat.picture = T.icon(talking ? "file" : "message-square", T.dim); chat.setAccessibilityLabel(l); chat.toolTip = l; layOut(); if talking { talk.focus() } }
+  var chatWords: [String] { talking ? talk.words : [] }
   init(_ m: Manager) {
-    manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, foot, x, back, view, clock].forEach(addSubview); foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }; page.toggle = { [weak self] in self?.fold($0) }
+    manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, talk, foot, x, back, view, chat, clock].forEach(addSubview); chat.toolTip = "Show the chat"; talk.result = { [weak self] in self?.toggleTalk() }; talk.post = { [weak self] t in guard let self, let id = c?.id else { return }; Task { @MainActor in do { try await m.send(id, t) } catch { self.toast("\(error)", true) } } }; talk.now = { [weak self] in guard let self, let id = c?.id else { return }; do { try m.sendHeld(id) } catch { toast("\(error)", true) } }; foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }; page.toggle = { [weak self] in self?.fold($0) }
     head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -258,7 +263,7 @@ final class Details: Pane {
   // ---- what it shows ----
 
   func show(_ w: What, _ p: Project?) {
-    let same = w == what; if !same { stopRedirect(); sure = false; turn += 1; diffs = []; opened = []; steps = []; folds = [:]; body = []; loaded = nil; note = "Loading"; store.watchLog(nil) }; what = w; project = p; c = w.card.flatMap(manager.card)
+    let same = w == what; if !same { stopRedirect(); sure = false; turn += 1; diffs = []; opened = []; steps = []; raw = []; folds = [:]; body = []; loaded = nil; note = "Loading"; store.watchLog(nil) }; what = w; project = p; c = w.card.flatMap(manager.card)
     let t = turn
     func read(_ empty: String, _ f: @escaping () throws -> (String, String?), diff: Bool) {
       DispatchQueue.global(qos: .userInitiated).async { let r = Result { try f() }, text = (try? r.get()).flatMap { $0.1 == nil ? $0.0 : nil } ?? "", d = diff ? DiffRow.rows(text) : [], l = diff ? [] : Self.numbered(text)
@@ -282,14 +287,15 @@ final class Details: Pane {
   /// Read from disk only while it is open, at most a few times a second.
   private func log(_ id: String) {
     if reading { again = true; return }; reading = true; let t = turn, s = store, first = steps.isEmpty, asked = c?.request ?? ""
-    DispatchQueue.global(qos: .userInitiated).async { let l = LogStep.of(s.readLog(id), request: asked)
-      DispatchQueue.main.asyncAfter(deadline: .now() + (first ? 0 : 0.2)) { self.reading = false; guard self.turn == t else { self.again = false; if case .agent(let n)? = self.what { self.log(n) }; return }; let low = self.page.offset > 0 && self.page.atEnd; self.steps = l; self.draw(); if low { self.page.toEnd() }; if self.again { self.again = false; self.log(id) } } }
+    DispatchQueue.global(qos: .userInitiated).async { let raw = s.readLog(id), l = LogStep.of(raw, request: asked)
+      DispatchQueue.main.asyncAfter(deadline: .now() + (first ? 0 : 0.2)) { self.reading = false; guard self.turn == t else { self.again = false; if case .agent(let n)? = self.what { self.log(n) }; return }; let low = self.page.offset > 0 && self.page.atEnd; self.steps = l; self.raw = raw; self.draw(); if low { self.page.toEnd() }; if self.again { self.again = false; self.log(id) } } }
   }
   private func draw() {
     var l: [Page.Line] = []; let d = Diff.lines(diffs, beside: page.beside, open: opened).map { d -> Page.Line in switch d.kind { case .file: return .init(kind: .file, text: d.text, diff: d); case .note: return .init(kind: .note, text: d.text); case .fold: return .init(kind: .fold, diff: d); case .line: return .init(kind: .diff, diff: d) } }
     if case .agent? = what { l.append(.init(kind: .head)); l += changes(d); l += activity() } else { l = d + body }
-    let at = page.offset; page.put(l); page.scroll(to: at); view.isHidden = diffs.isEmpty; needsDisplay = true
+    let at = page.offset; page.put(l); page.scroll(to: at); view.isHidden = diffs.isEmpty || talks; if talks, let c { talk.show(c, ChatLine.of(c, raw)) }; needsDisplay = true
   }
+  private var talks: Bool { if talking, case .agent? = what, c != nil { return true }; return false }
   private func fold(_ k: String) { folds[k] = !(folds[k] ?? usual(k)); draw() }
   /// Open without asking: the changes while they are small, and the activity while there is no result yet.
   private func usual(_ k: String) -> Bool { switch k { case "changes": return true; case "activity": return [.working, .needsMe, .queued].contains(c?.state); case let f where f.hasPrefix("file "): return diffs.count <= 600; default: return false } }
@@ -321,14 +327,14 @@ final class Details: Pane {
 
   private func layOut() {
     let w = bounds.width, H = bounds.height; guard w > 0 else { return }; var out = false; if case .check? = what { out = true }; if case .proof? = what { out = true }
-    back.isHidden = !out; back.frame = NSRect(x: 8, y: 8, width: 26, height: 24); x.frame = NSRect(x: w - 34, y: 8, width: 26, height: 24); view.frame = NSRect(x: w - 62, y: 8, width: 26, height: 24); clock.isHidden = c == nil || !title.isEmpty
+    back.isHidden = !out; back.frame = NSRect(x: 8, y: 8, width: 26, height: 24); x.frame = NSRect(x: w - 34, y: 8, width: 26, height: 24); view.frame = NSRect(x: w - 62, y: 8, width: 26, height: 24); clock.isHidden = c == nil || !title.isEmpty; var one = false; if case .agent? = what { one = c != nil }; chat.isHidden = !one; chat.frame = NSRect(x: w - 90, y: 8, width: 26, height: 24)
     buttons.forEach { $0.removeFromSuperview() }; buttons = []; var f: CGFloat = 0
     if case .agent? = what, let c {
       head.waiting = waiting; page.headH = head.build(c, w); buttons = actions(c); f = 52; var bx: CGFloat = 12, y: CGFloat = redirect == nil ? 12 : 52; if buttons.first?.look != .main { bx = 6 }
       let edge = bx; for b in buttons { let s = b.wanted; if bx > edge, bx + s.width > w - 8 { bx = edge; y += 32; f += 32 }; b.frame = NSRect(x: bx, y: y, width: min(s.width, w - 16), height: 28); b.enabled = !waiting; foot.addSubview(b); bx += s.width + 4 }; if redirect != nil { f += 40 }
-      let tw = T.str(c.look.1, T.ui(13, medium: true), T.text).size().width; clock.frame = NSRect(x: 44 + tw, y: 10, width: max(0, w - 120 - tw), height: 20)
+      let tw = T.str(c.look.1, T.ui(13, medium: true), T.text).size().width; clock.frame = NSRect(x: 44 + tw, y: 10, width: max(0, w - 148 - tw), height: 20)
     } else { page.headH = 0 }
-    foot.isHidden = f == 0; foot.fill = T.white(0.04); foot.frame = NSRect(x: 0, y: H - f, width: w, height: f); box.isHidden = redirect == nil; box.frame = NSRect(x: 12, y: 12, width: w - 24, height: 32); redirect?.frame = NSRect(x: 20, y: 19, width: w - 40, height: 18); page.frame = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40 - f)); draw()
+    foot.isHidden = f == 0; foot.fill = T.white(0.04); foot.frame = NSRect(x: 0, y: H - f, width: w, height: f); box.isHidden = redirect == nil; box.frame = NSRect(x: 12, y: 12, width: w - 24, height: 32); redirect?.frame = NSRect(x: 20, y: 19, width: w - 40, height: 18); page.frame = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40 - f)); page.isHidden = talks; talk.isHidden = !talks; talk.frame = page.frame; draw()
   }
   override func setFrameSize(_ n: NSSize) { let old = bounds.size; super.setFrameSize(n); if n != old { layOut() } }
   override func draw(_ d: NSRect) {
@@ -365,6 +371,7 @@ final class Details: Pane {
   @objc private func moved(_ i: NSMenuItem) { guard let c, others(c).indices.contains(i.tag) else { return }; let to = others(c)[i.tag], m = manager; act { try m.move(c.id, to: to) } }
   private func stopRedirect() { redirect?.removeFromSuperview(); redirect = nil; foot.needsDisplay = true }
   func toggleRedirect() {
+    if talking { return talk.focus() }
     if redirect != nil { stopRedirect(); layOut(); window?.makeFirstResponder(page); return }; guard let id = c?.id else { return }
     let f = Field("Tell it what to change, then Enter", label: "New message for this agent"), m = manager; redirect = f; foot.addSubview(f)
     f.key = { [weak self, weak f] s, _ in guard let self, let f else { return false }; if s == #selector(cancelOperation(_:)) { self.toggleRedirect(); return true }; if s == #selector(insertNewline(_:)) { let t = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty { self.toggleRedirect(); self.act { [unowned self] in try m.redirect(id, t); self.decided(id) } }; return true }; return false }

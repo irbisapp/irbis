@@ -49,7 +49,7 @@ import NoktoCore
   func windowDidChangeOcclusionState(_ n: Notification) { shell?.deck.visible.forEach { $0.visibilityChanged() } }
   func windowDidEnterFullScreen(_ n: Notification) { shell.bar.inset(true) }; func windowDidExitFullScreen(_ n: Notification) { shell.bar.inset(false); shell.lights() }
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ n: Notification) { shell?.browser?.stop(); shell?.link.stop(); shell?.deck.quit(); shell?.manager.shutdown() }
+  func applicationWillTerminate(_ n: Notification) { shell?.browser?.stop(); shell?.link.stop(); shell?.phone.quit(); shell?.deck.quit(); shell?.manager.shutdown() }
   func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
 }
 @MainActor func menu() -> NSMenu {

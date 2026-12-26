@@ -8,6 +8,7 @@ import NoktoCore
   private var steps: [[Any]], app: App, out: FileHandle?
   private let awake = film ? ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "film") : nil
   init(_ file: String, _ app: App) { self.app = app; NSApp.appearance = NSAppearance(named: .darkAqua); steps = (try? String(contentsOfFile: file, encoding: .utf8))?.split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] } ?? []; if let o = ProcessInfo.processInfo.environment["NOKTO_OUT"] { FileManager.default.createFile(atPath: o, contents: nil); out = FileHandle(forWritingAtPath: o) } }
+  private var heard = 0
   private var v: TermView { app.view }
   private func say(_ d: [String: Any]) { if let j = try? JSONSerialization.data(withJSONObject: d) { out?.write(j + Data("\n".utf8)) } }
   private func after(_ ms: Double) { let h = hold; hold = 0; DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000 + h) { self.next() } }
@@ -94,6 +95,8 @@ import NoktoCore
     case "board": v.board.clearContents(); v.board.setString(str, forType: .string); after(0)
     case "marked": v.setMarkedText(str, selectedRange: NSRange(), replacementRange: NSRange()); after(60)
     case "text": say(["text": v.session.allText, "cols": Int(v.session.cols), "rows": Int(v.session.rowCount), "title": app.window.title, "frames": v.renderer.frames, "sheet": app.window.attachedSheet != nil, "cursor": [v.renderer.cursor.x, v.renderer.cursor.y]]); after(0)
+    case "window-shot": // Drawn by the views themselves, so it also works behind a locked screen. The terminal is not in it.
+      if let b = app.window.contentView, let r = b.bitmapImageRepForCachingDisplay(in: b.bounds) { b.cacheDisplay(in: b.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: str)) }; after(0)
     case "shot": if let i = v.renderer.snapshot() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: str)) }; after(0)
     case "latency": var got: [Double] = [], left = Int(n[0]); func one() { guard left > 0 else { self.v.onFrame = nil; got.sort(); self.say(["latency_ms": got[got.count / 2], "p95_ms": got[got.count * 95 / 100], "samples": got.count]); self.after(0); return }; left -= 1; let x = self.v.renderer.cursor.x, t = CACurrentMediaTime(); var done = false; self.v.onFrame = { if !done, self.v.renderer.cursor.x != x { done = true; self.v.onFrame = nil; got.append((CACurrentMediaTime() - t) * 1000); DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { one() } } }; self.type("x") }; one()
     case "mark": say(["mark": str, "scale": app.window.backingScaleFactor, "terminal": v.session.memory]); after(n.first ?? 0)
@@ -161,6 +164,11 @@ import NoktoCore
     case "write": try? s[2].self is String ? (s[2] as! String).write(toFile: str, atomically: true, encoding: .utf8) : (); after(0)
     case "away": app.shell.away = n[0] > 0; after(0)
     case "usage": let sh = app.shell!; say(["panel": sh.panel?.text ?? "", "meter": sh.bar.meter.accessibilityLabel() ?? "", "told": sh.told.map { [$0.kind.rawValue, $0.title, $0.body] }, "saver": sh.store.settings.saver, "budget": sh.store.settings.budget, "muted": sh.store.settings.muted, "ask": sh.details.c?.ask?.kind.rawValue ?? ""]); after(0)
+    case "listen": // Goes on with lines that are added to the file later.
+      let f = ProcessInfo.processInfo.environment["NOKTO_SCRIPT"] ?? "", had = heard > 0 ? heard : Int(n.first ?? 0); func look() { let l = ((try? String(contentsOfFile: f, encoding: .utf8)) ?? "").components(separatedBy: "\n").dropLast(); if l.count > had { let new = l[had...].compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] }; heard = l.count; steps.append(contentsOf: new + [["listen"]]); after(0) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look) } }; look()
+    case "phone-code": let end = Date().addingTimeInterval(20); func look() { if app.shell.phone.phase == .on, app.shell.phone.pairing == nil { app.shell.phone.newCode() }; if let c = app.shell.phone.pairing?.code { say(["code": c]); after(0) } else if Date() > end { say(["failed": "no code, \(app.shell.phone.phase)"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: look) } }; look()
+    case "phone-allow": let end = Date().addingTimeInterval(60); func look() { if let d = app.shell.phone.devices.first(where: { !$0.ok }) { app.window.attachedSheet.map { app.window.endSheet($0, returnCode: .cancel) }; app.shell.phone.confirm(d.id); after(100) } else if Date() > end { say(["failed": "no phone"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: look) } }; look()
+    case "chat": say(["chat": app.shell.details.chatWords]); after(0)
     case "quit": app.quit(nil)
     default: say(["failed": "unknown step \(a)"]); app.quit(nil)
     }

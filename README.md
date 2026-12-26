@@ -51,6 +51,29 @@ Settings, Browser, Set up. Drag the folder it shows onto `chrome://extensions` (
 
 ⌘/ shows every shortcut. ⌘P finds every command, file, agent and setting.
 
+## On your phone
+
+See and answer your agents from your iPhone. It is a web app that your own Mac serves to your own devices, through [Tailscale](https://tailscale.com). There is no account, no Nokto server and no App Store. It is off until you turn it on.
+
+1. Install Tailscale on the Mac and on the iPhone, and sign in to the same account on both. In Tailscale's admin page, under DNS, turn on MagicDNS and HTTPS Certificates.
+2. In Nokto, open Settings, Phone, and turn it on. Nokto tells you what is missing, and asks before it adds its address to Tailscale.
+3. Scan the code with the iPhone's camera, add the page to the Home Screen, and open it from there. The code works once, for 2 minutes. The Mac asks you to confirm a number.
+4. Set up Face ID. Allow, Keep and new tasks ask for it every time.
+
+What it does: shows agents live, with proof, changes and steps. Allow once, Deny, Stop, Keep, Toss and Undo Keep. A chat with every agent, also in the Mac's details panel. New tasks in projects you already opened in Nokto. Photos, for models that can look at them. Notifications that never contain code, commands or file names.
+
+What to know:
+
+- The Mac has to be awake, with Nokto open.
+- Nokto listens only on 127.0.0.1. Tailscale adds HTTPS and lets in only your own devices. Nokto checks that the login is yours, and refuses to run when Tailscale's Funnel would put the address on the open internet.
+- With HTTPS on, Tailscale puts the name of your Mac in a public list of certificates. Rename the Mac in Tailscale first if its name says too much.
+- Remove in Settings, Phone cuts a phone off at once. Turning the switch off stops the server.
+- What goes to the phone has likely secrets hidden, by the same filter as everywhere else. It works by pattern, so it can miss one.
+- There is no "always allow", no terminal and no file browser on the phone. A message is only text for the agent. "Yes" in the chat approves nothing.
+- A message sent while an agent works waits until that run ends, and says "Queued".
+- Pictures of a page before and after are not shown on the phone, because the filter cannot read pictures.
+- If Nokto crashes, Tailscale can keep the address until Nokto starts again. Nothing answers there in the meantime.
+
 ## Keep and Toss
 
 - **Keep** puts the change in your folder, without staging or committing. If any file no longer fits, nothing changes at all.

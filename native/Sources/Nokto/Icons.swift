@@ -43,6 +43,7 @@ enum Icons {
     "panel-left": #"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>"#,
     "panel-right": #"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>"#,
     "rows-2": #"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/>"#,
+    "message-square": #"<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>"#,
     "columns-2": #"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/>"#,
     "ellipsis": #"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#,
     "bot": #"<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>"#,

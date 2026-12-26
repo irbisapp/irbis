@@ -30,6 +30,9 @@ public struct Usage: Codable, Equatable { public var input = 0, output = 0, cost
 public struct Failure: Codable, Equatable { public enum Kind: String, Codable { case crash, auth, limit, network, interrupted, stopped, git }; public var kind: Kind, message: String, output: String? = nil }
 public struct LogLine: Codable, Equatable { public enum Kind: String, Codable { case info, text, tool, output, error, you }; public var at: Double, kind: Kind, text: String }
 
+/// Something you wrote to an agent. `more` holds the pictures that go with it.
+public struct Message: Codable, Equatable { public var id: String, text: String, at: Double, more: String? = nil, photos = 0 }
+
 public struct Card: Codable, Equatable {
   public enum State: String, Codable { case queued, working, needsMe, done, failed, kept, tossed }
   public var id: String, project: String, state = State.queued, kind: TaskKind, request: String, items: [Item], model: Model
@@ -39,4 +42,15 @@ public struct Card: Codable, Equatable {
   public var budget: Int? = nil, near: Bool? = nil, hold: Hold? = nil
   public var visual: Visual? = nil
   public var session: String? = nil, port: Int? = nil, createdAt: Double, startedAt: Double? = nil, doneAt: Double? = nil, decidedAt: Double? = nil, redirects: [String] = []
+  /// Messages that wait until the agent can take them, and the ids of the last ones it was given, so none is given twice.
+  public var outbox: [Message]? = nil, sentIds: [String]? = nil
+}
+extension Card {
+  /// What a card is called in one or two words, and its color.
+  public enum Tone: String { case green, red, orange, yellow, blue, gray }
+  public var status: (tone: Tone, word: String) {
+    switch state { case .needsMe: return (.yellow, ask?.kind == .stuck ? "May be stuck" : ask?.kind == .budget ? "Budget used" : "Needs you"); case .failed: return (.red, failure?.kind == .stopped ? "Stopped" : "Failed"); case .working: return (.blue, "Working"); case .queued: return (.gray, "Queued"); case .kept: return (.gray, "Kept"); case .tossed: return (.gray, kind == .explain ? "Read" : "Tossed"); case .done: break }
+    if conflicts != nil { return (.orange, "Conflict") }; if kind == .explain { return (.gray, "Answered") }; if proof?.state == .broken { return (.red, "Still broken") }; if proof?.state == .partly { return (.orange, "Partly fixed") }; if visual?.state == .broken { return (.red, "Still broken") }
+    if checks.status == .failed { return (.red, "Check failed") }; if proof?.state == .fixed || visual?.state == .fixed { return (.green, "Fixed") }; if visual?.state == .changed { return (.blue, "Check the look") }; return checks.status == .passed ? (.green, "Done") : (.gray, "Done, not verified")
+  }
 }

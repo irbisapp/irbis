@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -12,6 +13,15 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   public enum Attention { case done, failed, needsMe, stuck, budget }
   public let store: Store
   public var changed: ((Card) -> Void)?, removed: ((String) -> Void)?, attention: ((Card, Attention) -> Void)?, filesChanged: (() -> Void)?, limitsChanged: (() -> Void)?, note: ((Note) -> Void)?
+  /// The same news for your phone, only set while that is on.
+  public enum Event { case changed(Card), removed(String), attention(Card, Attention) }; var heard: ((Event) -> Void)?
+  /// How each question was answered, so an answer that comes too late can say so.
+  struct Settled { let yes: Bool?, at: Double }; var settled: [String: Settled] = [:]
+  /// One question of one run. Tools count their questions from 1 again, so their own number could name another command later.
+  func mark(_ a: Agent, _ q: Ask) -> String { Self.sum("\(a.card.id) \(a.token) \(q.id) \(q.kind) \(q.command) \(q.questions.map(\.question))") }
+  private static func sum(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() }
+  private func note(_ a: Agent, _ q: Ask, _ yes: Bool?) { if settled.count > 300 { settled = [:] }; settled[mark(a, q)] = Settled(yes: yes, at: now()) }
+  private func tell(_ a: Agent, _ x: Attention) { attention?(a.card, x); heard?(.attention(a.card, x)) }; private func drop(_ id: String) { removed?(id); heard?(.removed(id)) }
   /// Makes the page an agent looks at, and the folder with the `nokto` command. Without them agents have no browser.
   public var makePage: (() -> AgentPage)?, bin: String?; private var hub: Hub?; var tries: [String: String] = [:]; var closed: Bool { closing }
   var agents: [String: Agent] = [:]; private var closing = false, baselines: [String: Int32] = [:]
@@ -44,9 +54,10 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   public func cards(_ project: String) -> [Card] { (agents.values.map(\.card) + gone.values.map(\.card)).filter { $0.project == project } }
   /// Tossed cards, kept for 7 days.
   private var gone: [String: Store.Saved] = [:]
+  var all: [Card] { agents.values.map(\.card) + gone.values.map(\.card) }
   public func card(_ id: String) -> Card? { agents[id]?.card ?? gone[id]?.card }
-  private func must(_ id: String) throws -> Agent { guard let a = agents[id] else { throw Problem("That card is gone.") }; return a }
-  private func save(_ a: Agent) { store.save(a.card, a.own); if !closing { changed?(a.card) } }
+  func must(_ id: String) throws -> Agent { guard let a = agents[id] else { throw Problem("That card is gone.") }; return a }
+  func save(_ a: Agent) { store.save(a.card, a.own); if !closing { changed?(a.card); heard?(.changed(a.card)) } }
   func set(_ a: Agent, _ f: (inout Card) -> Void) { let was = a.card; f(&a.card); if a.card != was { save(a) } }
   func log(_ a: Agent, _ k: LogLine.Kind, _ t: String) { store.log(a.card.id, k, t) }
 
@@ -86,7 +97,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   private static func onPlan(_ c: Card) -> Bool { c.model.maker == .claude && c.model.via == nil }
   /// More places start waiting agents at once. Fewer never stop one that runs.
   public func setLimit(_ n: Int) { store.settings.agents = n; pump() }
-  private func queue(_ a: Agent) { a.own.queued = now(); set(a) { $0.state = .queued } }
+  func queue(_ a: Agent) { a.own.queued = now(); set(a) { $0.state = .queued } }
   public func startNow(_ id: String) { if let a = agents[id], a.card.state == .queued { a.own.paused = false; a.force = true; launch(a) } }
 
   private struct Stale: Error {}
@@ -110,7 +121,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     if let message {
       let c = a.card; prompt = resume != nil ? message + (moved.map { "\n\nIf you start a dev server, use port \($0) now. The earlier port is taken." } ?? "") : Prompt.build(c, request: message, check: check, browser: sees, asks: asks) + "\n\nEarlier request, already worked on in this folder: \(c.request)" + (c.summary.map { "\nWhat was done so far: \($0)" } ?? "") + (c.files.isEmpty ? "" : "\nFiles changed so far: \(c.files.prefix(40).map(\.path).joined(separator: ", "))")
     }
-    log(a, .you, message ?? a.card.request); set(a) { $0.action = "Starting" }; guard let tool = Tools.find(a.card.model.tool) else { throw Problem("\(a.card.model.name) is no longer available.") }
+    for t in a.own.said ?? [message ?? a.card.request] { log(a, .you, t) }; a.own.said = nil; set(a) { $0.action = "Starting" }; guard let tool = Tools.find(a.card.model.tool) else { throw Problem("\(a.card.model.name) is no longer available.") }
     let out = store.folder(a.card.id) + "/output"; if sees { try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true) }; let o = RunOptions(owner: a.card.id, cwd: cwd, prompt: prompt, model: a.card.requested, readOnly: a.card.kind == .explain, resume: resume, folders: Disk.exists(out) ? [out] : [], env: env, images: a.card.items.compactMap(\.image).filter(Disk.exists))
     let run = try await background { try tool.start(o) { e in DispatchQueue.main.async { [weak self, weak a] in MainActor.assumeIsolated { if let self, let a, a.token == token { self.handle(a, e, cwd, token) } } } } }
     guard a.token == token, !closing else { try? await background { run.stop() }; return }; a.run = run; for e in early.removeValue(forKey: a.card.id) ?? [] { answerEarly(a, e) }
@@ -279,14 +290,14 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   }
   private func spend(_ a: Agent) {
     guard let b = a.card.budget, a.run != nil else { return }; let s = Budget.step(a.card.usage?.total ?? 0, b); guard s != .ok else { return }
-    if a.card.near != true { set(a) { $0.near = true }; if s == .near { attention?(a.card, .budget) } }
+    if a.card.near != true { set(a) { $0.near = true }; if s == .near { tell(a, .budget) } }
     if s == .over, a.pause == nil { a.pause = Ask(id: "pause-\(a.token)", kind: .budget, reason: "It used its budget of \(Budget.name(b)) tokens. Its work so far is safe.") }
   }
   /// Stops between tool calls. Files and the session stay, so it can pick up again.
   private func pause(_ a: Agent) async {
     guard let p = a.pause, let r = a.run else { return }; a.pause = nil; a.token += 1; let token = a.token, id = a.card.id; a.run = nil; a.poll?.invalidate(); a.poll = nil; set(a) { $0.action = "Pausing" }
     try? await background { r.stop(); Tracked.stop(owner: id) }; try? await take(a, token); guard a.token == token, !closing else { return }
-    settle(a); log(a, .info, "Paused. \(p.reason ?? "")"); set(a) { $0.state = .needsMe; $0.action = nil; $0.doneAt = now(); $0.ask = p }; overlaps(a); attention?(a.card, p.kind == .stuck ? .stuck : .needsMe); pump()
+    settle(a); log(a, .info, "Paused. \(p.reason ?? "")"); set(a) { $0.state = .needsMe; $0.action = nil; $0.doneAt = now(); $0.ask = p }; overlaps(a); tell(a, p.kind == .stuck ? .stuck : .needsMe); pump()
   }
   public enum Next { case go, wrap, stop }
   /// What you chose for a paused agent.
@@ -301,7 +312,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     set(a) { $0.ask = nil }; queue(a); pump()
   }
   /// A fresh budget on top of what was used.
-  private func more(_ a: Agent, wrap: Bool = false) { let n = Budget.size(store.settings), used = a.card.usage?.total ?? 0; a.card.near = nil; if a.card.budget != 0 { a.card.budget = n == 0 ? 0 : used + (wrap ? n / 4 : n) } }
+  func more(_ a: Agent, wrap: Bool = false) { let n = Budget.size(store.settings), used = a.card.usage?.total ?? 0; a.card.near = nil; if a.card.budget != 0 { a.card.budget = n == 0 ? 0 : used + (wrap ? n / 4 : n) } }
   public func setBudget(_ id: String, _ n: Int) { guard let a = agents[id] else { return }; set(a) { $0.budget = n; $0.near = Budget.step($0.usage?.total ?? 0, n) == .ok ? nil : true }; if a.pause?.kind == .budget { a.pause = nil }; spend(a) }
   public func setSaver(_ on: Bool) { store.settings.saver = on; pump() }
   /// Moves waiting or failed work to another model. Files so far stay.
@@ -332,10 +343,13 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     } catch { a.gate = nil; let r = a.run; a.run = nil; try? await background { r?.stop() }; if a.token == token { a.busy = false; back(); pump() }; if !(error is Stale) { throw error } }
   }
 
-  func show(_ a: Agent) { let first = a.card.ask == nil && !a.asks.isEmpty; set(a) { if let q = a.asks.first { $0.state = .needsMe; $0.ask = q } else { $0.state = .working; $0.ask = nil; $0.action = "Working" } }; if first { attention?(a.card, .needsMe) } }
+  /// Done. Messages that waited for this go out now, so there is nothing to look at yet.
+  private func landed(_ a: Agent) { if a.card.outbox?.isEmpty == false, (try? deliver(a)) != nil { return }; tell(a, .done) }
+
+  func show(_ a: Agent) { let first = a.card.ask == nil && !a.asks.isEmpty; set(a) { if let q = a.asks.first { $0.state = .needsMe; $0.ask = q } else { $0.state = .working; $0.ask = nil; $0.action = "Working" } }; if first { tell(a, .needsMe) } }
   public enum Decision { case once, always, deny }
   public func decide(_ id: String, _ ask: String, _ d: Decision) {
-    guard let a = agents[id], let q = a.asks.first(where: { $0.id == ask }) else { return }; a.asks.removeAll { $0.id == ask }; a.card.ask = nil
+    guard let a = agents[id], let q = a.asks.first(where: { $0.id == ask }) else { return }; a.asks.removeAll { $0.id == ask }; a.card.ask = nil; note(a, q, d != .deny)
     if q.kind == .rerun || q.kind == .site { let g = a.gates.removeValue(forKey: ask) ?? a.gate; show(a); g?(d != .deny); return }
     let key = a.keys.removeValue(forKey: ask); log(a, .info, "\(d == .deny ? "Denied" : d == .always ? "Allowed for this agent" : "Allowed"): \(q.command)"); reply(a, ask, d != .deny)
     if d == .always, q.canAlwaysAllow, let key {
@@ -345,7 +359,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     }
     show(a)
   }
-  public func answer(_ id: String, _ ask: String, _ answers: [String: String]) { guard let a = agents[id], a.asks.contains(where: { $0.id == ask }) else { return }; a.asks.removeAll { $0.id == ask }; a.card.ask = nil; log(a, .you, answers.values.joined(separator: ", ")); a.run?.answer(ask, answers); show(a) }
+  public func answer(_ id: String, _ ask: String, _ answers: [String: String]) { guard let a = agents[id], let q = a.asks.first(where: { $0.id == ask }) else { return }; a.asks.removeAll { $0.id == ask }; a.card.ask = nil; note(a, q, nil); log(a, .you, answers.values.joined(separator: ", ")); a.run?.answer(ask, answers); show(a) }
 
   private func look(_ a: Agent, _ token: Int) {
     guard let b = a.own.base else { return }; let d = a.own.worktree
@@ -359,7 +373,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     for a in all { let o = live.contains { $0 === a } ? touched(a).filter { n[$0]! > 1 }.sorted() : []; set(a) { $0.overlaps = o } }
   }
   private func settle(_ a: Agent) { a.poll?.invalidate(); a.poll = nil; a.busy = false; a.asks = []; early[a.card.id] = nil; a.gate?(false); closeWeb(a); if let r = a.run { a.run = nil; DispatchQueue.global().async { r.stop() } } }
-  private func fail(_ a: Agent, _ f: Failure) { settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.failure = f }; overlaps(a); attention?(a.card, .failed); pump() }
+  private func fail(_ a: Agent, _ f: Failure) { settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.failure = f }; overlaps(a); tell(a, .failed); pump() }
 
   public func stop(_ id: String) async {
     guard let a = agents[id], a.busy else { return }; if a.card.action == "Compacting" { a.gate?(false); return }; a.token += 1; let token = a.token, r = a.run; a.run = nil; set(a) { $0.action = "Stopping" }
@@ -382,14 +396,14 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     a.poll?.invalidate(); a.poll = nil; let r = a.run, own = a.own, id = a.card.id, home = store.worktrees; a.run = nil; try await background { r?.stop() }; await endWeb(a); try fresh(a, token)
     if a.card.kind == .explain {
       if own.base != nil { try await background { try Worktree.remove(own.root, dir: own.worktree, home: home); Worktree.dropRefs(own.root, id: id) }; try fresh(a, token); a.own.base = nil }
-      a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.ask = nil; $0.answer = Secrets.redact(summary); $0.doneAt = now() }; attention?(a.card, .done); return pump()
+      a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.ask = nil; $0.answer = Secrets.redact(summary); $0.doneAt = now() }; landed(a); return pump()
     }
     try await take(a, token); set(a) { $0.state = .working; $0.ask = nil; $0.summary = Secrets.redact(Self.first(summary)) }; overlaps(a)
     try await proveAfter(a, token); try await lookAfter(a, token); try await check(a, cwd, token)
     // What those runs wrote is not the agent's work, so a later Redirect must not pick it up.
     if a.card.proof?.after != nil || a.card.visual?.after != nil || a.card.checks.command != nil, let res = a.own.result { let keep = a.card.leftOut.map(\.path); try? await background { try Self.reset(own.worktree, to: res, keep: keep) }; try fresh(a, token) }
     if a.card.proof?.state == .fixed, store.settings.experimental(a.card.model.tool) { store.settings.passed.append(a.card.model.tool) }
-    a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.doneAt = now() }; overlaps(a); attention?(a.card, .done); pump()
+    a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.doneAt = now() }; overlaps(a); landed(a); pump()
   }
   private static let lead = Rx(#"^[#>*\-\s]+|\*\*|`"#)
   static func first(_ s: String) -> String { let l = s.components(separatedBy: "\n").map { lead.replace($0, "").trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? "Finished without a summary"; return l.count > 240 ? String(l.prefix(239)) + "…" : l }
@@ -413,12 +427,12 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let a = try must(id); a.token += 1; let token = a.token, r = a.run, own = a.own, home = store.worktrees, dir = store.folder(id); a.run = nil
     if a.busy { try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token) }; settle(a); set(a) { $0.ask = nil; $0.action = nil; $0.position = nil; $0.waitsForMemory = nil; $0.conflicts = nil; $0.overlaps = [] }; store.save(a.card, a.own); store.flush()
     try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir + "/change.patch") { try TossBin(home: (dir as NSString).deletingLastPathComponent).toss(id) } else { try Data(String(now()).utf8).write(to: URL(fileURLWithPath: dir + "/tossed")) } }
-    agents[id] = nil; if a.card.startedAt == nil { removed?(id) } else { a.card.state = .tossed; a.card.decidedAt = now(); gone[id] = Store.Saved(card: a.card, more: a.own); changed?(a.card) }; overlaps(a); pump()
+    agents[id] = nil; if a.card.startedAt == nil { drop(id) } else { a.card.state = .tossed; a.card.decidedAt = now(); gone[id] = Store.Saved(card: a.card, more: a.own); changed?(a.card); heard?(.changed(a.card)) }; overlaps(a); pump()
   }
   /// Every agent of every project, its copy of the files and its saved change. What you kept stays in your projects.
   public func clear(_ away: @escaping (URL) throws -> Void) async throws {
     guard !agents.values.contains(where: \.busy) else { throw Problem("Stop the agents that are working first.") }; store.flush(); let home = store.worktrees, all = agents.values.map { ($0.card.id, $0.own) } + gone.values.map { ($0.card.id, $0.more) }; for a in agents.values { a.token += 1; settle(a); a.busy = true }
-    for (id, own) in all { let dir = store.folder(id); do { try await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir) { try away(URL(fileURLWithPath: dir)) } } } catch { for a in agents.values { a.busy = false }; throw error }; agents[id] = nil; gone[id] = nil; removed?(id) }
+    for (id, own) in all { let dir = store.folder(id); do { try await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir) { try away(URL(fileURLWithPath: dir)) } } } catch { for a in agents.values { a.busy = false }; throw error }; agents[id] = nil; gone[id] = nil; drop(id) }
   }
   /// A tossed card returns with its change, ready to review again.
   public func bringBack(_ id: String) async throws {
@@ -432,10 +446,11 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     return (try? await background { if let b = own?.base, let r = own?.result, let d = try? Git.raw(own!.root, ["diff", "-M", "--no-color", "--no-ext-diff", "-U100000", b, r]), d.code == 0, d.out.count < 1_500_000 { return String(decoding: d.out, as: UTF8.self) }; return FileManager.default.contents(atPath: f).map { String(decoding: $0, as: UTF8.self) } ?? "" }) ?? ""
   }
   /// The same, with something you pointed at in this agent's own version.
+  func context(_ id: String, _ items: [Item]) async throws -> String { let dir = store.folder(id), i = try await background { try Self.tidy(items, dir) }; return Prompt.context(i) }
   public func redirect(_ id: String, _ message: String, _ items: [Item]) async throws { let dir = store.folder(id), i = try await background { try Self.tidy(items, dir) }; try redirect(id, message, more: Prompt.context(i)) }
   public func redirect(_ id: String, _ message: String, more: String = "") throws {
     let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .failed else { throw Problem("Wait for this agent to finish first.") }
-    a.own.message = more.isEmpty ? message : message + "\n\n" + more; a.own.resume = a.card.session; self.more(a); set(a) { $0.redirects.append(Secrets.redact(message)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
+    a.own.message = more.isEmpty ? message : message + "\n\n" + more; if a.own.said == nil { a.own.said = [message] }; a.own.resume = a.card.session; self.more(a); set(a) { $0.redirects.append(Secrets.redact(message)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
   }
   public func resume(_ id: String) throws { let a = try must(id); guard !a.busy, let s = a.card.session else { return }; a.own.message = "You were interrupted. Continue the task from where you stopped."; a.own.resume = s; queue(a); pump() }
   /// Starts over from your current files.

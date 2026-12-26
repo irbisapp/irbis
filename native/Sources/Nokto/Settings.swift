@@ -62,11 +62,11 @@ final class Sample: Pane {
 
 /// Settings: a list of pages on the left, one page on the right. Every change counts at once.
 final class SettingsSheet: Pane {
-  enum Page: String, CaseIterable { case look = "Appearance", terminal = "Terminal", keys = "Shortcuts", agents = "Agents", web = "Browser", usage = "Usage", news = "Notifications", data = "Privacy and data"
-    var icon: String { switch self { case .look: return "type"; case .terminal: return "square-terminal"; case .keys: return "keyboard"; case .agents: return "bot"; case .web: return "globe"; case .usage: return "gauge"; case .news: return "bell"; case .data: return "database" } } }
-  private struct Row { var name: String, note = "", views: [NSView] = [], below: NSView? = nil, head = false, logo: NSImage? = nil }
+  enum Page: String, CaseIterable { case look = "Appearance", terminal = "Terminal", keys = "Shortcuts", agents = "Agents", web = "Browser", phone = "Phone", usage = "Usage", news = "Notifications", data = "Privacy and data"
+    var icon: String { switch self { case .look: return "type"; case .terminal: return "square-terminal"; case .keys: return "keyboard"; case .agents: return "bot"; case .web: return "globe"; case .phone: return "smartphone"; case .usage: return "gauge"; case .news: return "bell"; case .data: return "database" } } }
+  struct Row { var name: String, note = "", views: [NSView] = [], below: NSView? = nil, head = false, logo: NSImage? = nil }
   private static var last = Page.look
-  private unowned let shell: Shell; private(set) var page: Page; private var rows: [(Row, CGFloat)] = [], nav: [Button] = [], blocked = false, seen: NSObjectProtocol?
+  unowned let shell: Shell; private(set) var page: Page; private var rows: [(Row, CGFloat)] = [], nav: [Button] = [], blocked = false, seen: NSObjectProtocol?
   private let scroll = NSScrollView(), body = Body()
   /// The words of the page, drawn in one layer under its controls.
   private final class Body: Pane { var pics: [(NSImage, NSRect)] = [], lines: [(NSAttributedString, NSRect)] = [], rules: [CGFloat] = []
@@ -136,6 +136,7 @@ final class SettingsSheet: Pane {
       } else if l.paired { r.append(Row(name: "Connected", note: "Press the Nokto button in Chrome, or ⇧⌘K there, and point at something. Only pages on this Mac, unless you allow a site.", views: [act("Disconnect", label: "Disconnect Chrome") { l.forget() }, act("Set up again") { [weak self] in self?.join() }])) }
       else { r.append(Row(name: "Point at things in Chrome", note: "Sends what you point at to Nokto. Adds one small file to Chrome's folder so it can find Nokto.", views: [act("Set up", label: "Set up Chrome") { [weak self] in self?.join() }])) }
       return r
+    case .phone: return phoneRows(0)
     case .usage:
       return [Row(name: "Limits from your terminals", note: "Reads Claude's limits from its status line in any terminal. The line looks the same.", views: [Switch("Limits from your terminals", shell.line.on) { [weak self] v in _ = self?.shell.join(v); self?.build() }]),
         flip("Saver mode", "2 agents at once, smaller budgets, and a lighter model for simple tasks.", \.saver), Row(name: "Now", note: shell.bar.meter.accessibilityLabel() ?? "", views: [act("Open usage") { [weak self] in guard let sh = self?.shell else { return }; sh.settings(); sh.usage() }])]
@@ -143,11 +144,11 @@ final class SettingsSheet: Pane {
       return [flip("Notifications", blocked ? "macOS is blocking them. Allow Nokto in System Settings." : "Only while Nokto is in the background.", \.notify), Row(name: "Try it", note: "", views: [act(blocked ? "Open System Settings" : "Send a test", s.notify) { [weak self] in guard let self else { return }; if blocked { Banner.settings() } else { shell.testNews(); look(4) } }]), Row(name: "Tell me when", head: true)]
         + Note.Kind.allCases.map { k in let w = Switch(k.long, !s.muted.contains(k.rawValue)) { [weak self] on in self?.put { x in x.muted.removeAll { $0 == k.rawValue }; if !on { x.muted.append(k.rawValue) } } }; w.enabled = s.notify; return Row(name: k.long, views: [w]) }
     case .data:
-      return [Row(name: "Data folder", note: (shell.store.home as NSString).abbreviatingWithTildeInPath + ". Nokto sends nothing anywhere. It only fetches the public list of agents when you add one.", views: [act("Show in Finder") { [weak self] in if let h = self?.shell.store.home { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: h) } }]),
+      return [Row(name: "Data folder", note: (shell.store.home as NSString).abbreviatingWithTildeInPath + ". Nokto sends nothing anywhere, unless you turn on your phone. It only fetches the public list of agents when you add one.", views: [act("Show in Finder") { [weak self] in if let h = self?.shell.store.home { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: h) } }]),
         flip("Remember commands", "For the run dots under the terminal. Keys and passwords are hidden first.", \.history), Row(name: "Clear", head: true),
         Row(name: "Command history", note: "What you ran and if it worked. Your shell's own history stays.", views: [act("Clear", label: "Clear command history") { [weak self] in self?.sure("Clear Nokto's command history?", "The run dots start over.", "Clear") { sh in sh.deck.clearHistory(); sh.say("History cleared") } }]),
         Row(name: "Agents", note: "All agents, their copies and changes you did not keep. Your projects stay as they are.", views: [act("Clear", label: "Clear all agents") { [weak self] in self?.sure("Clear all agents?", "Changes you did not keep go to the Trash with them. What you kept stays in your projects.", "Clear") { sh in Task { do { try await sh.manager.clear(SettingsSheet.away); sh.count(); sh.say("Agents cleared") } catch { sh.say("\(error)", bad: true) } } } }]),
-        Row(name: "Settings", note: "Back to how Nokto came. Your projects and agents stay.", views: [act("Reset", label: "Reset settings") { [weak self] in self?.sure("Reset all settings?", "Fonts, colors and everything else on these pages go back to normal.", "Reset") { sh in sh.change { x in let o = x; x = Settings(); x.projects = o.projects; x.visited = o.visited; x.recents = o.recents; x.added = o.added; x.passed = o.passed; x.removed = o.removed; x.frame = o.frame; x.pointed = o.pointed; x.windows = o.windows; x.sidebar = o.sidebar; x.sidebarWidth = o.sidebarWidth; x.detailsWidth = o.detailsWidth }; sh.sheet?.build() } }])]
+        Row(name: "Settings", note: "Back to how Nokto came. Your projects and agents stay.", views: [act("Reset", label: "Reset settings") { [weak self] in self?.sure("Reset all settings?", "Fonts, colors and everything else on these pages go back to normal.", "Reset") { sh in sh.change { x in let o = x; x = Settings(); x.projects = o.projects; x.visited = o.visited; x.recents = o.recents; x.added = o.added; x.passed = o.passed; x.removed = o.removed; x.frame = o.frame; x.pointed = o.pointed; x.windows = o.windows; x.sidebar = o.sidebar; x.sidebarWidth = o.sidebarWidth; x.detailsWidth = o.detailsWidth; x.phone = o.phone; x.phoneAgreed = o.phoneAgreed; x.phonePort = o.phonePort }; sh.sheet?.build() } }])]
     }
   }
   /// Agents to add: one you type, then the official list.
@@ -177,7 +178,7 @@ final class SettingsSheet: Pane {
   private func got(_ l: [Listed]) { listed = l; if adding { build() } }
   private func lost(_ s: String) { noList = s; if adding { build() } }
   private func join() { do { try shell.link.begin() } catch { shell.say("\(error)", bad: true) } }
-  private func act(_ t: String, _ on: Bool = true, label: String? = nil, _ f: @escaping () -> Void) -> Button { let b = Button(t, go: f); if let label { b.setAccessibilityLabel(label) }; b.on = true; b.enabled = on; return b }
+  func act(_ t: String, _ on: Bool = true, label: String? = nil, _ f: @escaping () -> Void) -> Button { let b = Button(t, go: f); if let label { b.setAccessibilityLabel(label) }; b.on = true; b.enabled = on; return b }
   #if NOKTO_DRIVER
   nonisolated private static func away(_ u: URL) throws { try FileManager.default.removeItem(at: u) }
   #else

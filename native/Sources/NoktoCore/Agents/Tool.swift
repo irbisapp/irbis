@@ -28,6 +28,8 @@ public protocol AgentTool {
 public extension AgentTool { var asks: Bool { true }; var browser: Bool { true }; var needsCopy: Bool { false } }
 
 public enum Tools {
+  /// Models of these makers can look at pictures. The others get none, instead of a picture they would only pretend to see.
+  public static func photos(_ m: Model) -> Bool { [.claude, .openai, .gemini].contains(m.maker) }
   #if NOKTO_DRIVER
   /// A scripted agent, only in the test build and only when NOKTO_FAKE_AGENT points at its script.
   private static let own: [AgentTool] = ProcessInfo.processInfo.environment["NOKTO_FAKE_AGENT"].map { [Fake(script: $0)] } ?? real

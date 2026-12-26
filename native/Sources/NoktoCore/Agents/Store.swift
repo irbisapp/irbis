@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// What only Nokto needs to know about a card.
-struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage(), queued: Double? = nil }
+struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, said: [String]? = nil, resume: String? = nil, past = Usage(), spent = Usage(), queued: Double? = nil }
 public struct Settings: Codable, Equatable { public var see = 85, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil
   /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.
   public var budget = 2_000_000, saver = false, notify = true, muted: [String] = [], windows: [String: Int] = [:]; public init() {}
@@ -14,6 +14,8 @@ public struct Settings: Codable, Equatable { public var see = 85, sidebar = true
   public var defaultModel: String? = nil, checks: [String: String] = [:], history = true
     /// How each project's web server is started, when Nokto cannot tell, the ones you said yes to, and the page you looked at last.
   public var serves: [String: String] = [:], served: [String: [String]] = [:], pages: [String: String] = [:], browserWidth = 640.0
+  /// Your phone: off until you turn it on, whether you said yes to the private address, and its port.
+  public var phone = false, phoneAgreed = false, phonePort: Int? = nil
   /// Agents you added, and the tools whose real run here ended with a proven fix.
   public var added: [Added] = [], passed: [String] = [], removed: [String] = []; public func experimental(_ tool: String) -> Bool { !Tools.tested.contains(tool) && !passed.contains(tool) }
   public static let ownFont = "Geist Mono", sizes = 8.0...32.0, lines = 1.0...1.8, scrollbacks = [2, 10, 50, 200]
@@ -65,12 +67,12 @@ public final class Store {
     for (id, l) in all where !Disk.exists(folder(id) + "/tossed") {
       let f = folder(id) + "/log.jsonl"; var d = Data(); for var x in l { x.text = Secrets.redact(x.text); if let e = try? j.encode(x) { d.append(e); d.append(10) } }
       if let h = FileHandle(forWritingAtPath: f) { defer { try? h.close() }; _ = try? h.seekToEnd(); try? h.write(contentsOf: d) } else { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f)) }
-      if let w = watching, w.0 == id { DispatchQueue.main.async(execute: w.1) }
+      for w in watching.values where w.0 == id { DispatchQueue.main.async(execute: w.1) }
     }
   }
-  private var watching: (String, () -> Void)?
-  /// Calls back on the main thread after each new line of this card.
-  public func watchLog(_ id: String?, _ f: @escaping () -> Void = {}) { disk.async { self.watching = id.map { ($0, f) } } }
+  private var watching: [String: (String, () -> Void)] = [:]
+  /// Calls back on the main thread after each new line of this card. Each place that looks has its own `as`.
+  public func watchLog(_ id: String?, as who: String = "mac", _ f: @escaping () -> Void = {}) { disk.async { self.watching[who] = id.map { ($0, f) } } }
   /// The newest lines, at most `max` bytes of them. Blocks.
   public func readLog(_ id: String, max: UInt64 = 1_000_000) -> [LogLine] {
     guard let h = FileHandle(forReadingAtPath: folder(id) + "/log.jsonl") else { return [] }; defer { try? h.close() }; let n = (try? h.seekToEnd()) ?? 0, from = n > max ? n - max : 0; try? h.seek(toOffset: from); guard let d = try? h.readToEnd() else { return [] }

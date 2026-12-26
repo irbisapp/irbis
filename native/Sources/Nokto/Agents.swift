@@ -2,11 +2,7 @@ import AppKit
 import NoktoCore
 
 extension Card {
-  var look: (NSColor, String) {
-    switch state { case .needsMe: return (T.yellow, ask?.kind == .stuck ? "May be stuck" : ask?.kind == .budget ? "Budget used" : "Needs you"); case .failed: return (T.red, failure?.kind == .stopped ? "Stopped" : "Failed"); case .working: return (T.blue, "Working"); case .queued: return (T.gray, "Queued"); case .kept: return (T.gray, "Kept"); case .tossed: return (T.gray, kind == .explain ? "Read" : "Tossed"); case .done: break }
-    if conflicts != nil { return (T.orange, "Conflict") }; if kind == .explain { return (T.gray, "Answered") }; if proof?.state == .broken { return (T.red, "Still broken") }; if proof?.state == .partly { return (T.orange, "Partly fixed") }; if visual?.state == .broken { return (T.red, "Still broken") }
-    if checks.status == .failed { return (T.red, "Check failed") }; if proof?.state == .fixed || visual?.state == .fixed { return (T.green, "Fixed") }; if visual?.state == .changed { return (T.blue, "Check the look") }; return checks.status == .passed ? (T.green, "Done") : (T.gray, "Done, not verified")
-  }
+  var look: (NSColor, String) { let (t, w) = status; switch t { case .green: return (T.green, w); case .red: return (T.red, w); case .orange: return (T.orange, w); case .yellow: return (T.yellow, w); case .blue: return (T.blue, w); case .gray: return (T.gray, w) } }
   enum Group: Int, CaseIterable { case needsYou, ready, working, settled; var title: String { ["Needs you", "Ready to review", "Working", "Settled"][rawValue] } }
   var group: Group { switch state { case .needsMe: return .needsYou; case .done, .failed: return .ready; case .working, .queued: return .working; case .kept, .tossed: return .settled } }
   /// What the row and the details panel are called: the last thing you asked for.
