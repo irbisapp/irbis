@@ -140,6 +140,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     return folder(a)
   }
   func folder(_ a: Agent) -> String { let p = Disk.real(a.own.project) ?? a.own.project, r = Disk.relative(p, to: a.own.root) ?? ""; return r.isEmpty ? a.own.worktree : a.own.worktree + "/" + r }
+  /// Commands and servers run in the copy of an agent that lives inside the fence stay inside it too. It could have written them.
+  func fence(_ a: Agent) -> String? { Tools.find(a.card.model.tool)?.needsCopy != false ? a.own.worktree : nil }
   func environment(_ a: Agent) async throws -> [String: String] {
     let own = a.own, port = a.card.port, bin = bin, key = a.web.key, at = browser(a) ? hub?.path : nil; return try await background { var e = Checks.environment(LoginEnv.get(), project: own.project); e.merge(Policy.noPush) { $1 }; e["GIT_TERMINAL_PROMPT"] = "0"; e["NOKTO_WORKTREE"] = own.worktree; if let port { e["PORT"] = String(port) }; if let at, let bin { e["PATH"] = bin + ":" + (e["PATH"] ?? "/usr/bin:/bin"); e["NOKTO_BROWSER"] = at; e["NOKTO_BROWSER_KEY"] = key }; return e }
   }
@@ -203,8 +205,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     p.after = facts; (p.state, p.note) = Proof.judge(after: facts, output: whole, before: b, seen: p.seen); set(a) { $0.proof = p }
   }
   private func rerun(_ a: Agent, _ p: Proof, _ token: Int) async throws -> (RunFacts, String) {
-    let cwd = p.folder.isEmpty ? a.own.worktree : a.own.worktree + "/" + p.folder, env = try await environment(a), id = a.card.id, t = now(); try fresh(a, token); log(a, .info, "Nokto is running again: \(p.command)")
-    let r = try await background { Shell.run(p.command, cwd: cwd, env: env, owner: id, shell: "/bin/zsh", timeout: 120) }; try fresh(a, token)
+    let cwd = p.folder.isEmpty ? a.own.worktree : a.own.worktree + "/" + p.folder, env = try await environment(a), fence = fence(a), id = a.card.id, t = now(); try fresh(a, token); log(a, .info, "Nokto is running again: \(p.command)")
+    let r = try await background { Shell.run(p.command, cwd: cwd, env: env, owner: id, shell: "/bin/zsh", timeout: 120, fence: fence) }; try fresh(a, token)
     let o = String(Trim.output(Secrets.redact(r.output), max: 400).prefix(60_000)); log(a, r.code == 0 ? .output : .error, "\(o)\nExit code \(r.code)"); return (RunFacts(exitCode: r.code, output: o, ms: Int((now() - t) * 1000), timedOut: r.timedOut), r.output) // judged on everything, saved short
   }
   private func check(_ a: Agent, _ cwd: String, _ token: Int) async throws {
@@ -214,12 +216,12 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let mine = store.settings.checks[a.card.project]; let found = try await background { () -> (String, Bool)? in if let mine { return (mine, true) }; guard let all = Checks.detect(cwd) else { return nil }; let ready = !Checks.needsModules(cwd) || Disk.exists(cwd + "/node_modules") || !["npm", "pnpm", "yarn", "bun", "npx"].contains(all.components(separatedBy: " ")[0]); return ((try? Checks.narrow(cwd, all, changed)) ?? all, ready) }; try fresh(a, token)
     guard let (command, ready) = found else { return none("No check command found for this project") }; guard ready else { return none("Dependencies are not installed in your project, so the check could not run") }
     guard try await allowed(a, command, cwd, "Run this check on the change?", token) else { return none("You chose not to run \(command)") }
-    c.status = .running; c.command = command; set(a) { $0.action = "Running \(command)"; $0.checks = c }; log(a, .info, "Nokto is checking: \(command)"); let env = try await environment(a)
-    let r = try await background { Shell.run(command, cwd: cwd, env: env, owner: id) }; try fresh(a, token)
+    c.status = .running; c.command = command; set(a) { $0.action = "Running \(command)"; $0.checks = c }; log(a, .info, "Nokto is checking: \(command)"); let env = try await environment(a), fence = fence(a)
+    let r = try await background { Shell.run(command, cwd: cwd, env: env, owner: id, fence: fence) }; try fresh(a, token)
     let o = String(Secrets.redact(r.output).suffix(60_000)); log(a, r.code == 0 ? .output : .error, "\(o)\nExit code \(r.code)"); c.status = r.code == 0 ? .passed : .failed; c.exitCode = r.code; c.output = o
     if r.code != 0, let base = own.base {
       set(a) { $0.action = "Checking whether it failed before" }; let key = base + "\0" + command, home = store.worktrees, dir = home + "/" + id + "-before"
-      if baselines[key] == nil { baselines[key] = try await background { defer { try? Worktree.remove(own.root, dir: dir, home: home) }; try Worktree.add(own.root, dir: dir, commit: base); let at = sub.isEmpty ? dir : dir + "/" + sub; if Checks.needsModules(at) { _ = try Clone.modules(from: own.root, to: dir) }; return Shell.run(command, cwd: at, env: env, owner: id, timeout: 180).code }; try fresh(a, token) }
+      if baselines[key] == nil { baselines[key] = try await background { defer { try? Worktree.remove(own.root, dir: dir, home: home) }; try Worktree.add(own.root, dir: dir, commit: base); let at = sub.isEmpty ? dir : dir + "/" + sub; if Checks.needsModules(at) { _ = try Clone.modules(from: own.root, to: dir) }; return Shell.run(command, cwd: at, env: env, owner: id, timeout: 180, fence: fence == nil ? nil : dir).code }; try fresh(a, token) }
       c.failedBefore = baselines[key] != 0
     }
     set(a) { $0.checks = c }

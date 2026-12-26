@@ -39,7 +39,7 @@ extension Manager {
     if !asked { guard await mayServe(a, command, dir) else { throw Problem("The user chose not to start the web server.") } }
     for _ in 0..<5 {
       guard a.token == token, !closed else { throw Problem("This agent has stopped.") }; do { _ = try await reservePort(a, token) } catch let e as Problem { throw e } catch { throw Problem("This agent has stopped.") }
-      let port = a.card.port!, env = try await environment(a), made = try await background { try Server(command, cwd: dir, env: env, owner: id + "-web", port: port) }; guard a.token == token, !closed else { DispatchQueue.global().async { made.stop() }; throw Problem("This agent has stopped.") }
+      let port = a.card.port!, env = try await environment(a), fence = fence(a), made = try await background { try Server(command, cwd: dir, env: env, owner: id + "-web", port: port, fence: fence) }; guard a.token == token, !closed else { DispatchQueue.global().async { made.stop() }; throw Problem("This agent has stopped.") }
       w.server = made; var late: Error?; do { try await background { try made.ready() } } catch { late = error }
       // Another program can take the port in the same moment. Its page must never pass for this agent's.
       let who = try await background { Self.holder(port, id + "-web:") }; if late == nil, who != .other, made.alive { log(a, .info, "Web server on port \(port): \(command)"); w.page?.places.insert(Address.place(home(a))); return }

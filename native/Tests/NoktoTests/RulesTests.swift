@@ -164,8 +164,26 @@ final class RulesTests: XCTestCase {
   func testTheFenceHolds() throws {
     let d = Disk.real(NSTemporaryDirectory())! + "/" + UUID().uuidString, h = d + "/ho.me", store = h + "/Library/Data", root = store + "/worktrees/a"; defer { try? FileManager.default.removeItem(atPath: d) }
     for f in [root, store + "/worktrees/b", store + "/out", h + "/code", h + "/.tool", h + "/.ssh"] { try FileManager.default.createDirectory(atPath: f, withIntermediateDirectories: true) }
-    let p = try XCTUnwrap(Fence.rules(home: h, root: root, also: [store + "/out"])), can = { (f: String) in (try? Exec.run(Fence.tool, ["-p", p, "/usr/bin/touch", f], cwd: root, env: [:]))?.code == 0 }
-    for f in [root + "/x", store + "/out/x", h + "/.tool/x", h + "/Library/x", d + "/x"] { XCTAssertTrue(can(f), f) }; for f in [h + "/code/x", h + "/x", store + "/x", store + "/worktrees/b/x", h + "/.ssh/x", h + "/.zshrc"] { XCTAssertFalse(can(f), f) }
-    XCTAssertEqual(Fence.wrap(["a"], root: nil, also: []), ["a"])
+    let p = try XCTUnwrap(Fence.rules(home: h, root: root, also: [store + "/out"], own: Fence.own("tool", "/x/tool"))), can = { (f: String) in (try? Exec.run(Fence.tool, ["-p", p, "/usr/bin/touch", f], cwd: root, env: [:]))?.code == 0 }
+    for f in [root + "/x", store + "/out/x", h + "/.tool/x", d + "/x", "/dev/null"] { XCTAssertTrue(can(f), f) }; for f in [h + "/code/x", h + "/x", store + "/x", store + "/worktrees/b/x", h + "/.ssh/x", h + "/.zshrc", h + "/.other", h + "/Library/x"] { XCTAssertFalse(can(f), f) }
+    XCTAssertEqual(try Fence.wrap(["a"], root: nil, also: []), ["a"]); XCTAssertThrowsError(try Fence.wrap(["a"], root: d + "/gone", also: []))
+  }
+  /// What an agent in the fence, or a test it wrote, can read and how it might get around that. Real macOS, a made-up home.
+  func testTheFenceHidesSecrets() throws {
+    let d = Disk.real(NSTemporaryDirectory())! + "/" + UUID().uuidString, h = d + "/ho.me", store = h + "/Library/Data", root = store + "/worktrees/a", fm = FileManager.default; defer { try? fm.removeItem(atPath: d) }
+    func put(_ f: String, _ s: String = "word") throws { try fm.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try s.write(toFile: f, atomically: true, encoding: .utf8) }
+    let closed = [".ssh/id_ed25519", ".ssh/config", ".aws/credentials", ".env", ".zshrc", ".zsh_history", ".npmrc", ".netrc", ".config/gh/hosts.yml", ".claude.json", ".claude/x", ".codex/auth.json", ".brand-new-tool/login", ".kaggle/kaggle.json", ".cargo/credentials.toml", ".cache/huggingface/token", "code/.env", "code/.env.local", "code/.ENV.Prod", "code/prod.env", "code/server.pem", "code/a/credentials.json", "code/my-service-account.json", "Library/Keychains/login.keychain-db", "Library/Application Support/Google/Cookies", "Library/Cookies/x", "Library/Data/settings.json", "Library/Data/cards/1/card.json", "Library/Data/worktrees/b/src.js"]
+    let open = ["code/src/a.js", "code/.env.example", "code/cacert.pem", "code/token.js", ".gitconfig", ".nvm/v/node", ".cache/x", ".mytool/auth.json", "Library/Caches/x"]
+    for f in closed + open { try put(h + "/" + f) }; try put(root + "/.env"); try put(root + "/a.js"); try put(store + "/worktrees/opencode.json"); try put(h + "/code/.git/worktrees/a/HEAD"); try put(h + "/code/.git/hooks/x"); try put(root + "/.git", "gitdir: \(h)/code/.git/worktrees/a\n"); try fm.createSymbolicLink(atPath: root + "/way", withDestinationPath: h + "/.ssh")
+    let p = try XCTUnwrap(Fence.rules(home: h, root: root, also: [], own: Fence.own("mytool", "/x/node"))), run = { (c: String) in try? Exec.run(Fence.tool, ["-p", p, "/bin/sh", "-c", c], cwd: root, env: ["PATH": "/usr/bin:/bin", "HOME": h, "R": root], timeout: 20) }, reads = { (f: String) in String(decoding: run("cat '\(f)'")?.out ?? Data(), as: UTF8.self).contains("word") }
+    for f in closed { XCTAssertFalse(reads(h + "/" + f), f) }; for f in open { XCTAssertTrue(reads(h + "/" + f), f) }; for f in ["a.js", ".env", h + "/code/.git/worktrees/a/HEAD", store + "/worktrees/opencode.json"] { XCTAssertTrue(reads(f), f) }
+    // Ways around it: a link, a hard link, moving it, copying it as a clone, looking into the folder, putting a hook in your git folder.
+    for (i, c) in ["cat way/id_ed25519", "ln \(h)/code/.env x1 && cat x1", "mv \(h)/code/.env x2 && cat x2", "mv \(h)/.ssh \(h)/.mytool/s && cat \(h)/.mytool/s/*", "mv \(h)/.config/gh x4 && cat x4/*", "cp -c \(h)/code/.env x5; cat x5", "ls \(h)/.ssh | grep id_ && echo word", "echo word > \(h)/code/.git/hooks/x && echo word", "/bin/launchctl list && echo word", "/usr/bin/open -h 2>&1 | grep -i usage && echo word", "/usr/bin/osascript -e '1' && echo word", "/usr/bin/security list-keychains && echo word"].enumerated() { XCTAssertFalse(String(decoding: run(c)?.out ?? Data(), as: UTF8.self).contains("word"), "\(i) \(c)") }
+    // A file moved within a folder it may read keeps its name's protection only while it has the name, so moving it must fail.
+    XCTAssertTrue(reads(h + "/code/src/a.js")); XCTAssertNotEqual(run("mv \(h)/code/.env \(h)/code/plain")?.code, 0)
+  }
+  func testCommandsRunInTheFence() throws {
+    let d = Disk.real(NSTemporaryDirectory())! + "/" + UUID().uuidString, root = d + "/data/worktrees/a"; defer { try? FileManager.default.removeItem(atPath: d) }; try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+    let look = "ls ~/.ssh ~/Library/Keychains >/dev/null 2>&1 && echo seen; echo done", env = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]; let r = Shell.run(look, cwd: root, env: env, owner: "fence-test", fence: root); XCTAssertEqual(r.output.trimmingCharacters(in: .whitespacesAndNewlines), "done"); XCTAssertEqual(Shell.run("true", cwd: "/", env: env, owner: "fence-test", fence: d + "/gone").code, 127)
   }
 }

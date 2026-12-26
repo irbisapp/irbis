@@ -42,9 +42,9 @@ public enum Serve {
 /// One running web server of an agent's copy.
 final class Server {
   let port: Int; private let t: Tracked, lock = NSLock(); private var out = Data()
-  init(_ command: String, cwd: String, env: [String: String], owner: String, port: Int) throws {
+  init(_ command: String, cwd: String, env: [String: String], owner: String, port: Int, fence: String? = nil) throws {
     self.port = port; var e = env; e["PORT"] = String(port); e["HOST"] = "127.0.0.1"; e["BROWSER"] = "none"; e["NO_COLOR"] = "1"; e["FORCE_COLOR"] = "0"; var add: (Data) -> Void = { _ in }
-    t = try Tracked("/bin/zsh", ["-c", command], cwd: cwd, env: e, owner: owner, out: { add($0) }, err: { add($0) }, exit: { _ in }); t.closeInput(); add = { [weak self] d in guard let self else { return }; self.lock.lock(); self.out.append(d); if self.out.count > 60_000 { self.out = Data(self.out.suffix(40_000)) }; self.lock.unlock() }
+    let c = try Fence.wrap(["/bin/zsh", "-c", command], root: fence, also: []); t = try Tracked(c[0], Array(c.dropFirst()), cwd: cwd, env: e, owner: owner, out: { add($0) }, err: { add($0) }, exit: { _ in }); t.closeInput(); add = { [weak self] d in guard let self else { return }; self.lock.lock(); self.out.append(d); if self.out.count > 60_000 { self.out = Data(self.out.suffix(40_000)) }; self.lock.unlock() }
   }
   var tail: String { lock.lock(); defer { lock.unlock() }; return Secrets.redact(String(decoding: out, as: UTF8.self)).components(separatedBy: "\n").suffix(12).joined(separator: "\n") }
   var alive: Bool { !t.exited }

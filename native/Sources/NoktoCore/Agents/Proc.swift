@@ -88,11 +88,11 @@ public final class Tracked {
 /// Runs a shell command as part of a card, with everything it starts.
 public enum Shell {
   public struct Result { public var code: Int32, output: String, timedOut: Bool }
-  /// Blocks. Never call it on the main thread.
-  public static func run(_ cmd: String, cwd: String, env: [String: String], owner: String, shell: String = "/bin/sh", timeout: TimeInterval = 600, started: ((Tracked) -> Void)? = nil) -> Result {
+  /// Blocks. Never call it on the main thread. `fence` is the copy it may not reach out of, see Fence.
+  public static func run(_ cmd: String, cwd: String, env: [String: String], owner: String, shell: String = "/bin/sh", timeout: TimeInterval = 600, fence: String? = nil, started: ((Tracked) -> Void)? = nil) -> Result {
     var e = env; e["CI"] = "1"; e["FORCE_COLOR"] = "0"; e["NO_COLOR"] = "1"; let lock = NSLock(), done = DispatchSemaphore(value: 0); var out = Data(), code: Int32 = 1, late = false
     let add = { (d: Data) in lock.lock(); out.append(d); if out.count > 400_000 { let s = out.suffix(300_000); out = Data(s[(s.firstIndex(of: 10) ?? s.startIndex)...]) }; lock.unlock() }
-    guard let t = try? Tracked(shell, ["-c", cmd], cwd: cwd, env: e, owner: owner, out: add, err: add, exit: { code = $0; done.signal() }) else { return Result(code: 127, output: "This command could not start.", timedOut: false) }
+    guard let c = try? Fence.wrap([shell, "-c", cmd], root: fence, also: []), let t = try? Tracked(c[0], Array(c.dropFirst()), cwd: cwd, env: e, owner: owner, out: add, err: add, exit: { code = $0; done.signal() }) else { return Result(code: 127, output: "This command could not start.", timedOut: false) }
     t.closeInput(); started?(t); if done.wait(timeout: .now() + timeout) == .timedOut { late = true }
     t.stop(); lock.lock(); let s = String(decoding: out, as: UTF8.self); lock.unlock()
     return Result(code: late ? 124 : code, output: s + (late ? "\nNokto stopped this because it ran too long." : ""), timedOut: late)
