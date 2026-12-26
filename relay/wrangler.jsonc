@@ -1,0 +1,17 @@
+{
+	// NOT LIVE. Nothing here is deployed. `npx wrangler dev` runs it on this Mac only.
+	"name": "nokto-phone",
+	"main": "worker.js",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": false,
+	"send_metrics": false,
+	// No logs, of anything.
+	"observability": { "enabled": false },
+	"logpush": false,
+	"vars": { "ORIGIN": "https://phone.noktoterm.xyz" },
+	// The page. Made by build.mjs from the same files the Mac serves over Tailscale.
+	"assets": { "directory": "./public", "not_found_handling": "none" },
+	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+	"ratelimits": [{ "name": "KNOCKS", "namespace_id": "7101", "simple": { "limit": 60, "period": 60 } }]
+}

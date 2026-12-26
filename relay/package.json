@@ -1,0 +1,6 @@
+{
+  "name": "nokto-relay",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": { "wrangler": "4.177.0" }
+}
