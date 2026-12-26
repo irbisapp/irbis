@@ -3,7 +3,10 @@
 	"name": "nokto-phone",
 	"main": "worker.js",
 	"compatibility_date": "2026-12-01",
+	// Only this address: no workers.dev one, and no preview links.
+	"routes": [{ "pattern": "phone.noktoterm.xyz", "custom_domain": true }],
 	"workers_dev": false,
+	"preview_urls": false,
 	"send_metrics": false,
 	// No logs, of anything.
 	"observability": { "enabled": false },
