@@ -158,9 +158,9 @@ import Foundation
   private func push(_ l: Open) {
     guard let d = saved.devices.first(where: { $0.id == l.device }) else { return }; let k = l.key; guard d.ok else { return tell(k, "wait", Self.out(["number": d.number])) }
     let me: [String: Any] = ["mac": Self.mac, "version": version, "passkey": d.key != nil, "push": d.push != nil, "mute": d.mute, "vapid": vapid.publicKey.x963Representation.url64, "projects": projects.map { ["id": Self.short($0), "name": ($0 as NSString).lastPathComponent] }, "models": models.map(Self.model), "model": store.settings.defaultModel ?? store.settings.model ?? ""]
-    let cards = shown, marks = Dictionary(uniqueKeysWithValues: (cards + [l.card.flatMap { manager.card($0) }].compactMap { $0 }).compactMap { c in manager.agents[c.id].flatMap { a in a.card.ask.map { (c.id, manager.mark(a, $0)) } } }.reduce(into: [String: String]()) { $0[$1.0] = $1.1 }.map { $0 }), card = l.card.flatMap { manager.card($0) }, stamp = card.map { self.stamp($0) } ?? "", home = store, folder = card.map { place($0) } ?? ""
+    let cards = shown, marks = Dictionary(uniqueKeysWithValues: (cards + [l.card.flatMap { manager.card($0) }].compactMap { $0 }).compactMap { c in manager.agents[c.id].flatMap { a in a.card.ask.map { (c.id, manager.mark(a, $0)) } } }.reduce(into: [String: String]()) { $0[$1.0] = $1.1 }.map { $0 }), card = l.card.flatMap { manager.card($0) }, stamp = card.map { self.stamp($0) } ?? "", home = store, only = l.card.flatMap { manager.agents[$0] }.flatMap { a in a.card.ask.flatMap { macOnly(a, $0) } }, folder = card.map { place($0) } ?? ""
     Task.detached(priority: .userInitiated) { [weak self] in
-      let a = Self.out(me), b = Self.out(["cards": cards.map { Self.row($0, marks[$0.id]) }]), c = card.map { Self.out(Self.detail($0, home.readLog($0.id), stamp, folder, marks[$0.id])) } ?? (l.card == nil ? nil : Data(#"{"missing":true}"#.utf8))
+      let a = Self.out(me), b = Self.out(["cards": cards.map { Self.row($0, marks[$0.id]) }]), c = card.map { Self.out(Self.detail($0, home.readLog($0.id), stamp, folder, marks[$0.id], only)) } ?? (l.card == nil ? nil : Data(#"{"missing":true}"#.utf8))
       await MainActor.run { guard let self else { return }; self.tell(k, "me", a); self.tell(k, "list", b); if let c { self.tell(k, "card", c) } }
     }
   }
@@ -179,6 +179,9 @@ import Foundation
   private func stamp(_ c: Card) -> String { let r = manager.agents[c.id]?.own.result ?? ""; return String(Self.hash("\(r) \(c.doneAt ?? 0) \(c.state.rawValue)").prefix(16)) }
   private func place(_ c: Card) -> String { (manager.agents[c.id].map { $0.own.base == nil ? $0.own.project : manager.folder($0) } ?? c.project).replacingOccurrences(of: LoginHome.path + "/", with: "~/") }
   nonisolated private static func model(_ m: Model) -> [String: Any] { ["key": m.key, "name": m.name, "logo": m.maker == .other ? "" : m.maker.rawValue + (m.maker == .deepseek ? ".png" : ".svg"), "via": m.via ?? "", "photos": Tools.photos(m)] }
+  /// Why a question is not for the phone. Asked again at every step, never taken from the phone.
+  private func macOnly(_ a: Manager.Agent, _ q: Ask) -> String? { [.permission, .rerun].contains(q.kind) ? Policy.macOnly(q.command, worktree: manager.folder(a)) : q.command.contains("[hidden]") ? "It touches secrets." : nil }
+  private func onMac(_ a: Manager.Agent, _ q: Ask) throws { if let w = macOnly(a, q) { throw No(code: 403, why: "Only on your Mac. " + w, more: ["mac": w]) } }
   nonisolated static func title(_ c: Card) -> String { String((c.request.components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "").prefix(200)) }
   nonisolated static func row(_ c: Card, _ mark: String?) -> [String: Any] {
     let (tone, word) = c.status, group = [.needsMe: "needs", .done: "ready", .failed: "ready", .working: "working", .queued: "working"][c.state] ?? "done"
@@ -186,12 +189,12 @@ import Foundation
     if let s = c.startedAt { o["start"] = s }; if let d = c.decidedAt ?? c.doneAt { o["end"] = d }; if let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "text": a.command.isEmpty ? a.questions.first?.question ?? a.reason ?? "" : a.command] }; return o
   }
   nonisolated private static func runs(_ r: RunFacts?) -> Any { r.map { ["exit": Int($0.exitCode), "late": $0.timedOut] as [String: Any] } ?? NSNull() }
-  nonisolated static func detail(_ c: Card, _ log: [LogLine], _ stamp: String, _ folder: String, _ mark: String?) -> [String: Any] {
-    var o = row(c, mark); o["request"] = c.request; o["stamp"] = stamp; o["folder"] = folder; o["paths"] = c.files.prefix(200).map { ["path": $0.path, "add": $0.additions, "del": $0.deletions] as [String: Any] }; o["summary"] = c.summary ?? ""; o["answer"] = c.answer ?? ""; o["kind"] = c.kind.rawValue; o["conflicts"] = c.conflicts ?? []; o["overlaps"] = c.overlaps; o["notices"] = c.notices + c.checks.warnings + (c.visual == nil ? [] : ["Before and after pictures are on your Mac"])
+  nonisolated static func detail(_ c: Card, _ log: [LogLine], _ stamp: String, _ folder: String, _ mark: String?, _ only: String? = nil) -> [String: Any] {
+    var o = row(c, mark); o["keepOnMac"] = Policy.macOnly(c.files) ?? ""; o["request"] = c.request; o["stamp"] = stamp; o["folder"] = folder; o["paths"] = c.files.prefix(200).map { ["path": $0.path, "add": $0.additions, "del": $0.deletions] as [String: Any] }; o["summary"] = c.summary ?? ""; o["answer"] = c.answer ?? ""; o["kind"] = c.kind.rawValue; o["conflicts"] = c.conflicts ?? []; o["overlaps"] = c.overlaps; o["notices"] = c.notices + c.checks.warnings + (c.visual == nil ? [] : ["Before and after pictures are on your Mac"])
     if let p = c.proof, p.state != .waiting { o["proof"] = ["state": p.state.rawValue, "command": p.command, "note": p.note ?? "", "before": runs(p.before), "after": runs(p.after)] as [String: Any] }
     if c.checks.status != .none || c.checks.note != nil { o["check"] = ["state": c.checks.status.rawValue, "command": c.checks.command ?? "", "note": c.checks.note ?? "", "before": c.checks.failedBefore] as [String: Any] }
     if let f = c.failure { o["failure"] = f.message }
-    if let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "command": a.command, "reason": a.reason ?? "", "risk": a.risk ?? "", "questions": a.questions.map { q in ["question": q.question, "options": q.options.map { ["label": $0.label, "note": $0.description ?? ""] }] as [String: Any] }] as [String: Any] }
+    if let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "command": a.command, "reason": a.reason ?? "", "risk": a.risk ?? "", "mac": only ?? "", "questions": a.questions.map { q in ["question": q.question, "options": q.options.map { ["label": $0.label, "note": $0.description ?? ""] }] as [String: Any] }] as [String: Any] }
     o["chat"] = ChatLine.of(c, log).suffix(150).map { l in var x: [String: Any] = ["k": l.kind.rawValue, "t": String(l.text.prefix(8000))]; if let m = l.mail { x["mail"] = m.rawValue }; if let i = l.id { x["id"] = i }; return x }
     let steps = LogStep.of(log, request: c.request), from = max(0, steps.count - 200); o["steps"] = steps[from...].enumerated().map { n, s in ["n": from + n, "k": "\(s.kind)", "t": String(s.text.prefix(300)), "bad": s.bad, "more": s.more] as [String: Any] }; return o
   }
@@ -243,8 +246,8 @@ import Foundation
     case "/api/ask":
       try once(b, d); guard d.key != nil else { throw No(code: 409, why: "Set up Face ID first.", more: ["passkey": true]) }
       switch s("do") {
-      case "allow": let (_, q) = try waits(id, s("ask")); guard [.permission, .rerun, .site].contains(q.kind) else { throw No(code: 400, why: "There is nothing to allow.") }; return ok(seal(.allow(id, s("ask")), d))
-      case "keep": guard let c = m.card(id) else { throw No(code: 404, why: "This agent is gone.") }; guard c.state == .done, c.kind != .explain else { throw No(code: 409, why: c.state == .kept ? "Already kept." : "Only a finished change can be kept.", more: c.state == .kept ? ["answered": "mac", "when": c.decidedAt ?? 0] : [:]) }; guard stamp(c) == s("stamp") else { throw No(code: 409, why: "The result changed since you looked. Look at it again first.") }; return ok(seal(.keep(id, s("stamp")), d))
+      case "allow": let (a, q) = try waits(id, s("ask")); guard [.permission, .rerun, .site].contains(q.kind) else { throw No(code: 400, why: "There is nothing to allow.") }; try onMac(a, q); return ok(seal(.allow(id, s("ask")), d))
+      case "keep": guard let c = m.card(id) else { throw No(code: 404, why: "This agent is gone.") }; guard c.state == .done, c.kind != .explain else { throw No(code: 409, why: c.state == .kept ? "Already kept." : "Only a finished change can be kept.", more: c.state == .kept ? ["answered": "mac", "when": c.decidedAt ?? 0] : [:]) }; guard stamp(c) == s("stamp") else { throw No(code: 409, why: "The result changed since you looked. Look at it again first.") }; if let w = Policy.macOnly(c.files) { throw No(code: 403, why: "Only on your Mac. " + w, more: ["mac": w]) }; return ok(seal(.keep(id, s("stamp")), d))
       case "start":
         guard let p = projects.first(where: { Self.short($0) == s("project") }) else { throw No(code: 404, why: "Open this project in Nokto on your Mac first.") }; guard let x = models.first(where: { $0.key == s("model") }) else { throw No(code: 409, why: "This agent is not ready on your Mac.") }
         let t = s("text").trimmingCharacters(in: .whitespacesAndNewlines), pics = b["photos"] as? [String] ?? []; guard !t.isEmpty, t.count <= 20_000 else { throw No(code: 400, why: "Say what you want first.") }; guard pics.isEmpty || Tools.photos(x) else { throw No(code: 409, why: "\(x.name) cannot look at photos.") }; _ = try items(pics, d.id, use: false); return ok(seal(.start(p, x, t, pics), d))
@@ -252,8 +255,8 @@ import Foundation
     case "/api/do":
       let deed = try open(s("challenge"), d); guard let k = d.key, let c = Data(url64: s("challenge")), let g = b["signed"] as? [String: String], let id = g["id"], let cl = g["client"], let au = g["auth"], let sg = g["sig"], Passkey.check(.init(id: id, client: cl, auth: au, sig: sg), k, challenge: c, origin: origin, host: look.host) else { throw No(code: 403, why: "Face ID did not match. Nothing was done.") }
       switch deed {
-      case .allow(let id, let ask): let (_, q) = try waits(id, ask); mine[ask] = true; m.decide(id, q.id, .once); return ok()
-      case .keep(let id, let v): guard let c = m.card(id), stamp(c) == v else { throw No(code: 409, why: "The result changed since you looked. Nothing was kept.") }; if let f = try await m.keep(id) { throw No(code: 409, why: "Nothing was changed. These files moved on since the agent started: " + f.joined(separator: ", "), more: ["conflicts": f]) }; return ok()
+      case .allow(let id, let ask): let (a, q) = try waits(id, ask); try onMac(a, q); mine[ask] = true; m.decide(id, q.id, .once); return ok()
+      case .keep(let id, let v): guard let c = m.card(id), stamp(c) == v else { throw No(code: 409, why: "The result changed since you looked. Nothing was kept.") }; if let w = Policy.macOnly(c.files) { throw No(code: 403, why: "Only on your Mac. " + w, more: ["mac": w]) }; if let f = try await m.keep(id) { throw No(code: 409, why: "Nothing was changed. These files moved on since the agent started: " + f.joined(separator: ", "), more: ["conflicts": f]) }; return ok()
       case .start(let p, let x, let t, let pics): let c = try await m.start(project: p, request: t, items: items(pics, d.id, use: true), model: x); return ok(["card": c.id])
       case .passkey: throw No(code: 400, why: "Nokto did not understand that.") }
     case "/api/passkey":

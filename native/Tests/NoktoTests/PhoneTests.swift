@@ -169,6 +169,13 @@ import XCTest
 
   // ---- talking ----
 
+  func testWhatOnlyTheMacMayAllow() async throws {
+    try await open(["notes.txt": "keep me\n"]); let c = try await pair(), f = try await face(c)
+    for cmd in ["rm -rf build", "sudo ls", "cat config/.env.local"] {
+      let id = try await agent("Do it [ask \(cmd)]"); try await state(id, .needsMe); let r = try await ask("/api/ask", once(["do": "allow", "card": id, "ask": mark(id)]), cookie: c); XCTAssertEqual(r.code, 403, cmd); XCTAssertNotNil(r.o["mac"], cmd); XCTAssertEqual(m.card(id)?.state, .needsMe); let d = try await act("deny", c, ["card": id, "ask": mark(id)]); XCTAssertEqual(d.code, 200, d.why); try await state(id, .done)
+    }
+    let id = try await agent("Do it [rm notes.txt]"); try await state(id, .done); let live = try await card(id, c), r = try await ask("/api/ask", once(["do": "keep", "card": id, "stamp": live["stamp"] ?? ""]), cookie: c); XCTAssertEqual(r.code, 403, r.why); XCTAssertNotNil(r.o["mac"]); XCTAssertTrue(Disk.has(dir + "/notes.txt")); XCTAssertFalse((live["keepOnMac"] as? String ?? "").isEmpty); _ = f
+  }
   func testMessagesWaitGoOnceAndAllowNothing() async throws {
     try await open(); let c = try await pair(), id = try await agent("First [say Working on it] [sleep 1500] [write a.txt one]"); try await until { self.m.agents[id]?.run != nil }
     let msg: [String: Any] = ["n": UUID().uuidString, "at": clock.timeIntervalSince1970, "card": id, "text": "Then [write b.txt two]"]; var r = try await ask("/api/send", msg, cookie: c); XCTAssertEqual(r.o["mail"] as? String, "queued", r.why); r = try await ask("/api/send", msg, cookie: c); XCTAssertEqual(r.o["again"] as? Bool, true); XCTAssertEqual(m.card(id)?.outbox?.count, 1, "never twice"); let l = try await chat(id, c); XCTAssertEqual(l.last, "you queued: Then [write b.txt two]"); XCTAssertTrue(l.contains("agent -: Working on it"), "\(l)")
