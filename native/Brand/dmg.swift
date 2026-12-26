@@ -2,29 +2,30 @@
 import AppKit
 import CoreText
 for f in ["Geist-Regular", "Geist-Medium"] { CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: "Resources/\(f).ttf") as CFURL, .process, nil) }
-let W = 660.0, H = 420.0, out = CommandLine.arguments[1], left = 190.0, right = 470.0, mid = 208.0, side = 172.0
+// Taller than the window: it stays black under the last line whatever Finder shows there.
+let W = 660.0, H = 520.0, out = CommandLine.arguments[1], left = 190.0, right = 470.0, mid = 236.0, side = 172.0
 func white(_ a: Double) -> NSColor { NSColor(srgbRed: 1, green: 1, blue: 1, alpha: a) }
-let ink = NSColor(srgbRed: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF5 / 255, alpha: 1), dim = NSColor(srgbRed: 0xA0 / 255, green: 0xA0 / 255, blue: 0xA0 / 255, alpha: 1)
+let ink = NSColor(srgbRed: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF5 / 255, alpha: 1)
 func words(_ s: String, _ size: Double, _ c: NSColor, _ y: Double, medium: Bool = false) { let t = NSAttributedString(string: s, attributes: [.font: NSFont(name: medium ? "Geist-Medium" : "Geist-Regular", size: size)!, .foregroundColor: c]), w = t.size().width; t.draw(at: NSPoint(x: (W - w) / 2, y: y)) }
 /// The two opposite round corners of the app icon.
 func corners(_ r: NSRect, _ k: Double, _ n: Double) {
-  let p = NSBezierPath(); p.lineWidth = 3; p.lineCapStyle = .round
+  let p = NSBezierPath(); p.lineWidth = 4; p.lineCapStyle = .butt
   p.move(to: NSPoint(x: r.minX, y: r.minY + n)); p.appendArc(from: NSPoint(x: r.minX, y: r.minY), to: NSPoint(x: r.minX + n, y: r.minY), radius: k); p.line(to: NSPoint(x: r.minX + n, y: r.minY))
   p.move(to: NSPoint(x: r.maxX, y: r.maxY - n)); p.appendArc(from: NSPoint(x: r.maxX, y: r.maxY), to: NSPoint(x: r.maxX - n, y: r.maxY), radius: k); p.line(to: NSPoint(x: r.maxX - n, y: r.maxY)); ink.setStroke(); p.stroke()
 }
 func draw() {
   NSColor.black.setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
-  let logo = NSImage(contentsOf: URL(fileURLWithPath: "Resources/brand/wordmark.svg"))!, lw = 148.0, lh = lw * logo.size.height / logo.size.width
-  logo.draw(in: NSRect(x: (W - lw) / 2, y: 44, width: lw, height: lh), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+  let logo = NSImage(contentsOf: URL(fileURLWithPath: "Resources/brand/wordmark.svg"))!, lh = 26.0, lw = lh * logo.size.width / logo.size.height
+  logo.draw(in: NSRect(x: (W - lw) / 2, y: 72, width: lw, height: lh), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
   for x in [left, right] {
     let r = NSRect(x: x - side / 2, y: mid - 84, width: side, height: side); white(0.07).setFill(); NSBezierPath(roundedRect: r, xRadius: 20, yRadius: 20).fill()
-    // Finder writes the name in black or in white, as macOS is set to light or dark. Both can be read on this gray.
-    let n = x == left ? 88.0 : 104.0; NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1).setFill(); NSBezierPath(roundedRect: NSRect(x: x - n / 2, y: mid + 54, width: n, height: 22), xRadius: 11, yRadius: 11).fill()
+    // Finder writes the names in black, in light and in dark mode, because there is a picture behind them. On the dark box nobody could read that.
+    let n = x == left ? 84.0 : 100.0; NSColor(srgbRed: 0xDC / 255, green: 0xDC / 255, blue: 0xDE / 255, alpha: 1).setFill(); NSBezierPath(roundedRect: NSRect(x: x - n / 2, y: mid + 55, width: n, height: 22), xRadius: 11, yRadius: 11).fill()
   }
   corners(NSRect(x: right - side / 2, y: mid - 84, width: side, height: side).insetBy(dx: -7, dy: -7), 25, 46)
-  let a = NSBezierPath(); a.lineWidth = 3; a.lineCapStyle = .round; a.lineJoinStyle = .round; let c = (left + right) / 2, y = mid + 2
-  a.move(to: NSPoint(x: c - 24, y: y)); a.line(to: NSPoint(x: c + 20, y: y)); a.move(to: NSPoint(x: c + 8, y: y - 12)); a.line(to: NSPoint(x: c + 20, y: y)); a.line(to: NSPoint(x: c + 8, y: y + 12)); ink.setStroke(); a.stroke()
-  words("Drag Nokto into Applications", 15, ink, 328, medium: true); words("If macOS blocks it the first time: System Settings, Privacy & Security, Open Anyway", 11.5, dim, 356)
+  let a = NSBezierPath(); a.lineWidth = 4; a.lineCapStyle = .butt; a.lineJoinStyle = .miter; let c = (left + right) / 2, y = mid + 2
+  a.move(to: NSPoint(x: c - 24, y: y)); a.line(to: NSPoint(x: c + 20, y: y)); a.move(to: NSPoint(x: c + 9, y: y - 13)); a.line(to: NSPoint(x: c + 22, y: y)); a.line(to: NSPoint(x: c + 9, y: y + 13)); ink.setStroke(); a.stroke()
+  words("Drag Nokto into Applications", 15, ink, 356, medium: true)
 }
 var parts: [String] = []
 for k in [1, 2] {
