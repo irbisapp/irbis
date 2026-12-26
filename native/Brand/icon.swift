@@ -1,4 +1,4 @@
-// Makes Resources/AppIcon.icns, for macOS before 26, from the drawing in NOKTO_SPEC.md section 10. Newer ones use Brand/AppIcon.icon. Usage: swift Brand/icon.swift   (from the native folder)
+// Makes Resources/AppIcon.icns, for macOS before 26, from the drawing. Newer ones use Brand/AppIcon.icon. Usage: swift Brand/icon.swift   (from the native folder)
 import AppKit
 func svg(_ line: Double) -> String { ##"<svg viewBox="0 0 100 100" width="1000" height="1000" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="23" fill="#000"/><path d="M29 58V41a12 12 0 0 1 12-12h17M71 42v17a12 12 0 0 1-12 12H42" fill="none" stroke="#F5F5F5" stroke-width="\##(line)"/><rect x="44" y="41" width="12" height="18" fill="#F5F5F5"/></svg>"## }
 let set = NSTemporaryDirectory() + "nokto-\(getpid()).iconset"; try! FileManager.default.createDirectory(atPath: set, withIntermediateDirectories: true)

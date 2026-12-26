@@ -2,7 +2,7 @@
 
 Every click is an agent. Point at something, say what you want, and it becomes its own agent. Review results as cards.
 
-**Status:** the real app is native Swift, in `native/`. The Electron app in `src/` was the prototype and is finished. See `PROGRESS.md`.
+**Status:** the real app is native Swift, in `native/`. The Electron app in `src/` was the prototype and is finished.
 
 ## Get the app
 
