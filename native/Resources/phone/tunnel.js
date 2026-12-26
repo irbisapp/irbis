@@ -35,11 +35,20 @@ const Tunnel = (() => {
 const Relay = (() => {
   const { cat, u8, enc, dec } = Tunnel, from = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), PIECE = Tunnel.MOST - 21, four = n => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n); return b }, int = b => new DataView(b.buffer, b.byteOffset).getUint32(0)
   let who = null, line = null, last = 0
-  // The phone's own key lives in the Home Screen app's storage. The browser never hands out its private half, not even to this page.
+  // The phone's own key lives in the Home Screen app's storage. Safari cannot store this kind of key: it reads back as null (seen on iOS 27.3).
+  // So it is stored locked with an AES key, which Safari can store and never hands out.
   const shelf = (mode, f) => new Promise((ok, no) => { const r = indexedDB.open('nokto', 1); r.onupgradeneeded = () => r.result.createObjectStore('keys'); r.onerror = () => no(r.error); r.onsuccess = () => { const d = r.result, t = d.transaction('keys', mode), q = f(t.objectStore('keys')); t.oncomplete = () => { d.close(); ok(q.result) }; t.onerror = t.onabort = () => { d.close(); no(t.error) } } })
-  const use = async (mac, room, keep) => { close(); const pair = await Tunnel.pair(); who = { pair, mine: u8(await Tunnel.C.exportKey('raw', pair.publicKey)), mac, room }; if (keep) { await shelf('readwrite', s => s.put(who, 'me')); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}) } }
+  const use = async (mac, room, keep) => {
+    close(); const { C } = Tunnel, pair = await C.generateKey({ name: 'X25519' }, !!keep, ['deriveBits']), mine = u8(await C.exportKey('raw', pair.publicKey)); if (!keep) { who = { pair, mine, mac, room }; return }
+    const lock = await C.generateKey({ name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey']), iv = crypto.getRandomValues(new Uint8Array(12)), box = u8(await C.wrapKey('pkcs8', pair.privateKey, lock, { name: 'AES-GCM', iv })); await shelf('readwrite', s => s.put({ lock, iv, box, mine, mac, room }, 'me'))
+    // Read back before the code is used up, so a phone that cannot keep its key says so now, not the next time it opens.
+    if (!await load(mac, room)) throw new Error('This iPhone could not keep its key. Nothing was paired.'); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {})
+  }
   /// The key from last time, if it is for this Mac.
-  const load = async (mac, room) => { const w = await shelf('readonly', s => s.get('me')).catch(() => null); if (!w || (mac && (w.mac !== mac || w.room !== room))) return false; who = w; return true }
+  const load = async (mac, room) => {
+    try { const w = await shelf('readonly', s => s.get('me')); if (!w || !w.lock || (mac && (w.mac !== mac || w.room !== room))) return false
+      who = { pair: { privateKey: await Tunnel.C.unwrapKey('pkcs8', w.box, w.lock, { name: 'AES-GCM', iv: w.iv }, { name: 'X25519' }, false, ['deriveBits']) }, mine: w.mine, mac: w.mac, room: w.room }; return true } catch { return false }
+  }
   const forget = () => { close(); who = null; return shelf('readwrite', s => s.delete('me')).catch(() => {}) }
 
   class Line {
