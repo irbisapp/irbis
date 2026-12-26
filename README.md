@@ -6,12 +6,18 @@ Every click is an agent. Point at something, say what you want, and it becomes i
 
 ## Get the app
 
-Needs an Apple Silicon Mac with macOS 14 or later, git, and Claude Code (`claude auth login`) or Codex (`codex login`) signed in.
+**[Download Nokto](https://github.com/nokto-app/nokto/releases/latest)**, open the disk image and drag Nokto to Applications.
+
+The app is not signed with an Apple Developer account yet, so macOS blocks it the first time. Open it once, close the warning, then go to System Settings, Privacy & Security, and press **Open Anyway**.
+
+You need an Apple Silicon Mac with macOS 14 or later, git, and at least one agent, installed and signed in: Claude Code, Codex, OpenCode, GitHub Copilot, Cursor or Antigravity. Nokto finds them by itself.
+
+### Build it yourself
+
+Needs Xcode.
 
 - `native/build.sh` makes `native/build/Nokto.app`
-- `native/dmg.sh` makes a disk image to share. Open it and drag Nokto to Applications
-
-The app is not signed by Apple yet, so another Mac blocks it at first. Open it once, then go to System Settings, Privacy & Security, and press Open Anyway.
+- `native/dmg.sh` makes the disk image
 
 `nokto folder` opens a folder. It works in Nokto's own terminals. For other terminals, link it once: `ln -s /Applications/Nokto.app/Contents/Resources/bin/nokto /usr/local/bin/nokto`.
 
@@ -76,3 +82,7 @@ Logos only label the model that is running. No company made or endorses Nokto.
 | DeepSeek | deepseek.com favicon, converted to PNG |
 | MiniMax | github.com/MiniMax-AI/MiniMax-01, figures/minimax.svg |
 | Copilot, Cursor, OpenCode, Antigravity and other added agents | cdn.agentclientprotocol.com, the official ACP registry. One color each, drawn in light gray |
+
+## License
+
+[MIT](LICENSE). The logos belong to their owners. Ghostty's terminal engine (MIT), the Geist and Saira fonts (OFL) and Lucide icons (ISC) keep their own licenses, which come with the app.
