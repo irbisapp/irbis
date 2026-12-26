@@ -7,7 +7,7 @@ import type { Store } from './store'
 
 const LOCKS = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'Cargo.lock', 'poetry.lock', 'uv.lock', 'Pipfile.lock', 'requirements.txt', 'Gemfile.lock', 'go.sum', 'composer.lock']
 
-/** Records each command run in a Cue terminal, for the "What changed?". Never blocks the shell. */
+/** Records each command run in a Cue terminal, for the "What changed?" timeline. Never blocks the shell. */
 export class History {
   private open = new Map<string, Promise<number | null>>()
   constructor(private store: Store) {}

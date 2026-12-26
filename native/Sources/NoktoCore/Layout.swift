@@ -36,7 +36,7 @@ public struct Tabs: Codable, Equatable {
   var sound: Bool { let ids = list.flatMap { $0.root.leaves.map(\.id) }; return !list.isEmpty && Set(ids).count == ids.count && Set(list.map(\.id)).count == list.count && list.first { $0.id == active }?.root.leaves.contains { $0.id == pane } == true }
 }
 
-/// Every command run in a Nokto terminal, for the "What changed?". It stays on this Mac, and likely secrets are hidden.
+/// Every command run in a Nokto terminal, for the "What changed?" timeline. It stays on this Mac, and likely secrets are hidden.
 public final class History {
   public struct Row: Codable, Equatable { public var command: String, cwd: String, startedAt: Double, endedAt: Double?, exit: Int32?, commit: String?, lock: String? }
   private let file: String, work = DispatchQueue(label: "nokto.history", qos: .utility); private var open: [String: Row] = [:]
