@@ -58,6 +58,13 @@ enum T {
   }
 }
 extension NSImage { func at(_ x: CGFloat, _ y: CGFloat) { draw(in: NSRect(x: x, y: y, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) } }
+extension NSRect {
+  /// What is left of it, in up to four pieces, when `o` lies on top.
+  func without(_ o: NSRect) -> [NSRect] {
+    let c = intersection(o); guard !c.isEmpty else { return [self] }
+    return [NSRect(x: minX, y: minY, width: width, height: c.minY - minY), NSRect(x: minX, y: c.maxY, width: width, height: maxY - c.maxY), NSRect(x: minX, y: c.minY, width: c.minX - minX, height: c.height), NSRect(x: c.maxX, y: c.minY, width: maxX - c.maxX, height: c.height)].filter { $0.width > 0 && $0.height > 0 }
+  }
+}
 extension NSRect { var path: NSBezierPath { NSBezierPath(rect: self) }; func round(_ r: CGFloat) -> NSBezierPath { let k = min(r, height / 2, width / 2); return NSBezierPath(roundedRect: self, xRadius: k, yRadius: k) } }
 
 /// A flipped view with its own layer that draws only when told to.

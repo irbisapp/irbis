@@ -132,6 +132,14 @@ final class RulesTests: XCTestCase {
   func testFindsAgentsOnThisMac() {
     let l = Added.found { ["opencode", "agy"].contains($0) ? "/b/\($0)" : nil }; XCTAssertEqual(l.map(\.id), ["opencode", "antigravity-acp"]); XCTAssertEqual(l[0].command, ["/b/opencode", "acp"]); XCTAssertTrue(l.allSatisfy { Tools.tested.contains($0.tool) }); XCTAssertTrue(Added.found { _ in nil }.isEmpty)
   }
+  func testStepsFromALog() {
+    func l(_ k: LogLine.Kind, _ t: String) -> LogLine { LogLine(at: 0, kind: k, text: t) }
+    let s = LogStep.of([l(.info, "Nokto is running again: npm test"), l(.error, "1 failed\nExit code 1"), l(.you, "Fix this error"), l(.tool, "Read a.js"), l(.tool, "Read b.js"), l(.output, "text of b"), l(.tool, "Edit a.js"), l(.tool, "$ npm test"), l(.info, "Allowed: npm test"), l(.output, "ok"), l(.info, "Allowed: ls"), l(.tool, "ls"), l(.text, "I **fixed** `a.js`."), l(.info, "Nokto is checking: npm test"), l(.output, "Exit code 0"), l(.info, "Allowed: rm x")], request: "Fix this error")
+    XCTAssertEqual(s.map(\.kind), [.check, .read, .edit, .run, .run, .said, .check, .note]); XCTAssertEqual(s.map(\.text), ["npm test", "Read 2 files", "Edit a.js", "npm test", "ls", "I fixed a.js.", "npm test", "Allowed: rm x"])
+    XCTAssertTrue(s[0].bad); XCTAssertEqual(s[1].out.map(\.text), ["a.js", "b.js", "text of b"]); XCTAssertTrue(s[3].allowed); XCTAssertEqual(s[3].out.map(\.text), ["ok"]); XCTAssertTrue(s[4].allowed); XCTAssertFalse(s[5].more); XCTAssertFalse(s[6].bad)
+    XCTAssertEqual(LogStep.of([l(.you, "Go"), l(.text, "First\nSecond")], request: "Go").map(\.kind), [.said], "the title already says it"); XCTAssertTrue(LogStep.of([l(.text, "First\nSecond")])[0].more)
+    XCTAssertEqual(LogStep.of([l(.you, "Go"), l(.you, "Go")], request: "Go").map(\.kind), [.you], "asked again later"); XCTAssertEqual(LogStep.of([l(.error, "It crashed")]).map(\.bad), [true], "an error is never lost"); XCTAssertEqual(LogStep.of([l(.tool, "$ x"), l(.text, "Hm"), l(.error, "It crashed")]).map(\.kind), [.run, .said, .note]); XCTAssertEqual(LogStep.of([]), [])
+  }
   func testAcpModes() {
     let s = { (now: String, l: [String]) -> [String: Any] in ["modes": ["currentModeId": now, "availableModes": l.map { ["id": $0, "name": $0] }]] }
     XCTAssertEqual(Acp.mode(s("default", ["default", "yolo"]), readOnly: false), .keep); XCTAssertEqual(Acp.mode(s("yolo", ["yolo", "default"]), readOnly: false), .set("default")); XCTAssertEqual(Acp.mode(s("yolo", ["yolo"]), readOnly: false), .unsafe); XCTAssertEqual(Acp.mode(s("default", ["default", "plan"]), readOnly: true), .set("plan")); XCTAssertEqual(Acp.mode([:], readOnly: true), .keep)

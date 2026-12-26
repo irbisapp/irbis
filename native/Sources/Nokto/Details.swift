@@ -12,6 +12,7 @@ final class Clock: Pane {
 final class Head: Pane {
   private(set) var c: Card?; private let manager: Manager
   private var parts: [(NSAttributedString, NSRect)] = [], boxes: [(NSRect, NSColor)] = [], dots: [(NSColor, CGFloat, CGFloat)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], links: [(NSRect, Details.What)] = [], kids: [NSView] = [], over: Int?, answers: [String: String] = [:], fields: [(String, Field)] = []
+  private var corners: [NSRect] = [], more = false; private func short(_ n: Int) -> String { n < 1000 ? "\(n)" : n < 1_000_000 ? "\(n / 1000)k" : String(format: "%.1fM", Double(n) / 1e6) }
   var waiting = false, redo: () -> Void = {}, act: (@escaping @MainActor () async throws -> Void) -> Void = { _ in }, open: (Details.What) -> Void = { _ in }
   init(_ m: Manager) { manager = m; super.init(); setAccessibilityElement(true); setAccessibilityRole(.group) }
   required init?(coder: NSCoder) { fatalError() }
@@ -32,34 +33,38 @@ final class Head: Pane {
   }
   /// Lays everything out and returns the height. Text you are typing survives.
   func build(_ n: Card, _ w: CGFloat) -> CGFloat {
-    if n.id != c?.id || n.ask?.id != c?.ask?.id { answers = [:]; fields.forEach { $0.1.removeFromSuperview() }; fields = [] }; c = n; let c = n
-    parts = []; shots = []; boxes = []; dots = []; pics = []; links = []; over = nil; kids.forEach { $0.removeFromSuperview() }; kids = []; let m = manager, id = c.id, L: CGFloat = 16, W = w - 32; var y: CGFloat = 4; let (_, word) = c.look, settled = c.group == .settled
+    if n.id != c?.id || n.ask?.id != c?.ask?.id { answers = [:]; fields.forEach { $0.1.removeFromSuperview() }; fields = [] }; if n.id != c?.id { more = false }; c = n; let c = n
+    parts = []; shots = []; boxes = []; dots = []; pics = []; links = []; corners = []; over = nil; kids.forEach { $0.removeFromSuperview() }; kids = []; let m = manager, id = c.id, L: CGFloat = 16, W = w - 32; var y: CGFloat = 4; let (_, word) = c.look, settled = c.group == .settled
     func gap() { y += 8 }
     func text(_ s: NSAttributedString, max: CGFloat = 1e4, x: CGFloat = 16, w: CGFloat? = nil) { let v = w ?? W, h = min(max, T.size(s, v).height); parts.append((s, NSRect(x: x, y: y, width: v, height: h))); y += h }
     func small(_ s: String, _ col: NSColor = T.dim) { gap(); text(T.str(s, T.ui(12), col, line: 16, wrap: true)) }
     func title(_ s: String) { y += 16; text(T.str(s, T.ui(12), T.dim, line: 16)) }
     func code(_ s: String) { gap(); let t = T.str(s, T.mono(), T.text, line: 18, wrap: true, chars: true), h = min(234, T.size(t, W - 24).height); boxes.append((NSRect(x: L, y: y, width: W, height: h + 16), T.sunk)); parts.append((t, NSRect(x: L + 12, y: y + 8, width: W - 24, height: h))); y += h + 16 }
     func row(_ b: [Button]) { guard !b.isEmpty else { return }; y += 12; let edge = b[0].look == .main ? L : L - 10; var x = edge; for v in b { let s = v.wanted, bw = min(s.width, W); if x > edge, x + bw > L + W { x = L - 10; y += 30 }; v.frame = NSRect(x: x, y: y, width: bw, height: s.height); v.enabled = !waiting; addSubview(v); kids.append(v); x += bw + 2 }; y += 28 }
-    func dot(_ col: NSColor, _ s: String, _ x: CGFloat) -> CGFloat { dots.append((col, x, y + 7)); let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; parts.append((t, NSRect(x: x + 12, y: y, width: tw, height: 20))); return x + 12 + tw }
 
-    if let i = T.icon(c.kind.icon, T.dim) { pics.append((i, L, y + 2)) }; text(T.str(c.redirects.last ?? c.request, T.ui(14), T.text, wrap: true), max: 200, x: L + 24, w: W - 24)
-    if !c.redirects.isEmpty { y += 2; text(T.str("First asked: \(c.request)", T.ui(12), T.dim, line: 16, wrap: true), max: 48, x: L + 24, w: W - 24) }; gap()
-    if let i = T.logo(c.model, 14) { pics.append((i, L + 1, y + 1)) }; let name = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text, line: 16)); if let v = c.model.via { name.append(T.str("  via \(v)\(m.store.settings.experimental(c.model.tool) ? ", experimental" : "")", T.ui(11), T.dim, line: 16)) }; text(name, x: L + 24, w: W - 24)
+    // What you asked for, then who does it.
+    y = 8; text(T.str(c.redirects.last ?? c.request, T.ui(17, medium: true), T.text, line: 24, wrap: true), max: 96); y += 6
+    let going = [.queued, .working, .needsMe].contains(c.state) || c.near == true && !settled; var room = W; if going { let v = Button("Budget", .ghost) { [unowned self] in budgets(c) }; v.toolTip = "Change how many tokens this agent may use"; let s = v.wanted; v.frame = NSRect(x: L + W - s.width + 8, y: y - 2, width: s.width, height: 24); v.enabled = !waiting; addSubview(v); kids.append(v); room -= s.width }
+    if let i = T.logo(c.model, 14) { pics.append((i, L, y + 3)) }; let who = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text)); if let v = c.model.via { who.append(T.str("  via \(v)\(m.store.settings.experimental(c.model.tool) ? ", experimental" : "")", T.ui(12), T.dim)) }
+    if let u = c.usage, u.total > 0 { let b = c.budget ?? 0; who.append(T.str("   \(short(u.total))" + (b > 0 && going ? " of \(Budget.name(b))" : "") + " tokens", T.ui(12), c.near == true && !settled ? T.orange : T.quiet)) }
+    parts.append((who, NSRect(x: L + 22, y: y, width: room - 22, height: 20))); y += 22
+
+    // What came of it, in the agent's words. Long ones open on a click.
+    if let s = c.summary, c.state != .working, c.state != .needsMe, c.answer == nil { y += 10; let r = rich(s), h = T.size(r, W).height; text(r, max: more ? 1200 : 60); if h > 60 { y += 4; let b = Button(more ? "Show less" : "Show more", .ghost) { [unowned self] in more.toggle(); redo() }; b.frame = NSRect(x: L - 8, y: y, width: b.wanted.width, height: 24); addSubview(b); kids.append(b); y += 24 } }
+    if let a = c.answer { y += 12; let r = rich(a), h = T.size(r, W).height; text(r, max: 2400); if h > 2400 { small("The activity below has the rest.") } }
 
     switch c.state {
     case .queued: small(c.notices.contains("Paused when Nokto closed") ? "Paused when Nokto closed" : c.hold.map(\.why) ?? "Number \(c.position ?? 1) in the queue" + (c.waitsForMemory == true ? ". Waiting because this Mac is low on memory" : ""))
-    case .working: if let a = c.action { gap(); parts.append((T.str(a.components(separatedBy: "\n")[0], T.mono(), T.dim), NSRect(x: L, y: y, width: W, height: 20))); y += 20 }
+    case .working: break // the activity below shows it
     case .needsMe: if let a = c.ask { ask(a) }
-    case .failed: if let f = c.failure { gap(); text(T.str(f.message, T.ui(), T.text, wrap: true)); if let o = f.output, !o.isEmpty { code(o.components(separatedBy: "\n").suffix(10).joined(separator: "\n")) } }
+    case .failed: if let f = c.failure { gap(); text(T.str(f.message, T.ui(), T.text, wrap: true)); if let o = f.output, !o.isEmpty { code(o.components(separatedBy: "\n").suffix(6).joined(separator: "\n")) } }
     case .done, .kept, .tossed: break }
     if let f = c.conflicts, c.state == .done { small("Nothing was changed. These files moved on since the agent started: \(f.joined(separator: ", "))", T.orange) }
     if !c.overlaps.isEmpty { let n = c.overlaps.count; small("Another agent also edits " + c.overlaps.prefix(3).joined(separator: ", ") + (n > 3 ? " and \(n - 3) more" : ""), T.orange) }
 
-    if let p = c.proof, p.state != .waiting, c.state != .queued { title("Proof"); proof(p) }
+    if let p = c.proof, p.state != .waiting, c.state != .queued { proof(p) }
     if let v = c.visual, c.state != .queued { title("On the page"); visual(v) }
-    if [.done, .kept, .tossed].contains(c.state), c.kind != .explain { let k = c.checks; if c.proof == nil || k.status != .none { title("Check"); y += 4; let top = y, x = dot(k.status == .passed ? T.green : k.status == .failed ? T.red : T.gray, k.status == .none ? "Not verified" : "Exit \(k.exitCode ?? 0)", L) + 8; let t = k.command.map { T.str($0, T.mono(11), T.dim, line: 20, wrap: true) } ?? T.str(k.note ?? "", T.ui(12), T.dim, line: 20, wrap: true); text(t, x: x, w: L + W - x); y = max(y, top + 20); if k.failedBefore { text(T.str("Also failed before this change", T.ui(12), T.dim, line: 16)) }; if k.command != nil { links.append((NSRect(x: L, y: top, width: W, height: y - top), .check(id))) } } }
-    if let s = c.summary, c.state != .working, c.state != .needsMe { title("Summary"); y += 4; text(rich(s), max: 1200) }
-    if let a = c.answer { title("Answer"); y += 4; let r = rich(a), h = T.size(r, W).height; text(r, max: 2400); if h > 2400 { small("The log below has the rest.") } }
+    if [.done, .kept, .tossed].contains(c.state), c.kind != .explain { let k = c.checks; if c.proof == nil || k.status != .none { check(k) } }
     if !c.files.isEmpty, c.state == .working || c.state == .needsMe { title("Changed so far"); y += 4; for f in c.files.prefix(12) { if let i = T.icon(FileIcon.name(f.path), T.gray) { pics.append((i, L, y + 2)) }; parts.append((T.str(f.path, T.ui(), T.dim), NSRect(x: L + 24, y: y, width: W - 24, height: 20))); y += 22 }; if c.files.count > 12 { small("and \(c.files.count - 12) more") } }
     for s in c.checks.warnings { small(s, T.orange) }
     if !settled {
@@ -68,19 +73,34 @@ final class Head: Pane {
     }
     if let f = c.usage?.full, f >= 0.7, c.session != nil, c.kind != .explain, c.state == .done || c.ask?.paused == true {
       small("Its memory is \(percent(f)!) full. Before more work, compact it, or start fresh with a short summary.", T.orange); row((c.model.maker == .claude && c.model.via == nil ? [Button("Compact") { [unowned self] in act { try await m.compact(id) } }] : []) + [Button("Start fresh") { [unowned self] in act { try m.freshSession(id) } }]) }
-    if let u = c.usage, u.total > 0 || c.state == .queued || c.state == .working {
-      let b = c.budget ?? 0; small("\(u.total.formatted(.number.locale(Locale(identifier: "en_US")))) tokens" + (b > 0 ? " of \(Budget.name(b))" : ""), c.near == true && !settled ? T.orange : T.dim)
-      if !settled { let v = Button("Budget", .ghost) { [unowned self] in budgets(c) }; v.toolTip = "Change how many tokens this agent may use"; let s = v.wanted; v.frame = NSRect(x: L + W - s.width + 8, y: y - 20, width: s.width, height: 24); v.enabled = !waiting; addSubview(v); kids.append(v) } }; y += 12
+    y += 8
 
     func field(_ f: Field) { boxes.append((NSRect(x: L, y: y, width: W, height: 32), T.white(0.07))); f.frame = NSRect(x: L + 8, y: y + 7, width: W - 16, height: 18); if f.superview == nil { addSubview(f) }; y += 32 }
+    /// Two tiles, before and after, and the command that shows it. The corners of the app icon frame what is proven.
     func proof(_ p: Proof) {
-      y += 6; let top = y; y += 8; parts.append((T.str(p.command, T.mono(), T.dim), NSRect(x: L + 12, y: y, width: W - 24, height: 20))); y += 20
-      if p.before != nil || p.state == .before {
-        y += 4; var x = L + 12; func run(_ n: String, _ r: RunFacts?, _ bad: Bool) { let t = T.str(n, T.ui(12), T.dim), tw = t.size().width.rounded(.up) + 1; parts.append((t, NSRect(x: x, y: y, width: tw, height: 20))); x = dot(r == nil ? T.gray : bad ? T.red : T.green, r == nil ? "Running" : r!.timedOut ? "Too long" : "Exit \(r!.exitCode)", x + tw + 6) + 24 }
-        run("Before", p.before, p.before?.exitCode != 0 || p.state != .notReproduced); if p.after != nil || p.state == .after { run("After", p.after, p.state != .fixed) }; y += 20
+      y += 16; let top = y, gap: CGFloat = 32, tw = ((W - gap) / 2).rounded(.down), th: CGFloat = 64
+      func tile(_ n: String, _ r: RunFacts?, _ bad: Bool, _ on: Bool, _ x: CGFloat) {
+        let box = NSRect(x: x, y: top, width: tw, height: th); boxes.append((box, T.white(on ? 0.06 : 0.03))); parts.append((T.str(n, T.ui(12), T.dim, line: 16), NSRect(x: x + 12, y: top + 10, width: tw - 24, height: 16)))
+        if let r { let e = T.str(r.timedOut ? "" : "Exit \(r.exitCode)", T.mono(11), T.quiet, line: 16), ew = e.size().width.rounded(.up) + 1; if ew + 60 < tw { parts.append((e, NSRect(x: x + tw - 12 - ew, y: top + 10, width: ew, height: 16))) } }
+        let tone = r == nil ? T.gray : bad ? T.red : T.green; if r != nil, let i = T.icon(bad ? "x" : "check", tone, 18) { pics.append((i, x + 10, top + 34)) }
+        parts.append((T.str(r == nil ? (on ? "Running" : "Not yet") : r!.timedOut ? "Too long" : bad ? "Fails" : "Passes", T.ui(15, medium: true), tone), NSRect(x: x + (r == nil ? 12 : 34), y: top + 33, width: tw - 40, height: 20)))
       }
-      if let n = p.note { y += 4; let t = T.str(p.state == .notReproduced ? "Couldn't reproduce. \(n)" : n, T.ui(12), p.state == .notReproduced ? T.orange : T.dim, line: 16, wrap: true); text(t, x: L + 12, w: W - 24) }
-      y += 8; let r = NSRect(x: L, y: top, width: W, height: y - top); boxes.append((r, T.white(0.05))); if p.before != nil { links.append((r, .proof(id))) }
+      tile("Before", p.before, p.before?.exitCode != 0 || p.state != .notReproduced, p.before != nil || p.state == .before, L); tile("After", p.after, p.state != .fixed, p.after != nil || p.state == .after, L + tw + gap)
+      if let i = T.icon("arrow-right", T.dim) { pics.append((i, L + tw + (gap - 16) / 2, top + (th - 16) / 2)) }; if p.state == .fixed { corners.append(NSRect(x: L + tw + gap, y: top, width: tw, height: th)) }
+      y += th + 4; line("terminal", T.dim, p.command, "", p.before == nil ? nil : .proof(id))
+      if let n = p.note { let t = T.str(p.state == .notReproduced ? "Couldn't reproduce. \(n)" : n, T.ui(12), p.state == .notReproduced ? T.orange : T.dim, line: 16, wrap: true); text(t); y += 4 }
+    }
+    /// One line with a command in it. A click shows what it printed.
+    func line(_ icon: String, _ tone: NSColor, _ s: String, _ end: String, _ to: Details.What?) {
+      let r = NSRect(x: L - 8, y: y, width: W + 16, height: 28); if let i = T.icon(icon, tone, 14) { pics.append((i, L, y + 7)) }; var right = L + W; if let to { links.append((r, to)); if let i = T.icon("chevron-right", T.quiet, 12) { pics.append((i, right - 10, y + 8)) }; right -= 18 }
+      if !end.isEmpty { let e = T.str(end, T.ui(12), T.dim), ew = e.size().width.rounded(.up) + 1; parts.append((e, NSRect(x: right - ew, y: y + 4, width: ew, height: 20))); right -= ew + 8 }; parts.append((T.str(s, T.mono(), T.dim), NSRect(x: L + 22, y: y + 4, width: max(20, right - L - 22), height: 20))); y += 28
+    }
+    /// Nokto's own check, never what the agent says about it.
+    func check(_ k: CheckResult) {
+      if c.proof == nil { y += 14 }; let go = k.command == nil ? nil : Details.What.check(id)
+      switch k.status { case .passed: line("check", T.green, k.command ?? "", "Check passed", go); case .failed: line("x", T.red, k.command ?? "", "Check failed", go); case .running: line("flask-conical", T.dim, k.command ?? "", "Checking", nil)
+      case .none: if let i = T.icon("circle-question-mark", T.gray, 14) { pics.append((i, L, y + 3)) }; text(T.str("Not verified" + (k.note.map { ". \($0)" } ?? ""), T.ui(12), T.dim, line: 20, wrap: true), x: L + 22, w: W - 22) }
+      if k.failedBefore { small("This check also failed before the change.") }
     }
     /// The two pictures side by side. A click opens one in its full size.
     func visual(_ v: Visual) {
@@ -92,7 +112,7 @@ final class Head: Pane {
     func ask(_ a: Ask) {
       let decide = { (d: Manager.Decision) in { m.decide(id, a.id, d) } }
       switch a.kind {
-      case .permission: if let r = a.reason, !r.isEmpty { gap(); text(T.str(r, T.ui(), T.dim, wrap: true)) }; code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow once", .main, go: decide(.once))] + (a.canAlwaysAllow ? [Button("Allow for this agent", go: decide(.always))] : []) + [Button("Deny", go: decide(.deny))])
+      case .permission: y += 6; text(T.str(a.reason.flatMap { $0.isEmpty ? nil : $0 } ?? "It wants to run this:", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow once", .main, go: decide(.once))] + (a.canAlwaysAllow ? [Button("Allow for this agent", go: decide(.always))] : []) + [Button("Deny", go: decide(.deny))])
       case .site: gap(); text(T.str(a.reason ?? "Open this site?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow", .main, go: decide(.once)), Button("Do not allow", go: decide(.deny))])
       case .rerun: gap(); text(T.str(a.reason ?? "Run this command?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; small("It runs in the agent's copy of your project, not in your folder. A yes also covers later runs of this exact command for this agent."); row([Button("Run it", .main, go: decide(.once)), Button("Do not run it", go: decide(.deny))])
       case .stuck, .budget: gap(); text(T.str(a.reason ?? "Paused", T.ui(), T.text, wrap: true)); let go = { (n: Manager.Next) in { [unowned self] in self.act { await m.unpause(id, n) } } }
@@ -110,8 +130,14 @@ final class Head: Pane {
   private func ready() { send?.enabled = !waiting && (c?.ask?.questions.allSatisfy { !(answers[$0.question] ?? "").trimmingCharacters(in: .whitespaces).isEmpty } ?? false) }
 
   override func draw(_ d: NSRect) {
-    for (r, f) in boxes { f.setFill(); r.round(6).fill() }; if let o = over, o < links.count { T.white(0.05).setFill(); links[o].0.round(6).fill() }
+    for (r, f) in boxes { f.setFill(); r.round(6).fill() }; if let o = over, o < links.count { T.white(0.06).setFill(); links[o].0.round(6).fill() }; for r in corners { mark(r) }
     for (col, x, y) in dots { col.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 6, height: 6)).fill() }; for (i, x, y) in pics { i.at(x, y) }; for (i, r, _) in shots { i.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)]) }; for (s, r) in parts { T.draw(s, r) }
+  }
+  /// Two opposite round corners, as in the app icon.
+  private func mark(_ b: NSRect) {
+    let r = b.insetBy(dx: 0.75, dy: 0.75), k: CGFloat = 8, n: CGFloat = 16, p = NSBezierPath(); p.lineWidth = 1.5; p.lineCapStyle = .round
+    p.move(to: NSPoint(x: r.minX, y: r.minY + n)); p.appendArc(from: NSPoint(x: r.minX, y: r.minY), to: NSPoint(x: r.minX + n, y: r.minY), radius: k); p.line(to: NSPoint(x: r.minX + n, y: r.minY))
+    p.move(to: NSPoint(x: r.maxX, y: r.maxY - n)); p.appendArc(from: NSPoint(x: r.maxX, y: r.maxY), to: NSPoint(x: r.maxX - n, y: r.maxY), radius: k); p.line(to: NSPoint(x: r.maxX - n, y: r.maxY)); T.text.setStroke(); p.stroke()
   }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return links.firstIndex { $0.0.contains(p) } }
@@ -131,17 +157,21 @@ final class Head: Pane {
 /// Everything below the panel's title, in one scrolling column: the head as a view, then change and log lines that are drawn only while you see them.
 final class Page: Rows {
   struct Line {
-    enum Kind { case head, title, file, fold, note, text, diff }
+    enum Kind { case head, section, step, file, fold, note, text, diff }
     var kind: Kind, text = "", number: Int? = nil, color = T.text, diff: DiffLine? = nil
+    /// What a click opens or folds, and whether it is open now.
+    var key: String? = nil, open = false, detail = ""
+    /// For a step: its icon, and whether the line runs on above and below it.
+    var icon: String? = nil, tint = T.dim, up = false, down = false, code = false
   }
   private(set) var lines: [Line] = []; private var cells: [(line: Int, part: Int)] = [], picked: ClosedRange<Int>?, start = -1, dragged = false, cut: (line: Int, right: Bool, chars: [Character]) = (-1, false, []), laid: CGFloat = 0
-  let head: Head; var headH: CGFloat = 0, beside = false, unfold: (Int) -> Void = { _ in }; private let w = ("0" as NSString).size(withAttributes: [.font: T.mono()]).width
+  let head: Head; var headH: CGFloat = 0, beside = false, unfold: (Int) -> Void = { _ in }, toggle: (String) -> Void = { _ in }; private let w = ("0" as NSString).size(withAttributes: [.font: T.mono()]).width
   init(_ h: Head) { head = h; super.init(); addSubview(head); head.isHidden = true; bottom = 12 }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }
   private var numbered = false; private var half: CGFloat { (bounds.width / 2).rounded() }
   /// Where the text of a line starts, and how many letters fit.
-  private func room(_ l: Line) -> (x: CGFloat, cols: Int) { let x: CGFloat = l.kind == .diff ? beside ? 50 : 64 : numbered ? 56 : 16; return (x, max(8, Int(((l.kind == .diff && beside ? half : bounds.width) - x - 12) / w))) }
+  private func room(_ l: Line) -> (x: CGFloat, cols: Int) { let x: CGFloat = l.kind == .diff ? beside ? 50 : 64 : numbered ? 56 : l.icon != nil ? 44 : 16; return (x, max(8, Int(((l.kind == .diff && beside ? half : bounds.width) - x - 12) / w))) }
 
   func put(_ l: [Line]) { lines = l; numbered = l.contains { $0.kind == .text && $0.number != nil }; picked = nil; flow() }
   /// Long lines are cut into rows of equal width, so any row can be found without measuring text.
@@ -149,7 +179,7 @@ final class Page: Rows {
     laid = bounds.width; cut.line = -1; cells = []; var h: [CGFloat] = []; cells.reserveCapacity(lines.count)
     for (i, l) in lines.enumerated() {
       func add(_ n: Int, _ v: CGFloat) { for p in 0..<n { cells.append((i, p)); h.append(v) } }
-      switch l.kind { case .head: add(1, headH); case .title: add(1, 36); case .file: add(1, 34); case .fold: add(1, 24); case .note: add(1, 22)
+      switch l.kind { case .head: add(1, headH); case .section: add(1, 52); case .step: add(1, 28); case .file: add(1, 34); case .fold: add(1, 24); case .note: add(1, 22)
       case .text: let c = room(l).cols; add(max(1, (l.text.count + c - 1) / c), 18)
       case .diff: let c = room(l).cols, n = max(l.diff?.left?.text.count ?? 0, l.diff?.right?.text.count ?? 0); add(max(1, (n + c - 1) / c), 18) }
     }
@@ -160,25 +190,33 @@ final class Page: Rows {
   private func piece(_ i: Int, _ s: String, _ p: Int, _ cols: Int, right: Bool) -> String {
     if cut.line != i || cut.right != right { cut = (i, right, Array(s)) }; let a = min(cut.chars.count, p * cols), b = min(cut.chars.count, a + cols); return String(cut.chars[a..<b])
   }
-  override func can(_ i: Int) -> Bool { let l = lines[cells[i].line]; return l.kind == .fold && l.diff?.fold != nil }
-  override func open(_ i: Int) { if !dragged, let f = lines[cells[i].line].diff?.fold { unfold(f) } }
+  override func can(_ i: Int) -> Bool { let l = lines[cells[i].line]; return l.key != nil || l.kind == .fold && l.diff?.fold != nil }
+  override func open(_ i: Int) { guard !dragged else { return }; let l = lines[cells[i].line]; if let k = l.key { toggle(k) } else if let f = l.diff?.fold { unfold(f) } }
+  override func back(_ i: Int, _ r: NSRect) { if can(i), i == over { T.white(0.06).setFill(); (lines[cells[i].line].kind == .section ? NSRect(x: 8, y: r.minY + 15, width: r.width - 16, height: 32) : r.insetBy(dx: 8, dy: 1)).round(6).fill() } }
   private func words(_ i: Int) -> String {
     let (n, p) = cells[i], l = lines[n]; guard l.kind == .diff, let d = l.diff else { return l.kind == .head ? "" : l.kind == .fold ? "\(d(l)) unchanged lines" : l.kind == .text ? piece(n, l.text, p, room(l).cols, right: false) : l.text }
     let c = room(l).cols; return [d.left.map { piece(n, $0.text, p, c, right: false) }, d.right.map { piece(n, $0.text, p, c, right: true) }].compactMap { $0 }.joined(separator: beside ? "\t" : "")
     func d(_ l: Line) -> Int { l.diff?.hidden ?? 0 }
   }
-  override func label(_ i: Int) -> String { let l = lines[cells[i].line]; guard l.kind == .diff, let d = l.diff else { return words(i) }; if beside { return words(i) }; let k = (d.right ?? d.left)!.kind; return (k == .add ? "Added: " : k == .del ? "Removed: " : "") + words(i) }
+  override func label(_ i: Int) -> String { let l = lines[cells[i].line]; if l.key != nil { return [l.text, l.detail, l.open ? "open" : "closed"].filter { !$0.isEmpty }.joined(separator: ", ") }; guard l.kind == .diff, let d = l.diff else { return words(i) }; if beside { return words(i) }; let k = (d.right ?? d.left)!.kind; return (k == .add ? "Added: " : k == .del ? "Removed: " : "") + words(i) }
   override func drawRow(_ i: Int, _ r: NSRect) {
     let (n, p) = cells[i], l = lines[n]; if picked?.contains(i) == true { T.rgb(0x3A4A66).setFill(); r.fill() }
     switch l.kind {
     case .head: return
-    case .title: T.draw(T.str(l.text, T.ui(12), T.dim), NSRect(x: 16, y: r.minY + 12, width: r.width - 32, height: 20))
+    case .section:
+      T.border.setFill(); NSRect(x: 16, y: r.minY + 8, width: r.width - 32, height: 1).fill(); let t = T.str(l.text, T.ui(13, medium: true), T.text), tw = t.size().width.rounded(.up) + 1; T.draw(t, NSRect(x: 16, y: r.minY + 21, width: tw, height: 20))
+      T.draw(T.str(l.detail, T.ui(12), T.dim), NSRect(x: 24 + tw, y: r.minY + 21, width: max(0, r.width - tw - 60), height: 20)); T.icon(l.open ? "chevron-down" : "chevron-right", T.quiet, 12)?.at(r.width - 26, r.minY + 25)
+    case .step:
+      T.white(0.14).setFill(); if l.up { NSRect(x: 22.5, y: r.minY, width: 1, height: 5).fill() }; if l.down { NSRect(x: 22.5, y: r.minY + 23, width: 1, height: r.height - 23).fill() }
+      if let n = l.icon, !n.isEmpty { T.icon(n, l.tint, 14)?.at(16, r.minY + 7) } else { l.tint.setFill(); NSBezierPath(ovalIn: NSRect(x: 20, y: r.minY + 11, width: 6, height: 6)).fill() }
+      let e = T.str(l.detail, T.ui(12), T.quiet), ew = l.detail.isEmpty ? 0 : e.size().width.rounded(.up) + 1, right = r.width - (l.key == nil ? 16 : 34); if ew > 0 { T.draw(e, NSRect(x: right - ew, y: r.minY + 4, width: ew, height: 20)) }; if l.key != nil { T.icon(l.open ? "chevron-down" : "chevron-right", i == over ? T.text : T.quiet, 12)?.at(r.width - 26, r.minY + 8) }
+      T.draw(T.str(l.text, l.code ? T.mono() : T.ui(), l.color), NSRect(x: 40, y: r.minY + 4, width: max(0, right - 40 - (ew > 0 ? ew + 8 : 0)), height: 20))
     case .note: T.draw(T.str(l.text, T.ui(12), l.color == T.text ? T.dim : l.color), NSRect(x: 16, y: r.minY + 1, width: r.width - 32, height: 20))
     case .fold: let h = l.diff?.hidden ?? 0, s = "\(h) unchanged \(h == 1 ? "line" : "lines")"; T.white(0.03).setFill(); r.insetBy(dx: 6, dy: 2).round(5).fill(); if can(i) { T.icon("chevron-right", T.quiet, 12)?.at(16, r.minY + 6) }; T.draw(T.str(s, T.ui(12), i == over && can(i) ? T.text : T.quiet), NSRect(x: 34, y: r.minY + 2, width: r.width - 50, height: 20))
     case .file:
-      let d = l.diff; T.icon(FileIcon.name(l.text), T.gray)?.at(16, r.minY + 10); let a = T.str(d.map { $0.added > 0 ? "+\($0.added)" : "" } ?? "", T.mono(11), T.green), b = T.str(d.map { $0.removed > 0 ? "−\($0.removed)" : "" } ?? "", T.mono(11), T.red), aw = a.size().width + 1, bw = b.size().width + 1
-      T.draw(b, NSRect(x: r.width - 16 - bw, y: r.minY + 8, width: bw, height: 20)); T.draw(a, NSRect(x: r.width - 24 - bw - aw, y: r.minY + 8, width: aw, height: 20)); T.draw(T.str(l.text, T.ui(13, medium: true), T.text), NSRect(x: 40, y: r.minY + 8, width: r.width - 72 - aw - bw, height: 20))
-    case .text: let (x, cols) = room(l); if p == 0, let k = l.number { number(k, 44, r.minY) }; T.draw(T.str(piece(n, l.text, p, cols, right: false), T.mono(), l.color, line: 18), NSRect(x: x, y: r.minY, width: r.width - x, height: 18))
+      let d = l.diff; T.icon(l.open ? "chevron-down" : "chevron-right", i == over ? T.text : T.quiet, 12)?.at(16, r.minY + 12); T.icon(FileIcon.name(l.text), T.gray)?.at(34, r.minY + 10); let a = T.str(d.map { $0.added > 0 ? "+\($0.added)" : "" } ?? "", T.mono(11), T.green), b = T.str(d.map { $0.removed > 0 ? "−\($0.removed)" : "" } ?? "", T.mono(11), T.red), aw = a.size().width + 1, bw = b.size().width + 1
+      T.draw(b, NSRect(x: r.width - 16 - bw, y: r.minY + 8, width: bw, height: 20)); T.draw(a, NSRect(x: r.width - 24 - bw - aw, y: r.minY + 8, width: aw, height: 20)); T.draw(T.str(l.text, T.ui(13, medium: true), T.text), NSRect(x: 57, y: r.minY + 8, width: r.width - 89 - aw - bw, height: 20))
+    case .text: let (x, cols) = room(l); if l.down { T.white(0.14).setFill(); NSRect(x: 22.5, y: r.minY, width: 1, height: r.height).fill() }; if p == 0, let k = l.number { number(k, 44, r.minY) }; T.draw(T.str(piece(n, l.text, p, cols, right: false), T.mono(), l.color, line: 18), NSRect(x: x, y: r.minY, width: r.width - x, height: 18))
     case .diff:
       guard let d = l.diff else { return }; let sel = picked?.contains(i) == true
       if beside { side(n, p, d.left, NSRect(x: 0, y: r.minY, width: half - 1, height: r.height), right: false, sel); side(n, p, d.right, NSRect(x: half + 1, y: r.minY, width: r.width - half - 1, height: r.height), right: true, sel) } else if let s = d.right ?? d.left { side(n, p, s, r, right: d.right != nil, sel) } }
@@ -203,13 +241,13 @@ final class Page: Rows {
 final class Details: Pane {
   enum What: Equatable { case agent(String), file(String), change(String), check(String), proof(String); var card: String? { switch self { case .agent(let c), .check(let c), .proof(let c): return c; default: return nil } }; var path: String? { switch self { case .file(let p), .change(let p): return p; default: return nil } } }
   private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page, head: Head; private let store: Store, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
-  private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], logs: [Page.Line] = [], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
+  private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], steps: [LogStep] = [], folds: [String: Bool] = [:], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
   var close: () -> Void = {}, toast: (String, Bool) -> Void = { _, _ in }, go: (What) -> Void = { _ in }, decided: (String) -> Void = { _ in }, tryIt: (String, Bool) -> Void = { _, _ in }, wide: () -> Void = {}
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close details") { [weak self] in self?.close() }
   private lazy var back = Button("", .ghost, picture: T.icon("chevron-left", T.dim), label: "Back to the agent") { [weak self] in self?.leave() }
   private lazy var view = Button("", .ghost) { [weak self] in self?.flip() }
   init(_ m: Manager) {
-    manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, foot, x, back, view, clock].forEach(addSubview); foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }
+    manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, foot, x, back, view, clock].forEach(addSubview); foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }; page.toggle = { [weak self] in self?.fold($0) }
     head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -220,7 +258,7 @@ final class Details: Pane {
   // ---- what it shows ----
 
   func show(_ w: What, _ p: Project?) {
-    let same = w == what; if !same { stopRedirect(); sure = false; turn += 1; diffs = []; opened = []; logs = []; body = []; loaded = nil; note = "Loading"; store.watchLog(nil) }; what = w; project = p; c = w.card.flatMap(manager.card)
+    let same = w == what; if !same { stopRedirect(); sure = false; turn += 1; diffs = []; opened = []; steps = []; folds = [:]; body = []; loaded = nil; note = "Loading"; store.watchLog(nil) }; what = w; project = p; c = w.card.flatMap(manager.card)
     let t = turn
     func read(_ empty: String, _ f: @escaping () throws -> (String, String?), diff: Bool) {
       DispatchQueue.global(qos: .userInitiated).async { let r = Result { try f() }, text = (try? r.get()).flatMap { $0.1 == nil ? $0.0 : nil } ?? "", d = diff ? DiffRow.rows(text) : [], l = diff ? [] : Self.numbered(text)
@@ -243,18 +281,39 @@ final class Details: Pane {
   }
   /// Read from disk only while it is open, at most a few times a second.
   private func log(_ id: String) {
-    if reading { again = true; return }; reading = true; let t = turn, s = store, first = logs.isEmpty
-    DispatchQueue.global(qos: .userInitiated).async { let l = s.readLog(id).flatMap { e -> [Page.Line] in let c = e.kind == .error ? T.red : e.kind == .output || e.kind == .info ? T.dim : T.text; return ((e.kind == .you ? "You: " : "") + e.text).components(separatedBy: "\n").map { Page.Line(kind: .text, text: $0.replacingOccurrences(of: "\t", with: "    "), color: c) } }
-      DispatchQueue.main.asyncAfter(deadline: .now() + (first ? 0 : 0.2)) { self.reading = false; guard self.turn == t else { self.again = false; if case .agent(let n)? = self.what { self.log(n) }; return }; let low = self.page.offset > 0 && self.page.atEnd; self.logs = l; self.draw(); if low { self.page.toEnd() }; if self.again { self.again = false; self.log(id) } } }
+    if reading { again = true; return }; reading = true; let t = turn, s = store, first = steps.isEmpty, asked = c?.request ?? ""
+    DispatchQueue.global(qos: .userInitiated).async { let l = LogStep.of(s.readLog(id), request: asked)
+      DispatchQueue.main.asyncAfter(deadline: .now() + (first ? 0 : 0.2)) { self.reading = false; guard self.turn == t else { self.again = false; if case .agent(let n)? = self.what { self.log(n) }; return }; let low = self.page.offset > 0 && self.page.atEnd; self.steps = l; self.draw(); if low { self.page.toEnd() }; if self.again { self.again = false; self.log(id) } } }
   }
   private func draw() {
     var l: [Page.Line] = []; let d = Diff.lines(diffs, beside: page.beside, open: opened).map { d -> Page.Line in switch d.kind { case .file: return .init(kind: .file, text: d.text, diff: d); case .note: return .init(kind: .note, text: d.text); case .fold: return .init(kind: .fold, diff: d); case .line: return .init(kind: .diff, diff: d) } }
-    if case .agent? = what { l.append(.init(kind: .head)); if !d.isEmpty { l.append(.init(kind: .title, text: "Changes")); l += d }; l.append(.init(kind: .title, text: "Log")); l += logs.isEmpty ? [.init(kind: .note, text: "Nothing logged yet")] : logs } else { l = d + body }
+    if case .agent? = what { l.append(.init(kind: .head)); l += changes(d); l += activity() } else { l = d + body }
     let at = page.offset; page.put(l); page.scroll(to: at); view.isHidden = diffs.isEmpty; needsDisplay = true
+  }
+  private func fold(_ k: String) { folds[k] = !(folds[k] ?? usual(k)); draw() }
+  /// Open without asking: the changes while they are small, and the activity while there is no result yet.
+  private func usual(_ k: String) -> Bool { switch k { case "changes": return true; case "activity": return [.working, .needsMe, .queued].contains(c?.state); case let f where f.hasPrefix("file "): return diffs.count <= 600; default: return false } }
+  private func opened(_ k: String) -> Bool { folds[k] ?? usual(k) }
+  private func changes(_ d: [Page.Line]) -> [Page.Line] {
+    guard !d.isEmpty else { return [] }; let n = d.filter { $0.kind == .file }.count, on = opened("changes"); var l = [Page.Line(kind: .section, text: "Changes", key: "changes", open: on, detail: n == 1 ? "1 file" : "\(n) files")], show = true; guard on else { return l }
+    for var x in d { if x.kind == .file { x.key = "file " + x.text; show = opened(x.key!); x.open = show; l.append(x) } else if show { l.append(x) } }; return l
+  }
+  /// What happened, one line each. The output of a step opens on a click.
+  private func activity() -> [Page.Line] {
+    let live = c?.state == .working, on = opened("activity"); if steps.isEmpty, !live { return [] }; var l = [Page.Line(kind: .section, text: "Activity", key: "activity", open: on, detail: steps.isEmpty ? "" : steps.count == 1 ? "1 step" : "\(steps.count) steps")]; guard on else { return l }
+    if steps.isEmpty { l.append(.init(kind: .step, text: "Starting", color: T.dim, tint: T.blue)) }
+    for (i, s) in steps.enumerated() {
+      let last = i == steps.count - 1, now = last && live, key = "step \(i)", open = s.more && opened(key), passed = s.kind == .check && !s.bad && !s.out.isEmpty; var icon = ""
+      switch s.kind { case .read: icon = "file"; case .edit: icon = "pencil"; case .run: icon = "terminal"; case .search: icon = "search"; case .web: icon = "globe"; case .check: icon = passed ? "check" : s.bad ? "x" : "flask-conical"; case .you: icon = "corner-down-left"; case .blocked: icon = "x"; case .other: icon = "wrench"; case .said, .note: icon = "" }
+      let side = s.kind == .check ? "Nokto" : s.kind == .you ? "You" : s.allowed ? "Allowed" : ""
+      l.append(.init(kind: .step, text: s.text, color: s.kind == .said || s.kind == .you ? T.text : T.dim, key: s.more ? key : nil, open: open, detail: side, icon: icon, tint: s.bad ? T.red : passed ? T.green : now ? T.blue : icon.isEmpty ? T.quiet : T.dim, up: i > 0, down: !last || open, code: s.kind == .run || s.kind == .check))
+      if open { for o in s.out { for t in o.text.components(separatedBy: "\n") { l.append(.init(kind: .text, text: t.replacingOccurrences(of: "\t", with: "    "), color: o.bad ? T.rgb(0xFF9A90) : T.dim, icon: "", down: !last)) } } }
+    }
+    return l
   }
   /// The agent changed. Only its own panel cares.
   func update(_ n: Card) { guard what?.card == n.id else { return }; if n.state != c?.state { sure = false }; if case .agent? = what { c = n; clock.card = n; change(); layOut() } }
-  func stop() { turn += 1; what = nil; c = nil; clock.card = nil; diffs = []; logs = []; body = []; stopRedirect(); store.watchLog(nil); page.put([]) }
+  func stop() { turn += 1; what = nil; c = nil; clock.card = nil; diffs = []; steps = []; body = []; stopRedirect(); store.watchLog(nil); page.put([]) }
   private func flip() { page.beside.toggle(); store.settings.beside = page.beside; look(); if page.beside { wide() }; draw() }
   private func look() { let b = page.beside; view.picture = T.icon(b ? "rows-2" : "columns-2", T.dim); let s = b ? "Show changes inline" : "Show changes side by side"; view.setAccessibilityLabel(s); view.toolTip = s; view.needsDisplay = true }
 
@@ -269,7 +328,7 @@ final class Details: Pane {
       let edge = bx; for b in buttons { let s = b.wanted; if bx > edge, bx + s.width > w - 8 { bx = edge; y += 32; f += 32 }; b.frame = NSRect(x: bx, y: y, width: min(s.width, w - 16), height: 28); b.enabled = !waiting; foot.addSubview(b); bx += s.width + 4 }; if redirect != nil { f += 40 }
       let tw = T.str(c.look.1, T.ui(13, medium: true), T.text).size().width; clock.frame = NSRect(x: 44 + tw, y: 10, width: max(0, w - 120 - tw), height: 20)
     } else { page.headH = 0 }
-    foot.isHidden = f == 0; foot.fill = T.white(0.03); foot.frame = NSRect(x: 0, y: H - f, width: w, height: f); box.isHidden = redirect == nil; box.frame = NSRect(x: 12, y: 12, width: w - 24, height: 32); redirect?.frame = NSRect(x: 20, y: 19, width: w - 40, height: 18); page.frame = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40 - f)); draw()
+    foot.isHidden = f == 0; foot.fill = T.white(0.04); foot.frame = NSRect(x: 0, y: H - f, width: w, height: f); box.isHidden = redirect == nil; box.frame = NSRect(x: 12, y: 12, width: w - 24, height: 32); redirect?.frame = NSRect(x: 20, y: 19, width: w - 40, height: 18); page.frame = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40 - f)); draw()
   }
   override func setFrameSize(_ n: NSSize) { let old = bounds.size; super.setFrameSize(n); if n != old { layOut() } }
   override func draw(_ d: NSRect) {

@@ -169,5 +169,11 @@ final class TermView: NSView, NSTextInputClient {
   func scrollLines(_ n: Int, _ e: NSEvent?) {
     if let e, toProgram(e) { for _ in 0..<abs(n) { report(.down, n < 0 ? .up : .down, e) } } else if session.alternateScreen { if session.mode(1007) { for _ in 0..<abs(n) { session.key(n < 0 ? 126 : 125, text: "", unshifted: 0, mods: []) } } } else { session.scroll(n) }
   }
-  override func resetCursorRects() { addCursorRect(bounds, cursor: under == nil ? .iBeam : .pointingHand) }
+  /// Where the terminal can be seen. Settings, menus and other boxes lie on top of it, and the text pointer must not shine through them.
+  var free: [NSRect] {
+    var l = [bounds], v: NSView = self
+    while let p = v.superview, let i = p.subviews.firstIndex(of: v) { for o in p.subviews[(i + 1)...] where !o.isHidden { let c = convert(o.bounds, from: o); l = l.flatMap { $0.without(c) } }; v = p }
+    return l
+  }
+  override func resetCursorRects() { for r in free { addCursorRect(r, cursor: under == nil ? .iBeam : .pointingHand) } }
 }

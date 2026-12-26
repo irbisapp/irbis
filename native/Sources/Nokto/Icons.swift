@@ -5,6 +5,9 @@ import AppKit
 enum Icons {
   static let box: CGFloat = 24
   static let shapes: [String: String] = [
+    "check": #"<path d="M20 6 9 17l-5-5"/>"#,
+    "arrow-right": #"<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>"#,
+    "pencil": #"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#,
     "rotate-cw": #"<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>"#,
     "monitor": #"<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>"#,
     "smartphone": #"<rect x="6" y="2" width="12" height="20" rx="2" ry="2"/><path d="M12 18h.01"/>"#,

@@ -23,6 +23,10 @@ import NoktoCore
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(looksChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
   }
   required init?(coder: NSCoder) { fatalError() }
+  /// Something came to lie on top, or went away: every pointer is worked out again, also when the mouse does not move.
+  private func pointers(_ v: NSView, came: Bool) { let cover = came && !(v is Point) && v.frame == bounds; DispatchQueue.main.async { [weak self] in self?.window?.resetCursorRects(); if cover { NSCursor.arrow.set() } } }
+  override func didAddSubview(_ v: NSView) { super.didAddSubview(v); if window != nil { pointers(v, came: true) } }
+  override func willRemoveSubview(_ v: NSView) { super.willRemoveSubview(v); if window != nil { pointers(v, came: false) } }
 
   // ---- usage and news ----
 

@@ -47,6 +47,9 @@ final class AppTests: XCTestCase {
   func testNothingIsDrawnWhenIdle() throws { let o = try run([prompt, ["wait", 500], ["text"], ["wait", 2500], ["text"]]); XCTAssertEqual(o[0]["frames"] as! Int, o[1]["frames"] as! Int) }
   /// Every key must reach the screen, also when macOS still holds all the drawing surfaces.
   func testEveryKeyIsDrawn() throws { let o = try run([prompt, ["retina"], ["wait", 1500], ["latency", 120], ["text"]]); XCTAssertEqual(o[0]["samples"] as? Int, 120); XCTAssertEqual((o[1]["text"] as! String).filter { $0 == "x" }.count, 120) }
+  func testTheTextPointerStaysOutOfWhatLiesOnTop() throws {
+    let o = try run([prompt, ["wait", 300], ["state"], ["cmd", ","], ["wait", 200], ["state"], ["key", "escape"], ["wait", 200], ["state"]]), b = o.map { $0["beam"] as! Int }; XCTAssertGreaterThan(b[0], 80); XCTAssertEqual(b[1], 0, "Settings covers the terminal"); XCTAssertEqual(b[2], b[0])
+  }
   func testComposedTextIsShown() throws { let o = try run([prompt, ["marked", "かん"], ["wait", 80], shot("composing"), ["text"]]); XCTAssertFalse((o[0]["text"] as! String).contains("かん")) }
 
   // ---- agents ----
