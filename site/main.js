@@ -8,11 +8,13 @@ for (const f of $('.film')) {
   const v = f.querySelector('video'), b = document.createElement('button'); b.type = 'button'; f.append(b)
   const say = () => { b.innerHTML = icon(!v.paused); b.setAttribute('aria-label', v.paused ? 'Play the film' : 'Pause the film') }
   const flip = () => { if (v.paused) { f.classList.remove('held'); start(v) } else { f.classList.add('held'); v.pause() } }
+  // Two screens of one run: the phone follows the clock of the Mac.
+  const w = $('video', f)[1]; if (w) { const keep = () => { if (Math.abs(w.currentTime - v.currentTime) > .12 && v.currentTime < (w.duration || 1e9)) w.currentTime = v.currentTime }; v.addEventListener('play', () => { keep(); start(w) }); v.addEventListener('pause', () => w.pause()); v.addEventListener('timeupdate', keep); v.addEventListener('seeked', keep); w.loop = false; w.onclick = () => flip() }
   v.onplay = v.onpause = say; b.onclick = flip; v.onclick = flip; say(); if (still) f.classList.add('held')
 }
 const near = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting && !e.target.src) { e.target.src = e.target.dataset.src; e.target.preload = 'auto'; near.unobserve(e.target) } }, { rootMargin: '600px' })
 const seen = new IntersectionObserver(l => { for (const e of l) { const v = e.target, f = v.closest('.film'); if (e.isIntersecting) { if (!f.classList.contains('held')) start(v) } else v.pause() } }, { threshold: .35 })
-for (const v of $('.film video')) { if (!still) near.observe(v); seen.observe(v) }
+for (const v of $('.film video')) { if (!still) near.observe(v); if (v === v.closest('.film').querySelector('video')) seen.observe(v) }
 
 // The three things to point at. The next one comes when a film is over.
 const tabs = $('.pick button'), panes = $('.panes .film')
@@ -27,7 +29,7 @@ tick()
 // Things rise once as they come into view.
 if (!still) {
   const rise = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { e.target.classList.add('seen'); rise.unobserve(e.target) } }, { rootMargin: '0px 0px -8%' })
-  for (const e of $('.lead, .hero .film, .six h2, .head, .pick, .panes, .words, .side > .film, article, .more h2, .get > *')) { e.classList.add('rise'); rise.observe(e) }
+  for (const e of $('.lead, .hero .film, .pair, .six h2, .head, .pick, .panes, .words, .side > .film, article, .more h2, .get > *')) { e.classList.add('rise'); rise.observe(e) }
   for (const g of $('.logos, .more dl')) [...g.children].forEach((e, i) => { e.classList.add('rise'); e.style.setProperty('--wait', Math.min(i * .025, .6) + 's'); rise.observe(e) })
 }
 
