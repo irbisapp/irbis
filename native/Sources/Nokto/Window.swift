@@ -102,11 +102,12 @@ import NoktoCore
   /// Off until you turn it on in Settings.
   private(set) lazy var phone: Phone = {
     #if NOKTO_DRIVER
-    let t = Tailscale(ProcessInfo.processInfo.environment["NOKTO_TAILSCALE"] ?? "/nonexistent")
+    let t = Tailscale(ProcessInfo.processInfo.environment["NOKTO_TAILSCALE"] ?? "/nonexistent"), r = ProcessInfo.processInfo.environment["NOKTO_RELAY"]
     #else
-    let t = Tailscale()
+    let t = Tailscale(), r: String? = nil
     #endif
-    let p = Phone(manager, web: Bundle.main.resourcePath ?? "", version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", tail: t); p.changed = { [weak self] in if let s = self?.sheet, s.page == .phone { s.build() } }; p.knocked = { [weak self] in self?.knock($0) }; return p
+    let p = Phone(manager, web: Bundle.main.resourcePath ?? "", version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", tail: t, relay: r); p.changed = { [weak self] in if let s = self?.sheet, s.page == .phone { s.build() } }; p.knocked = { [weak self] in self?.knock($0) }
+    let c = NSWorkspace.shared.notificationCenter; c.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak p] _ in MainActor.assumeIsolated { p?.sleeps() } }; c.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak p] _ in MainActor.assumeIsolated { p?.wakes() } }; return p
   }()
   /// Chrome's extension. The driver never touches your real Chrome.
   private(set) lazy var link: Link = {

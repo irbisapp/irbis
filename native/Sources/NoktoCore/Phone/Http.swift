@@ -4,21 +4,23 @@ import Network
 /// A small web server that only this Mac can reach. Tailscale stands in front of it.
 final class Http {
   struct Request { var method: String, path: String, query: [String: String], headers: [String: String], body: Data
+    /// Only set by the relay's side: the key the phone proved it has.
+    var peer: Data? = nil
     func cookie(_ n: String) -> String? { (headers["cookie"] ?? "").components(separatedBy: ";").map { $0.trimmingCharacters(in: .whitespaces) }.first { $0.hasPrefix(n + "=") }.map { String($0.dropFirst(n.count + 1)) } } }
   struct Reply { var code = 200, type = "application/json", headers: [(String, String)] = [], body = Data()
     /// Set for a reply that stays open. It gets the line to write to.
     var live: ((Line) -> Void)? = nil }
   /// An open reply. `closed` is called once, from any side.
   final class Line {
-    fileprivate let c: NWConnection; private var closed: () -> Void = {}; private let lock = NSLock(); private var over = false, waiting = 0
-    fileprivate init(_ c: NWConnection) { self.c = c }
+    private let out: (Data, @escaping (Error?) -> Void) -> Void, cut: () -> Void; private var closed: () -> Void = {}; private let lock = NSLock(); private var over = false, waiting = 0
+    init(out o: @escaping (Data, @escaping (Error?) -> Void) -> Void, cut c: @escaping () -> Void) { out = o; cut = c }
     /// Called once, at once when it is closed already.
     func onClose(_ f: @escaping () -> Void) { lock.lock(); let was = over; if !was { closed = f }; lock.unlock(); if was { f() } }
     /// A phone that stopped reading is let go instead of piling up memory.
-    func send(_ s: String) { let d = Data(s.utf8); lock.lock(); waiting += d.count; let full = waiting > 4_000_000; lock.unlock(); if full { return close() }; c.send(content: d, completion: .contentProcessed { [weak self] e in guard let self else { return }; self.lock.lock(); self.waiting -= d.count; self.lock.unlock(); if e != nil { self.close() } }) }
+    func send(_ s: String) { let d = Data(s.utf8); lock.lock(); waiting += d.count; let full = waiting > 4_000_000; lock.unlock(); if full { return close() }; out(d) { [weak self] e in guard let self else { return }; self.lock.lock(); self.waiting -= d.count; self.lock.unlock(); if e != nil { self.close() } } }
     /// The last words, then nothing more.
-    func end(_ s: String) { c.send(content: Data(s.utf8), completion: .contentProcessed { [self] _ in close() }) }
-    func close() { lock.lock(); let was = over; over = true; let f = closed; closed = {}; lock.unlock(); if !was { c.cancel(); f() } }
+    func end(_ s: String) { out(Data(s.utf8)) { [self] _ in close() } }
+    func close() { lock.lock(); let was = over; over = true; let f = closed; closed = {}; lock.unlock(); if !was { cut(); f() } }
   }
   static let mostHead = 32_000, mostBody = 16_000_000, most = 64
   private let listener: NWListener, q = DispatchQueue(label: "nokto.phone"), answer: (Request) async -> Reply; private var open: [ObjectIdentifier: NWConnection] = [:]; private(set) var port: UInt16 = 0
@@ -58,7 +60,7 @@ final class Http {
   private func send(_ c: NWConnection, _ r: Reply) {
     var h = "HTTP/1.1 \(r.code) \(Self.words[r.code] ?? "Error")\r\nContent-Type: \(r.type)\r\nConnection: close\r\n"; for (k, v) in Self.guards + r.headers { h += "\(k): \(v)\r\n" }; if !r.headers.contains(where: { $0.0 == "Cache-Control" }) { h += "Cache-Control: no-store\r\n" }
     guard let live = r.live else { return c.send(content: Data((h + "Content-Length: \(r.body.count)\r\n\r\n").utf8) + r.body, isComplete: true, completion: .contentProcessed { _ in c.cancel() }) }
-    let l = Line(c), k = ObjectIdentifier(c); c.stateUpdateHandler = { [weak self] in switch $0 { case .failed, .cancelled: self?.open[k] = nil; l.close(); default: break } }
+    let l = Line(out: { d, done in c.send(content: d, completion: .contentProcessed { done($0) }) }, cut: { c.cancel() }), k = ObjectIdentifier(c); c.stateUpdateHandler = { [weak self] in switch $0 { case .failed, .cancelled: self?.open[k] = nil; l.close(); default: break } }
     // Notices when the other side goes away.
     func watch() { c.receive(minimumIncompleteLength: 1, maximumLength: 1000) { _, _, end, e in if end || e != nil { l.close() } else { watch() } } }; watch(); l.send(h + "X-Accel-Buffering: no\r\n\r\n"); live(l)
   }

@@ -15,7 +15,7 @@ public struct Settings: Codable, Equatable { public var see = 85, sidebar = true
     /// How each project's web server is started, when Nokto cannot tell, the ones you said yes to, and the page you looked at last.
   public var serves: [String: String] = [:], served: [String: [String]] = [:], pages: [String: String] = [:], browserWidth = 640.0
   /// Your phone: off until you turn it on, whether you said yes to the private address, and its port.
-  public var phone = false, phoneAgreed = false, phonePort: Int? = nil
+  public var phone = false, phoneAgreed = false, phonePort: Int? = nil, phoneWay: String? = nil
   /// Agents you added, and the tools whose real run here ended with a proven fix.
   public var added: [Added] = [], passed: [String] = [], removed: [String] = []; public func experimental(_ tool: String) -> Bool { !Tools.tested.contains(tool) && !passed.contains(tool) }
   public static let ownFont = "Geist Mono", sizes = 8.0...32.0, lines = 1.0...1.8, scrollbacks = [2, 10, 50, 200]

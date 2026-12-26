@@ -38,13 +38,15 @@ const installed = () => navigator.standalone === true || matchMedia('(display-mo
 const S = { at: 'boot', tab: 'agents', me: null, list: null, card: null, open: null, side: 'result', net: 'wait', seen: 0, sheet: null, busy: '', diff: null, folds: {}, outs: {}, answers: {}, out: [], text: {}, pics: {}, move: '', task: { project: '', model: '' }, number: 0, error: '', later: false }
 const keepList = () => { try { localStorage.setItem('nokto', JSON.stringify({ me: S.me, list: S.list, seen: S.seen, out: S.out.filter(m => m.state === 'fail').map(m => ({ ...m, photos: [] })), task: S.task, later: S.later, text: S.text })) } catch {} }
 const recall = () => { try { const o = JSON.parse(localStorage.getItem('nokto') || '{}'); Object.assign(S, { me: o.me || null, list: o.list || null, seen: o.seen || 0, out: o.out || [], task: o.task || S.task, later: !!o.later, text: o.text || {} }) } catch {} }
-const forget = () => { try { localStorage.clear() } catch {} Object.assign(S, { me: null, list: null, card: null, open: null, out: [], text: {}, sheet: null }) }
+const forget = () => { if (far) Relay.forget(); try { localStorage.clear() } catch {} Object.assign(S, { me: null, list: null, card: null, open: null, out: [], text: {}, sheet: null }) }
 
 class Refused extends Error { constructor(code, o) { super(o.why || 'Nokto said no.'); this.code = code; this.o = o } }
 class Away extends Error { constructor() { super('Your Mac can’t be reached.') } }
+/// Through the relay (tunnel.js is there), or straight over Tailscale.
+const far = typeof Relay !== 'undefined'
 async function call(path, body, raw) {
   let r; const stop = new AbortController(), t = setTimeout(() => stop.abort(), raw ? 60000 : 25000)
-  try { r = await fetch(path, body === undefined ? { signal: stop.signal, cache: 'no-store' } : { method: 'POST', signal: stop.signal, headers: { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) }) } catch { throw new Away() } finally { clearTimeout(t) }
+  try { r = await (far ? Relay.fetch : fetch)(path, body === undefined ? { signal: stop.signal, cache: 'no-store' } : { method: 'POST', signal: stop.signal, headers: { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) }) } catch { throw new Away() } finally { clearTimeout(t) }
   const o = await r.json().catch(() => null); if (!o && r.status >= 500) throw new Away(); if (!r.ok) throw new Refused(r.status, o || {}); return o || {}
 }
 
@@ -52,11 +54,11 @@ async function call(path, body, raw) {
 
 let line, beat = 0, tries = 0, again
 function connect() {
-  clearTimeout(again); if (line) line.close(); if (document.hidden) return; const mine = line = new EventSource('/api/live' + (S.open ? '?card=' + encodeURIComponent(S.open) : '')); beat = Date.now()
+  clearTimeout(again); if (line) line.close(); if (document.hidden) return; const mine = line = new (far ? Relay.Live : EventSource)('/api/live' + (S.open ? '?card=' + encodeURIComponent(S.open) : '')); beat = Date.now()
   const on = (n, f) => mine.addEventListener(n, e => { if (mine !== line) return; beat = Date.now(); tries = 0; f(JSON.parse(e.data)) })
   const live = () => { S.net = 'on'; S.seen = secs() }
   on('beat', live); on('me', o => { live(); S.me = o; if (S.at !== 'app') enter(); keepList(); draw() }); on('list', o => { live(); S.list = o.cards; if (S.at !== 'app') enter(); keepList(); draw() })
-  on('card', o => { live(); if (o.missing) { if (S.open) { toast('This agent is gone.'); leave() } return } S.card = o; S.out = S.out.filter(m => m.card !== o.id || !m.done); late(); changes(); draw() })
+  on('card', o => { live(); if (o.missing) { if (S.open) { toast('This agent is gone.'); leave() } return } S.card = o; S.out = S.out.filter(m => m.card !== o.id || !(m.done || arrived(m))); late(); changes(); draw() })
   on('wait', o => { live(); S.at = 'waiting'; S.number = o.number; draw() }); on('gone', () => { line.close(); forget(); S.at = 'code'; S.error = 'This phone was removed on your Mac.'; draw() })
   mine.onerror = () => { if (mine !== line) return; mine.close(); failed() }
 }
@@ -66,7 +68,7 @@ async function failed() {
   draw(); clearTimeout(again); again = setTimeout(connect, Math.min(15000, 600 * 2 ** tries++))
 }
 setInterval(() => { if (line && !document.hidden && S.at === 'app' && Date.now() - beat > 50000) { line.close(); failed() } for (const e of document.querySelectorAll('[data-t]')) { const t = span(secs() - e.dataset.t); if (e.textContent !== t) e.textContent = t } tick() }, 1000)
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (line) { line.close(); line = null } clearTimeout(again) } else if (['app', 'waiting'].includes(S.at)) { tries = 0; connect() } })
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (line) { line.close(); line = null } if (far) Relay.close(); clearTimeout(again) } else if (['app', 'waiting'].includes(S.at)) { tries = 0; connect() } })
 window.addEventListener('online', () => ['app', 'waiting'].includes(S.at) && connect())
 
 // ---- moving around ----
@@ -118,8 +120,10 @@ const start = () => busy('start', async () => {
   S.text.new = ''; S.pics.new = []; const f = $('#new'); if (f) f.value = ''; keepList(); S.tab = 'agents'; show(o.card, 'chat')
 })
 // A message keeps its number when you try again, so the Mac can never take it twice.
+/// The Mac says which messages it has. One that got there although the answer was lost is not "Not sent".
+const arrived = m => !!(S.card && S.card.id === m.card && S.card.got && S.card.got.includes(m.n))
 async function post(m) {
-  m.state = 'send'; draw(); try { const o = await call('/api/send', { n: m.n, at: secs(), card: m.card, text: m.text, photos: m.photos }); m.state = o.mail; m.done = true; if (S.open !== m.card) S.out = S.out.filter(x => x !== m) } catch (e) { m.state = 'fail'; m.why = e instanceof Away ? '' : e.message; if (e instanceof Away) S.net = 'off' } keepList(); draw()
+  m.state = 'send'; draw(); try { const o = await call('/api/send', { n: m.n, at: secs(), card: m.card, text: m.text, photos: m.photos }); m.state = o.mail; m.done = true; if (o.again || S.open !== m.card || arrived(m)) S.out = S.out.filter(x => x !== m) } catch (e) { m.state = 'fail'; m.why = e instanceof Away ? '' : e.message; if (e instanceof Away) S.net = 'off' } keepList(); draw()
 }
 function send() { const c = S.open, t = (S.text[c] || '').trim(), e = $('#msg'); if (!t || !S.card) return; const m = { n: id(), card: c, text: t, photos: (S.pics[c] || []).map(p => p.id) }; S.out.push(m); S.text[c] = ''; S.pics[c] = []; if (e) e.value = ''; draw(); post(m); bottom(true) }
 /// Made smaller here, so it goes quickly. The Mac writes it again without place and camera.
@@ -158,7 +162,7 @@ const dot = c => h('i', { class: c.state === 'working' ? 'dot spin' : 'dot ' + c
 function status() { return h('span', { class: 'live ' + (S.net === 'off' ? 'off' : S.net === 'on' ? '' : 'wait'), role: 'status' }, h('i'), S.net === 'off' ? 'Offline' : S.net === 'on' ? S.me && S.me.mac || 'Mac' : 'Connecting') }
 const brand = () => h('header', { class: 'top' }, h('div', { class: 'brand', 'aria-label': 'Nokto' }, ic('mark', 'mk'), ic('word', 'wd')), status())
 const tabs = () => h('nav', { class: 'tabs' }, [['agents', 'Agents', 'bot'], ['new', 'New task', 'square-pen'], ['settings', 'Settings', 'settings']].map(([k, n, i]) => h('button', { type: 'button', class: S.tab === k ? 'on' : '', 'aria-current': S.tab === k ? 'page' : null, onclick: () => tab(k) }, ic(i), h('span', null, n))))
-const away = () => S.net === 'off' ? h('div', { class: 'ban', key: 'away', role: 'alert' }, ic('wifi-off'), h('div', null, h('b', null, 'Your Mac can’t be reached'), h('small', null, `It may be asleep, or Tailscale is off.${S.seen ? ' Last seen ' + clock(S.seen) : ''}`))) : null
+const away = () => S.net === 'off' ? h('div', { class: 'ban', key: 'away', role: 'alert' }, ic('wifi-off'), h('div', null, h('b', null, 'Your Mac can’t be reached'), h('small', null, `It may be asleep, or ${far ? 'Nokto is closed' : 'Tailscale is off'}.${S.seen ? ' Last seen ' + clock(S.seen) : ''}`))) : null
 const thumbs = (k, more) => h('div', { class: 'pics' }, (S.pics[k] || []).map(p => h('div', { key: p.id }, h('img', { src: p.url, alt: 'Photo you added' }), h('button', { type: 'button', class: 'rm', 'aria-label': 'Remove photo', onclick: () => { S.pics[k] = S.pics[k].filter(x => x !== p); draw() } }, ic('x', 's14')))), more)
 
 // ---- pages ----
@@ -247,7 +251,7 @@ function first() {
     case 'boot': case 'joining': return [h('main', { class: 'mid', key: 'boot' }, app())]
     case 'home': return mid(app(), 'Put Nokto on your Home Screen', [h('ol', null, h('li', null, h('i', null, 1), 'Tap', ic('share', 's18'), 'Share', h('small', null, 'It can be in the menu by the address')), h('li', null, h('i', null, 2), 'Tap', ic('square-plus', 's18'), 'Add to Home Screen', h('small', null, 'It can be under View More')), h('li', null, h('i', null, 3), 'Open Nokto from there')), h('p', { class: 'hint' }, 'Ready for 10 minutes. After that, show a new code on your Mac.')])
     case 'waiting': return mid(h('span', { class: 'num br' }, S.number), 'Confirm on your Mac', h('p', null, 'Nokto on your Mac shows this number. Press Allow there if it is the same.'))
-    case 'code': return mid(app(), 'Connect to your Mac', [S.error ? h('p', { class: 'red', role: 'alert' }, S.error) : null, h('p', null, 'In Nokto on your Mac, open Settings, Phone, and show a new code. Scan it with the camera, or type it here.'), h('form', { onsubmit: e => { e.preventDefault(); pair($('#code').value) } }, h('input', { id: 'code', placeholder: 'ABCD-2345', 'aria-label': 'Code', autocapitalize: 'characters', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: 12 }), h('button', { class: 'p big', type: 'submit', disabled: S.busy }, 'Connect'))])
+    case 'code': return mid(app(), 'Connect to your Mac', [S.error ? h('p', { class: 'red', role: 'alert' }, S.error) : null, h('p', null, far ? 'In Nokto on your Mac, open Settings, Phone, and show a new code. Scan it with your iPhone’s camera, then add Nokto to your Home Screen again.' : 'In Nokto on your Mac, open Settings, Phone, and show a new code. Scan it with the camera, or type it here.'), far ? null : h('form', { onsubmit: e => { e.preventDefault(); pair($('#code').value) } }, h('input', { id: 'code', placeholder: 'ABCD-2345', 'aria-label': 'Code', autocapitalize: 'characters', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: 12 }), h('button', { class: 'p big', type: 'submit', disabled: S.busy }, 'Connect'))])
   }
   if (!S.me.passkey) return mid(face(), 'Use Face ID to approve', h('p', null, 'Allow, Keep and new tasks ask for it every time. The passkey stays with Apple and is only good for this Mac.'), [btn('Set up Face ID', 'p big', () => busy('face', passkey), 'face'), btn('Later', 'big', () => { S.skip = true; draw() })])
   return mid(h('span', { class: 'fid br' }, ic('bell', 's44')), 'Know when an agent needs you', h('p', null, 'You hear when one has a question, is ready or failed. Never with code, commands or file names in it.'), [btn('Turn on notifications', 'p big', push, 'push'), btn('Not now', 'big', () => { S.later = true; S.busy = ''; keepList(); draw() })])
@@ -289,7 +293,25 @@ function bottom(force) { requestAnimationFrame(() => { const c = $('#chat'); if 
 // The keyboard covers the page instead of making it smaller, so the page is told how tall it is.
 const view = () => { const v = window.visualViewport; if (!v) return; const keys = v.height < innerHeight - 24; $('#app').style.setProperty('--h', keys ? v.height + 'px' : '100%'); $('#app').classList.toggle('keys', keys); if (keys) { scrollTo(0, 0); if (low) bottom() } }; if (window.visualViewport) { visualViewport.addEventListener('resize', view); visualViewport.addEventListener('scroll', view) }
 
+/// The way in through the relay. The key travels behind the #, which browsers never send to a server.
+async function arrive() {
+  const k = /^#([kh])=([\w-]{43})\.([\w-]{43})\.([\w-]{16,64})$/.exec(location.hash), a = (/^#a=([\w-]{1,80})$/.exec(location.hash) || [])[1]; if (a) history.replaceState(null, '', '/')
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.open && S.at === 'app') show(e.data.open) }); recall(); draw(); worker().catch(() => {}); const away = why => { S.at = 'code'; S.error = why; draw() }
+  if (!Relay.able) return away('Nokto needs iOS 17 or newer.')
+  if (k && k[1] === 'k') {
+    // First in Safari, which shares nothing with the Home Screen. It trades the code for one that the Home Screen may use, and keeps nothing.
+    const here = installed(); try { await Relay.use(k[2], k[3], here); const o = await call('/api/pair', { code: k[4], app: here }); if (here) { history.replaceState(null, '', '/'); S.at = 'waiting'; S.number = o.number; connect(); return draw() } history.replaceState(null, '', `/#h=${k[2]}.${k[3]}.${o.hand}`); Relay.close(); S.at = 'home'; return draw() } catch (e) { history.replaceState(null, '', '/'); return away(e.message) }
+  }
+  if (k && !installed()) { S.at = 'home'; return draw() }
+  const old = await Relay.load(k && k[2], k && k[3]); if (old) try { await call('/api/hello'); S.at = 'app'; if (a) show(a); else connect(); return draw() } catch (e) {
+    if (e instanceof Away) { if (S.list) { S.at = 'app'; S.net = 'off'; draw(); again = setTimeout(connect, 3000); return } S.at = 'app'; S.net = 'off'; S.list = []; S.me = S.me || { passkey: true, push: true, projects: [], models: [] }; draw(); again = setTimeout(connect, 3000); return }
+    if (e.o && e.o.number) { S.at = 'waiting'; S.number = e.o.number; connect(); return draw() }
+  }
+  if (S.me) forget(); if (!k) return away('')
+  S.at = 'joining'; draw(); try { await Relay.use(k[2], k[3], true); const o = await call('/api/join', { hand: k[4] }); S.at = 'waiting'; S.number = o.number; connect() } catch (e) { await Relay.forget(); return away(e.message) } draw()
+}
 async function boot() {
+  if (far) return arrive()
   recall(); const q = new URLSearchParams(location.search), hand = q.get('h'), a = q.get('a'), p = /^#p=([A-Za-z0-9-]{4,12})$/.exec(location.hash); if (p || a) history.replaceState(null, '', '/'); draw(); worker().catch(() => {}); if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.open && S.at === 'app') show(e.data.open) })
   let known = false; try { await call('/api/hello'); known = true } catch (e) { if (e instanceof Away) { if (S.list) { S.at = 'app'; S.net = 'off'; draw(); again = setTimeout(connect, 3000) } else { S.at = 'code'; S.error = 'Your Mac can’t be reached. Check that Tailscale is on, here and on your Mac.'; draw() } return } if (e.o.number) { S.at = 'waiting'; S.number = e.o.number; connect(); draw(); return } }
   if (known) { if (hand) history.replaceState(null, '', '/'); S.at = 'app'; if (a) show(a); else connect(); return draw() }
@@ -299,4 +321,4 @@ async function boot() {
 }
 document.addEventListener('DOMContentLoaded', boot)
 // A new code scanned while the page is open changes only this part, and Safari does not load the page again for it.
-addEventListener('hashchange', () => { if (location.hash.startsWith('#p=')) location.reload() })
+addEventListener('hashchange', () => { if (/^#[pk]=/.test(location.hash)) location.reload(); const a = /^#a=([\w-]{1,80})$/.exec(location.hash); if (a) { history.replaceState(null, '', '/'); if (S.at === 'app') show(a[1]) } })

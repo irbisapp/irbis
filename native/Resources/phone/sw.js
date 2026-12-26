@@ -16,6 +16,6 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(n.title || 'Nokto', { body: n.body || 'Something is new', tag: n.tag, icon: '/icon-180.png', data: { to: n.navigate } }))
 })
 self.addEventListener('notificationclick', e => {
-  e.notification.close(); let id = ''; try { id = new URL(e.notification.data.to).searchParams.get('a') || '' } catch {}
-  e.waitUntil((async () => { const l = await self.clients.matchAll({ type: 'window' }); if (l[0]) { l[0].postMessage({ open: id }); return l[0].focus() } return self.clients.openWindow('/?a=' + encodeURIComponent(id)) })())
+  e.notification.close(); let id = '', far = false; try { const u = new URL(e.notification.data.to); far = u.hash.startsWith('#a='); id = u.searchParams.get('a') || (far ? u.hash.slice(3) : '') } catch {}
+  e.waitUntil((async () => { const l = await self.clients.matchAll({ type: 'window' }); if (l[0]) { l[0].postMessage({ open: id }); return l[0].focus() } return self.clients.openWindow((far ? '/#a=' : '/?a=') + encodeURIComponent(id)) })())
 })

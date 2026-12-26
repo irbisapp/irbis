@@ -166,6 +166,13 @@ import NoktoCore
     case "usage": let sh = app.shell!; say(["panel": sh.panel?.text ?? "", "meter": sh.bar.meter.accessibilityLabel() ?? "", "told": sh.told.map { [$0.kind.rawValue, $0.title, $0.body] }, "saver": sh.store.settings.saver, "budget": sh.store.settings.budget, "muted": sh.store.settings.muted, "ask": sh.details.c?.ask?.kind.rawValue ?? ""]); after(0)
     case "listen": // Goes on with lines that are added to the file later.
       let f = ProcessInfo.processInfo.environment["NOKTO_SCRIPT"] ?? "", had = heard > 0 ? heard : Int(n.first ?? 0); func look() { let l = ((try? String(contentsOfFile: f, encoding: .utf8)) ?? "").components(separatedBy: "\n").dropLast(); if l.count > had { let new = l[had...].compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] }; heard = l.count; steps.append(contentsOf: new + [["listen"]]); after(0) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look) } }; look()
+    case "phone-link": let end = Date().addingTimeInterval(20); func look() { let p = app.shell.phone; if p.phase == .on, p.pairing == nil { p.newCode() }; if let l = p.pairAddress { say(["link": l]); after(0) } else if Date() > end { say(["failed": "no link, \(p.phase)"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
+    case "phone-sleep": app.shell.phone.sleeps(); after(0)
+    case "phone-wake": app.shell.phone.wakes(); after(0)
+    case "phone-off": app.shell.phone.turnOff(); after(200)
+    case "phone-on": app.shell.phone.turnOn(); after(0)
+    case "phone-cut": app.shell.phone.cutAll(); after(0)
+    case "phone-state": say(["phase": "\(app.shell.phone.phase)", "phones": app.shell.phone.devices.count, "watching": app.shell.phone.watching]); after(0)
     case "phone-code": let end = Date().addingTimeInterval(20); func look() { if app.shell.phone.phase == .on, app.shell.phone.pairing == nil { app.shell.phone.newCode() }; if let c = app.shell.phone.pairing?.code { say(["code": c]); after(0) } else if Date() > end { say(["failed": "no code, \(app.shell.phone.phase)"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: look) } }; look()
     case "phone-allow": let end = Date().addingTimeInterval(60); func look() { if let d = app.shell.phone.devices.first(where: { !$0.ok }) { app.window.attachedSheet.map { app.window.endSheet($0, returnCode: .cancel) }; app.shell.phone.confirm(d.id); after(100) } else if Date() > end { say(["failed": "no phone"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: look) } }; look()
     case "chat": say(["chat": app.shell.details.chatWords]); after(0)
