@@ -82,7 +82,8 @@ let toastEnd; function toast(t, icon) { S.toast = [t, icon]; clearTimeout(toastE
 const small = (icon, title, text) => { S.sheet = { kind: 'say', icon, title, text }; draw() }
 /// One calm answer for everything that did not work.
 function trouble(e) {
-  const o = e.o || {}; if (e instanceof Away) { S.net = 'off'; small('wifi-off', 'Your Mac can’t be reached', 'Nothing was sent. It may be asleep, or Tailscale is off.') }
+  const o = e.o || {}; if (e instanceof Away) { S.net = 'off'; small('wifi-off', 'Your Mac can’t be reached', `Nothing was sent. It may be asleep, or ${far ? 'Nokto is closed' : 'Tailscale is off'}.`) }
+  else if (o.mac) small('laptop', 'Only on your Mac', o.mac + ' Your Mac has to allow this one.')
   else if (o.answered === 'mac') small('laptop', 'Already answered on your Mac', `${e.message.replace(/\.$/, '')}${o.when ? ` at ${clock(o.when)}` : ''}. Nothing was sent from this phone.`)
   else if (o.answered) small('check', 'Already answered', e.message); else if (o.again) small('check', 'Already sent', 'Nokto has this already, so it was not sent twice.')
   else if (o.conflicts) small('triangle-alert', 'Nothing was changed', e.message + '. You can sort this out on your Mac.'); else if (e.code === 401) connect()
@@ -291,7 +292,9 @@ function now() {
 }
 function bottom(force) { requestAnimationFrame(() => { const c = $('#chat'); if (c && (force || low)) c.scrollTop = c.scrollHeight }) }
 // The keyboard covers the page instead of making it smaller, so the page is told how tall it is.
-const view = () => { const v = window.visualViewport; if (!v) return; const keys = v.height < innerHeight - 24; $('#app').style.setProperty('--h', keys ? v.height + 'px' : '100%'); $('#app').classList.toggle('keys', keys); if (keys) { scrollTo(0, 0); if (low) bottom() } }; if (window.visualViewport) { visualViewport.addEventListener('resize', view); visualViewport.addEventListener('scroll', view) }
+// With the keyboard up, only a part of the page is visible, and iOS may move that part. Nokto fills exactly what is visible.
+// Compared with the page, not with innerHeight: in a Home Screen app that one shrinks too (seen on iOS 27.3).
+const view = () => { const v = window.visualViewport; if (!v) return; const a = $('#app'), keys = v.height < document.documentElement.clientHeight - 24; a.classList.toggle('keys', keys); a.style.setProperty('--h', keys ? v.height + 'px' : '100%'); if (keys) scrollTo(0, 0); a.style.top = keys ? Math.max(0, v.pageTop) + 'px' : ''; if (keys && low) bottom() }; if (window.visualViewport) { visualViewport.addEventListener('resize', view); visualViewport.addEventListener('scroll', view) }
 
 /// The way in through the relay. The key travels behind the #, which browsers never send to a server.
 async function arrive() {
