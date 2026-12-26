@@ -17,6 +17,7 @@ final class Point: Pane {
   }
   private func track(_ p: NSPoint) { next = p; guard !probing else { return }; probing = true; Task { while let q = next { next = nil; if let i = await aim(q), picks.isEmpty || say != nil { hot = i; mark() } }; probing = false } }
   private var targets: [Target]; private(set) var hot = -1, picks: [Int] = []; private let shade = CAShapeLayer(), marked = CAShapeLayer(), brackets = CAShapeLayer(), hint = Hint(); private var say: Say?
+  var sayFrame: NSRect? { say?.frame }
   var close: () -> Void = {}, start: (String, [Item], Model, NSRect) -> Void = { _, _, _, _ in }; private let models: [Model], recents: [String], wanted: String?, none: String?
   static func path(_ r: NSRect) -> CGPath {
     let p = CGMutablePath(), k = min(10, r.height * 0.4), q = r.insetBy(dx: 0.75, dy: 0.75)

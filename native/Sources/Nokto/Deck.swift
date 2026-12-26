@@ -26,6 +26,8 @@ import NoktoCore
     shut(); project = path; tabs = store.tabs(path) ?? { let t = fresh(path); return Tabs(list: [t], active: t.id, pane: t.root.leaves[0].id) }(); show()
   }
   private func fresh(_ folder: String?) -> Tab { Tab(title: ((folder ?? project) as NSString).lastPathComponent, root: .term(id: UUID().uuidString, folder: folder)) }
+  /// Before another project takes its place: asks if a command still runs.
+  func sure(_ then: @escaping () -> Void) { ask(Array(terms.keys), then) }
   /// Ends every shell of this project.
   func shut() { closeFind(); for id in Array(terms.keys) { drop(id) } }
   func quit() { shut(); history.flush() }

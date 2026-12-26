@@ -3,11 +3,13 @@ import Foundation
 
 /// What only Nokto needs to know about a card.
 struct Private: Codable { var root: String, project: String, worktree: String, base: String? = nil, result: String? = nil, allow: [String] = [], approved: [String] = [], paused = false, message: String? = nil, resume: String? = nil, past = Usage(), spent = Usage(), queued: Double? = nil }
-public struct Settings: Codable, Equatable { public var see = 65, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil
+public struct Settings: Codable, Equatable { public var see = 85, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil
   /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.
   public var budget = 2_000_000, saver = false, notify = true, muted: [String] = [], windows: [String: Int] = [:]; public init() {}
   // The terminal. Flat, because a saved file is laid over these defaults one key at a time.
   public var font = Settings.ownFont, fontSize = 13.0, lineHeight = 1.08, colors = "Nokto", cursor = "Block", blink = false, scrollback = 10, shell = "", optionKey = "Alt", copyOnSelect = false, bell = "Off", pasteWarning = true, closeWarning = true, newTab = "Project folder"
+  /// What Nokto opens with, and when you were last in each project.
+  public var opens = "Home", visited: [String: Double] = [:]
   /// A fixed model instead of the last one you used, your own check command per project, and whether finished commands are remembered.
   public var defaultModel: String? = nil, checks: [String: String] = [:], history = true
     /// How each project's web server is started, when Nokto cannot tell, the ones you said yes to, and the page you looked at last.

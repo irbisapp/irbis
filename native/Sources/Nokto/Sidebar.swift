@@ -78,14 +78,14 @@ final class TopBar: Pane {
   let meter = Meter()
   private lazy var l = Button("", .ghost, picture: T.icon("panel-left", T.dim), label: "Agents and files") { [weak self] in self?.left() }
   private lazy var r = Button("", .ghost, picture: T.icon("panel-right", T.dim), label: "Agent details") { [weak self] in self?.right() }
-  override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; name.toolTip = "Open a project  ⌘O"; l.toolTip = "Agents and files  ⌘B"; r.toolTip = "Agent details  ⌘I"; [name, l, r, meter].forEach { addSubview($0); $0.isHidden = true } }
+  override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; name.toolTip = "Home  ⇧⌘H"; l.toolTip = "Agents and files  ⌘B"; r.toolTip = "Agent details  ⌘I"; [name, l, r, meter].forEach { addSubview($0); $0.isHidden = true } }
   required init?(coder: NSCoder) { fatalError() }
   func panels(_ a: Bool, _ b: Bool, any: Bool) { if l.on != a { l.on = a; needsDisplay = true }; if r.on != b { r.on = b }; if r.enabled != (any || b) { r.enabled = any || b } }
-  func show(_ p: Project?, _ cards: [Card], full: Bool) {
+  func show(_ p: Project?, _ cards: [Card], loose: Bool = false, full: Bool) {
     let n = { (s: [Card.State]) in cards.filter { s.contains($0.state) }.count }, me = n([.needsMe]), was = (branch, inset, calls, name.title, name.isHidden); inset = full ? 12 : 84; calls = me > 0
     counts = [(n([.working]), "working"), (me, me == 1 ? "needs you" : "need you"), (n([.queued]), "queued"), (n([.done, .failed]), "to review")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
     branch = ""; if let g = p?.git { branch = g.detached ? "detached at \(g.branch ?? "a commit")" : g.branch ?? ""; if let o = g.operation { branch += ", \(o) in progress" } }
-    name.title = p?.name ?? ""; guard was != (branch, inset, calls, name.title, p == nil) else { return }; [name, l, r, meter].forEach { $0.isHidden = p == nil }; place(); needsDisplay = true
+    name.title = p?.name ?? (loose ? "Terminal" : ""); let none = p == nil && !loose; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil) else { return }; name.isHidden = none; [l, r, meter].forEach { $0.isHidden = p == nil }; place(); needsDisplay = true
   }
   func inset(_ full: Bool) { inset = full ? 12 : 84; place(); needsDisplay = true }
   private static let mark: CGFloat = 60

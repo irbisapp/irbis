@@ -21,6 +21,14 @@ final class AppTests: XCTestCase {
   func shot(_ n: String) -> [Any] { try? FileManager.default.createDirectory(atPath: Self.root + "/build/shots", withIntermediateDirectories: true); return ["shot", Self.root + "/build/shots/\(n).png"] }
   let prompt: [Any] = ["until", "% ?$"]
 
+  /// The first screen: Return opens the project you had last, going back keeps its terminal, and a terminal needs no project.
+  func testTheFirstScreen() throws {
+    var home = ""; let o = try run([["wait", 200], ["voice-home"], ["cmd", "k"], ["cmd", "b"], ["key", "return"], prompt, ["state"], ["type", "echo still"], ["key", "return"], ["until", "still\n"], ["cmd", "H"], ["wait", 80], ["voice-home"], ["key", "escape"], ["until", "still\n"], ["cmd", "H"], ["key", "up"], ["key", "return"], prompt, ["type", "pwd"], ["key", "return"], ["until", "nokto-app-[^/]*\n"], ["cmd", "k"], ["state"], ["cmd", "H"], ["press", "New terminal, In your home folder"], ["until", "nokto-app-[^/]*\n"], ["cmd", "H"], ["cmd", "t"], ["tabs"]], env: ["NOKTO_PROJECT": ""]) { h in
+      home = h; for d in ["one", "two"] { try FileManager.default.createDirectory(atPath: h + "/" + d, withIntermediateDirectories: true) }; let d = h + "/Library/Application Support/dev.rithik.nokto.native"; try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+      try JSONSerialization.data(withJSONObject: ["projects": [h + "/one", h + "/two"], "visited": [h + "/one": Date().timeIntervalSince1970 - 7200]]).write(to: URL(fileURLWithPath: d + "/settings.json")) }
+    XCTAssertFalse(home.isEmpty); XCTAssertEqual(o[0]["home"] as? Bool, true); XCTAssertEqual(o[0]["rows"] as? [String], ["one, 2 hours ago", "two, " + ((home + "/two") as NSString).abbreviatingWithTildeInPath]); XCTAssertEqual(o[1]["project"] as? String, "one"); XCTAssertEqual(o[2]["home"] as? Bool, true)
+    XCTAssertEqual(o[3]["point"] as? Bool, false, "nothing to point at without a project"); XCTAssertEqual((o[4]["titles"] as? [String])?.count, 1, "the terminal that was open comes back")
+  }
   func testShellColorsAndTitle() throws {
     let o = try run([prompt, ["type", "sh colors.sh"], ["key", "return"], ["until", "END"], ["wait", 100], shot("colors"), ["text"]], home: ["colors.sh": #"""
       printf '\033]2;my title\007'; for i in 0 1 2 3 4 5 6 7; do printf "\033[3${i}m color$i \033[9${i}m bright \033[0;4${i}m  \033[0m"; done; echo
