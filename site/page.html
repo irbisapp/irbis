@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nokto: every click is an agent</title>
+<meta name="description" content="Nokto is a Mac terminal for coding agents. Point at an error, a file or a button, say what you want, and it becomes its own agent. Nokto runs the check itself and shows you the proof.">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="Nokto: every click is an agent">
+<meta property="og:description" content="A Mac terminal where anything you point at becomes its own agent.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://noktoterm.xyz/">
+<meta property="og:image" content="https://noktoterm.xyz/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://noktoterm.xyz/">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/Geist-Medium.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="word" href="#top" aria-label="Nokto, to the top">{{mark}}{{word}}</a>
+  <nav aria-label="Main"><a href="#point">Point</a><a href="#proof">Proof</a><a href="#web">Web</a><a href="#terminal">Terminal</a><a href="#agents">Agents</a></nav>
+  <a class="button small" href="https://github.com/nokto-app/nokto/releases/latest">{{apple}}Download</a>
+</header>
+<main id="main">
+
+<section class="hero" id="top">
+  <h1><span>Every click</span> <span>is an agent.</span></h1>
+  <div class="lead">
+    <p>Nokto is a Mac terminal. Point at an error, a file or a button on your page, say what you want, and it becomes its own agent.</p>
+    <p class="go"><a class="button" href="https://github.com/nokto-app/nokto/releases/latest">{{apple}}Download for Mac</a><a class="button quiet" href="https://github.com/nokto-app/nokto">{{github}}View on GitHub</a></p>
+  </div>
+  <figure class="film wide" data-point>{{film hero "A test fails in the terminal. The error is picked with Command K, an agent is asked to fix it, asks before it runs a command, and the test passes."}}</figure>
+  <p class="note">Every film on this page is a real recording: real agents, a real project. Waiting is sped up, and a few seconds are cut.</p>
+</section>
+
+<section class="six" aria-label="Agents that work with Nokto">
+  <h2>Works with the agents you already use</h2>
+  <ul class="logos first">
+{{first}}
+  </ul>
+</section>
+
+<section id="point" class="tabs">
+  <div class="head"><h2>Point at it. Say it. Done.</h2><p>Press <kbd>⌘</kbd><kbd>K</kbd> and everything you can hand over gets an outline. No copying errors into a chat. No explaining where the file is.</p></div>
+  <div class="pick" role="tablist" aria-label="What to point at">
+    <button role="tab" id="t1" aria-controls="p1" aria-selected="true"><b>An error</b><span>With its command, output and exit code</span><i></i></button>
+    <button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1"><b>A file</b><span>Or a few of them, with Shift</span><i></i></button>
+    <button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1"><b>A button on your page</b><span>With its styles and a picture of it</span><i></i></button>
+  </div>
+  <div class="panes">
+    <figure class="film wide" role="tabpanel" id="p1" aria-labelledby="t1" data-point>{{film point-error "The failing test is outlined, picked, and handed to an agent."}}</figure>
+    <figure class="film wide" role="tabpanel" id="p2" aria-labelledby="t2" data-point hidden>{{film point-file "A file in the sidebar is picked and handed to an agent, which changes it and passes the check."}}</figure>
+    <figure class="film wide" role="tabpanel" id="p3" aria-labelledby="t3" data-point hidden>{{film point-page "A faint button on a web page is picked and handed to an agent."}}</figure>
+  </div>
+</section>
+
+<section id="proof" class="side">
+  <div class="words"><h2>It doesn’t say fixed. It proves it.</h2>
+    <p>Agents love to say “done”. Nokto runs the failing command again, itself, before and after the change, and shows you both exit codes.</p>
+    <ul><li>Fails before, passes after, or it is not called fixed</li><li>The change, line by line</li><li>Every step the agent took</li></ul></div>
+  <figure class="film" data-point>{{film proof "The agent panel: before, fails with exit 1. After, passes with exit 0. Below it the changed lines and the steps."}}</figure>
+</section>
+
+<section id="many" class="full">
+  <div class="head"><h2>Four agents. Four makers. One window.</h2><p>Claude, GPT, Gemini and DeepSeek on the same project at the same time. Each works in its own copy of your files. If two of them change the same file, Nokto tells you.</p></div>
+  <figure class="film wide" data-point>{{film many "Four agents from four makers are started on four files. The list shows each one working, then ready to review."}}</figure>
+</section>
+
+<section class="two" aria-label="You stay in charge">
+  <article><figure class="film" data-point>{{film ask "An agent asks before it runs a command. Allow once is pressed."}}</figure><h3>It asks first</h3><p>You see the exact command before it runs. Allow it once, allow it for this agent, or say no.</p></article>
+  <article><figure class="film" data-point>{{film keep "Keep puts the change in the project. Undo Keep takes it back, and the earlier files return."}}</figure><h3>Keep it, or take it back</h3><p>Nothing touches your folder until you press Keep. Undo Keep restores the earlier files byte for byte.</p></article>
+</section>
+
+<section id="web" class="side flip">
+  <div class="words"><h2>See both versions, live.</h2>
+    <p>Start your web server and Nokto opens the page beside your terminal. When an agent changes how something looks, you get a picture of it before and after.</p>
+    <ul><li>Compare puts its version next to yours, both running</li><li>Try it opens the agent’s version to click around in</li><li>Errors in the page’s console can be pointed at too</li></ul></div>
+  <figure class="film" data-point>{{film compare "Two running versions of a dashboard side by side. In the agent's version the button is white."}}</figure>
+</section>
+
+<section id="chrome" class="full">
+  <div class="head"><h2>Or point from Chrome.</h2><p>The Nokto extension does the same in your own browser. Click a part of the page and it lands in Nokto, ready for an agent. It works on pages on your Mac, and on other sites only after you allow them. It comes with the app: Settings, Browser.</p></div>
+  <figure class="film wide" data-point>{{film chrome "A button is picked in Chrome with the Nokto extension. It arrives in Nokto beside it, and an agent changes it."}}</figure>
+</section>
+
+<section id="terminal" class="grid">
+  <div class="head"><h2>A real terminal underneath.</h2><p>Native Swift, with Ghostty’s terminal engine. If you never call an agent, it is still a good place to work.</p></div>
+  <article><figure class="film" data-point>{{film terminal "The terminal is split twice, a server starts, a new tab opens and the output is searched."}}</figure><h3>Tabs, splits and search</h3></article>
+  <article><figure class="film" data-point>{{film palette "The command palette finds a command, then a file."}}</figure><h3>Everything in <kbd>⌘</kbd><kbd>P</kbd></h3></article>
+  <article><figure class="film" data-point>{{film home "The first screen with new terminal, open a project and recent projects. A project opens."}}</figure><h3>Pick up where you left off</h3></article>
+  <article><figure class="film" data-point>{{film look "Settings: the text gets larger and the colors change to Dracula and Nord."}}</figure><h3>Your font, your colors, your glass</h3></article>
+</section>
+
+<section class="more" aria-labelledby="more">
+  <h2 id="more">And the rest</h2>
+  <dl>
+    <div><dt>Your own logins</dt><dd>Every agent signs in with its own tool. Nokto never reads or copies a key.</dd></div>
+    <div><dt>Redirect</dt><dd>Tell an agent what to change while it works, or after.</dd></div>
+    <div><dt>Budgets</dt><dd>Set how many tokens a task may use. Nokto pauses it there and asks you.</dd></div>
+    <div><dt>Usage</dt><dd>See what is left of your Claude limits in the top bar.</dd></div>
+    <div><dt>Notifications</dt><dd>Know when an agent is done, stuck or needs you, only while Nokto is in the background.</dd></div>
+    <div><dt>A browser for agents</dt><dd>They get a page of their own. It cannot reach yours, and Nokto asks before they open another site.</dd></div>
+    <div><dt>Secrets stay out</dt><dd>.env files, keys and credential files are left out of an agent’s copy.</dd></div>
+    <div><dt>Any project</dt><dd>Git is all it needs. A folder without it can be set up from Nokto.</dd></div>
+    <div><dt>Open source</dt><dd>MIT licensed. Read it, build it, change it.</dd></div>
+  </dl>
+</section>
+
+<section id="agents" class="wall">
+  <div class="head"><h2>Bring any of {{count}} agents.</h2><p>The six above are proven in Nokto. These connect through the Agent Client Protocol, and Nokto calls them experimental until one proves a fix on your Mac.</p></div>
+  <ul class="logos rest">
+{{rest}}
+  </ul>
+  <p class="note">Logos belong to their owners. No company made or endorses Nokto.</p>
+</section>
+
+<section class="get">
+  <h2>Point at something.</h2>
+  <p class="go"><a class="button" href="https://github.com/nokto-app/nokto/releases/latest">{{apple}}Download for Mac</a></p>
+  <p class="note">Free. Apple Silicon, macOS 14 or later. Nokto is not signed with an Apple Developer account yet, so macOS blocks it the first time: go to System Settings, Privacy &amp; Security, and press Open Anyway.</p>
+</section>
+</main>
+
+<footer>
+  <p><span>MIT licensed</span><a href="https://github.com/nokto-app/nokto">GitHub</a><a href="https://github.com/nokto-app/nokto/releases">Releases</a><a href="https://github.com/nokto-app/nokto/issues">Report a problem</a></p>
+  <p>Photos by Ansel Adams, public domain.</p>
+  <div class="drown" aria-hidden="true">{{mark}}{{word}}</div>
+</footer>
+<div class="brackets" aria-hidden="true"></div>
+<script src="main.js" defer></script>
+</body>
+</html>
