@@ -1,125 +1,148 @@
-# Nokto
+<p align="center">
+  <a href="https://noktoterm.xyz"><img src="docs/readme/banner.webp" alt="Nokto. Every click is an agent. The Mac terminal where you point at a problem and get back proof that it is fixed." width="100%"></a>
+</p>
 
-Every click is an agent. Point at something, say what you want, and it becomes its own agent. Review results as cards.
+<p align="center">
+  <a href="https://github.com/nokto-app/nokto/releases/latest"><img src="https://img.shields.io/github/v/release/nokto-app/nokto?style=flat-square&label=release&labelColor=111111&color=e5e5e5" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-e5e5e5?style=flat-square&logo=apple&logoColor=white&labelColor=111111" alt="macOS 14 or later">
+  <img src="https://img.shields.io/badge/Apple%20Silicon-native-e5e5e5?style=flat-square&labelColor=111111" alt="Apple Silicon">
+  <img src="https://img.shields.io/badge/Swift-AppKit-e5e5e5?style=flat-square&logo=swift&logoColor=white&labelColor=111111" alt="Swift and AppKit">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e5e5e5?style=flat-square&labelColor=111111" alt="MIT license"></a>
+</p>
 
-**Status:** the real app is native Swift, in `native/`. The Electron app in `src/` was the prototype and is finished.
+<p align="center">
+  <a href="https://github.com/nokto-app/nokto/releases/latest"><b>Download for Mac</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://noktoterm.xyz">Website</a>
+  &nbsp;·&nbsp;
+  <a href="#get-started">Get started</a>
+  &nbsp;·&nbsp;
+  <a href="docs/DETAILS.md">Details</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/nokto-app/nokto/issues">Report a problem</a>
+</p>
 
-## Get the app
+<br>
 
-**[Download Nokto](https://github.com/nokto-app/nokto/releases/latest)**, open the disk image and drag Nokto to Applications.
+**Nokto is a Mac terminal for working with coding agents.** Press <kbd>⌘</kbd> <kbd>K</kbd>, point at an error, a file or a button on your page, and say what you want. It becomes its own agent, working in its own copy of your project. You get back a result you can check, and nothing touches your folder until you press Keep.
 
-The app is not signed with an Apple Developer account yet, so macOS blocks it the first time. Open it once, close the warning, then go to System Settings, Privacy & Security, and press **Open Anyway**.
+<p align="center">
+  <img src="docs/readme/hero.webp" alt="A test fails in the terminal. The error is picked with Command K, an agent fixes it, and the same test passes." width="100%">
+</p>
 
-You need an Apple Silicon Mac with macOS 14 or later, git, and at least one agent, installed and signed in: Claude Code, Codex, OpenCode, GitHub Copilot, Cursor or Antigravity. Nokto finds them by itself.
+<p align="center"><sub>Real recordings: real agents, a real project. Waiting is sped up, and a few seconds are cut.</sub></p>
 
-### Build it yourself
+## Works with the agents you already use
 
-Needs Xcode.
+<p align="center">
+  <img src="docs/readme/agents.webp" alt="Claude Code, Codex, OpenCode, GitHub Copilot, Cursor and Antigravity" width="100%">
+</p>
 
-- `native/build.sh` makes `native/build/Nokto.app`
-- `native/dmg.sh` makes the disk image
+Nokto finds them by itself and uses each tool's own login. It never reads or copies your keys. More agents connect through the [Agent Client Protocol](https://agentclientprotocol.com), marked experimental until one proves a fix on your Mac.
 
-`nokto folder` opens a folder. It works in Nokto's own terminals. For other terminals, link it once: `ln -s /Applications/Nokto.app/Contents/Resources/bin/nokto /usr/local/bin/nokto`.
+## Point at it. Say it. Done.
 
-## Run the old prototype
+No copying errors into a chat, and no explaining where the file is.
 
-Needs Node too.
+| Point at | The agent gets |
+|---|---|
+| **An error** | The command, its output and its exit code |
+| **A file** | The file, or several with <kbd>Shift</kbd> |
+| **A button on your page** | Its styles and a picture of it |
+
+<p align="center">
+  <img src="docs/readme/point-page.webp" alt="A faint button on a local web page is picked, and an agent turns it into the main button." width="100%">
+</p>
+
+## It doesn't say fixed. It proves it.
+
+Agents love to say "done". Nokto runs the failing command again, itself, before and after the change, and shows you both exit codes. If it didn't fail before and pass after, Nokto doesn't call it fixed.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/ask.webp" alt="An agent asks before it runs a command. Allow once is pressed."></td>
+    <td width="50%"><img src="docs/readme/keep.webp" alt="Keep puts the change in the project. Undo Keep takes it back."></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>It asks first.</b> You see the exact command before a risky one runs. Allow it once, allow it for this agent, or say no.</td>
+    <td valign="top"><b>Keep it, or take it back.</b> Keep puts the change in your folder. Undo Keep restores your earlier files byte for byte.</td>
+  </tr>
+</table>
+
+## Many agents, one window
+
+Claude, GPT, Gemini and DeepSeek on the same project at the same time, each in its own copy. If two of them change the same file, Nokto tells you.
+
+<p align="center">
+  <img src="docs/readme/many.webp" alt="Four agents from four makers are started on four files, and their results arrive in one list." width="100%">
+</p>
+
+## See both versions, live
+
+Start your web server and Nokto opens the page beside your terminal. **Compare** runs the agent's version next to yours. **Try it** opens it so you can click around.
+
+<p align="center">
+  <img src="docs/readme/compare.webp" alt="Two running versions of a dashboard side by side." width="100%">
+</p>
+
+## And a real terminal underneath
+
+Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never call an agent, it is still a good place to work.
+
+- **Tabs, splits and search**, with your own font, colors and glass
+- **Everything in <kbd>⌘</kbd> <kbd>P</kbd>:** commands, files, agents and settings
+- **Budgets:** set how many tokens a task may use, and Nokto pauses there and asks
+- **Redirect:** change an agent's direction while it works, or after
+- **Point from Chrome** with the extension that comes with the app
+- **Notifications** when an agent is done, stuck or needs you
+
+## Coming next: your phone
+
+<p align="center">
+  <img src="docs/readme/phone.webp" alt="Nokto on three iPhones: an agent working, a command waiting for approval with Face ID, and a finished fix with its changed lines." width="100%">
+</p>
+
+See the proof on your iPhone, allow a command with Face ID, and keep the fix from the couch. No account and no App Store. Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac. It is not in the current download yet. [How it works, and what our relay can and cannot see](docs/PHONE.md).
+
+## Get started
+
+**You need** an Apple Silicon Mac with macOS 14 or later, git, and at least one of the agents above, installed and signed in.
+
+1. **[Download Nokto](https://github.com/nokto-app/nokto/releases/latest)**, open the disk image and drag Nokto to Applications.
+2. Open it. macOS blocks it the first time, because Nokto is not signed with an Apple Developer account yet. Close the warning, go to **System Settings → Privacy & Security**, and press **Open Anyway**.
+3. Open a project, run something that fails, and press <kbd>⌘</kbd> <kbd>K</kbd>.
+
+| Shortcut | |
+|---|---|
+| <kbd>⌘</kbd> <kbd>K</kbd> | Point at something |
+| <kbd>⌘</kbd> <kbd>P</kbd> | Find anything |
+| <kbd>⌘</kbd> <kbd>L</kbd> | Open the browser |
+| <kbd>⌘</kbd> <kbd>/</kbd> | Show every shortcut |
+
+<details>
+<summary><b>Build it yourself</b></summary>
+<br>
+
+You need Xcode.
 
 ```sh
-npm install
-npm start
+git clone https://github.com/nokto-app/nokto.git
+cd nokto/native
+./build.sh   # makes build/Nokto.app
+./test.sh    # runs the tests
 ```
 
-## The loop
+</details>
 
-1. Press ⌘K. Errors in the terminal, selected text, and files get a thin outline. White corner brackets mark the one you're pointing at.
-2. Pick one with the mouse, or arrows and Enter. Shift adds more.
-3. Say what should happen, or pick a suggestion. Tab changes the model. Enter starts it.
-4. The agent works in its own copy of your files. Its card shows progress and asks before risky commands.
-5. Nokto runs your project's check itself and shows the real exit code. Then Keep, Redirect or Toss.
+## Good to know
 
-## Web pages
+- **Your files:** starting an agent never touches your branch, index, stash or files.
+- **Secrets:** `.env` files, keys and credential files are left out of an agent's copy. If one was ever committed, an agent could still find it in git history.
+- **Your code still goes to the AI you choose.** Each agent talks to its own maker, under that maker's terms.
+- **It is early.** Expect rough edges, and please [report them](https://github.com/nokto-app/nokto/issues).
 
-- Start your web server in the terminal and Nokto offers to open it beside it. ⌘L opens the browser at any time. ⌘K works on the page: pick a button or a console error.
-- After a change the card shows the same element before and after. **Try it** opens the agent's version, **Compare** puts it next to yours. Nokto calls something fixed only when a check it can repeat passes.
-- Only pages on this Mac open without asking. The browser shares nothing with your real one.
-- Agents have a page of their own, through `nokto browser`. They cannot reach yours, and Nokto asks before they open another site or send anything to one.
-
-### From Chrome
-
-Settings, Browser, Set up. Drag the folder it shows onto `chrome://extensions` (with Developer mode on) and type the code. After that the Nokto button in Chrome, or ⇧⌘K, lets you point at something and send it here. It only works on pages on this Mac, unless you allow a site.
-
-⌘/ shows every shortcut. ⌘P finds every command, file, agent and setting.
-
-## On your phone
-
-See and answer your agents from your iPhone. It is a web app for the Home Screen. There is no account and no App Store. It is off until you turn it on.
-
-There are two ways to connect, in Settings, Phone:
-
-- **Relay.** Nothing to install. A small server passes locked messages between your Mac and your phone, and cannot read them. **It is not open yet, so this choice is hidden for now.** Its code is in `relay/`.
-- **Tailscale.** Your own network, no server of Nokto's. Install [Tailscale](https://tailscale.com) on the Mac and the iPhone with the same account. In its admin page, under DNS, turn on MagicDNS and HTTPS Certificates. Nokto asks before it adds its address to Tailscale.
-
-Then:
-
-1. Scan the code with the iPhone's camera, add the page to the Home Screen, and open it from there. The code works once, for 2 minutes. The Mac asks you to confirm a number.
-2. Set up Face ID. Allow, Keep and new tasks ask for it every time.
-
-What it does: shows agents live, with proof, changes and steps. Allow once, Deny, Stop, Keep, Toss and Undo Keep. A chat with every agent, also in the Mac's details panel. New tasks in projects you already opened in Nokto. Photos, for models that can look at them. Notifications that never contain code, commands or file names.
-
-What to know:
-
-- The Mac has to be awake, with Nokto open.
-- With Tailscale, Nokto listens only on 127.0.0.1. Tailscale adds HTTPS and lets in only your own devices. Nokto checks that the login is yours, and refuses to run when Tailscale's Funnel would put the address on the open internet.
-- With HTTPS on, Tailscale puts the name of your Mac in a public list of certificates. Rename the Mac in Tailscale first if its name says too much.
-- Remove cuts one phone off at once, and Cut off all does it for every phone. While the switch is off, nothing listens and nothing connects.
-- Deleting files, sudo, git push and anything that touches secrets can only be allowed on the Mac. So can commands Nokto cannot read for sure. It cannot see inside a script: `npm test` can do whatever the project's tests do.
-- What goes to the phone has likely secrets hidden, by the same filter as everywhere else. It works by pattern, so it can miss one.
-- There is no "always allow", no terminal and no file browser on the phone. A message is only text for the agent. "Yes" in the chat approves nothing.
-- A message sent while an agent works waits until that run ends, and says "Queued".
-- Pictures of a page before and after are not shown on the phone, because the filter cannot read pictures.
-- If Nokto crashes, Tailscale can keep the address until Nokto starts again. Nothing answers there in the meantime.
-
-### The relay
-
-Messages are locked on one side and opened on the other with the [Noise protocol](https://noiseprotocol.org) (`Noise_IK_25519_AESGCM_SHA256`), with Apple's CryptoKit on the Mac and the browser's own cryptography on the phone. The Mac's key is in the code you scan, after the `#`, which browsers never send to a server. A repeated, old, missing or changed message ends the connection.
-
-It can see: the internet addresses of the Mac and the phone, a random name for the Mac, when they are connected and how many phones, when messages pass and how big they are, and the browser version when the page loads. It cannot see code, chats, commands, names of projects or files, or the key. It keeps no messages and writes no logs.
-
-It also serves the phone's page. Whoever controls that server could change the page, and a changed page could read what the phone shows. Tailscale avoids this, because there the page comes from your own Mac. Nokto keeps its own key in its data folder, in a file only your user can read.
-
-## Keep and Toss
-
-- **Keep** puts the change in your folder, without staging or committing. If any file no longer fits, nothing changes at all.
-- **Undo Keep** restores the earlier files byte for byte, unless one of them changed since.
-- **Toss** removes only that agent's copy. The diff stays in Nokto's data folder for 7 days. Bring it back from Settled.
-- Starting an agent never touches your branch, index, stash or files. Nokto adds refs under `refs/nokto/`.
-
-## Known limits
-
-- `.env` files, keys and credential files are left out of an agent's copy. If one was committed, an agent could still find it in git history.
-- Your personal Claude settings, hooks, skills and MCP servers are not loaded in Nokto runs. The project `CLAUDE.md` is.
-- Codex runs in its own sandbox: it can write only in its copy and has no network. When the sandbox blocks a command, Nokto asks you. If you allow it, Nokto runs it outside the sandbox and gives Codex the output. Your Codex settings and rules are not loaded.
-- Agents you add in Settings, Agents speak the Agent Client Protocol. They work in their own copy and Nokto runs the proof. A macOS sandbox lets them write only in that copy, in temporary folders, in `~/Library`, and in the hidden folders of your home where tools keep their settings, not in your projects. They can still read your files and use the network, they load their own settings, and they decide themselves when to ask. They say "experimental" until one of their fixes is proven on your Mac.
-- Claude may run simple file commands inside its own copy (`touch`, `mkdir`) without asking.
-- The check runs the tests related to the change when the project uses plain `node --test`, Vitest or Jest. The card shows the exact command.
-- macOS hides the environment of its own binaries, so a detached system process is tracked by its parent. If Nokto itself is force-killed, one could survive.
-
-- Nokto records the commands you run in its zsh terminals (folder, exit code, times, commit, lockfile hash) in its local database, with likely secrets hidden. The filter works by pattern, so it can miss one. Start a command with a space to leave it out.
-
-## Logos
-
-Logos only label the model that is running. No company made or endorses Nokto.
-
-| Logo | Official source |
-|---|---|
-| Claude | anthropic.com/press-kit, "Claude Spark - Clay.svg" |
-| OpenAI | openai.com/brand, "OAI_OpenAI-Blossom_White.svg". Its built-in clear space is cropped at 16px, the mark is unchanged |
-| Gemini | gstatic.com/lamda/images, Gemini sparkle |
-| DeepSeek | deepseek.com favicon, converted to PNG |
-| MiniMax | github.com/MiniMax-AI/MiniMax-01, figures/minimax.svg |
-| Copilot, Cursor, OpenCode, Antigravity and other added agents | cdn.agentclientprotocol.com, the official ACP registry. One color each, drawn in light gray |
+[Nokto in detail](docs/DETAILS.md) has all known limits, and exactly what Keep, Toss and the sandbox do.
 
 ## License
 
-[MIT](LICENSE). The logos belong to their owners. Ghostty's terminal engine (MIT), the Geist and Saira fonts (OFL) and Lucide icons (ISC) keep their own licenses, which come with the app.
+The code is [MIT](LICENSE). The Nokto name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Nokto. Ghostty's terminal engine (MIT), the Geist and Saira fonts (OFL) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.
