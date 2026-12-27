@@ -140,6 +140,7 @@ cd nokto/native
 
 - **Your files:** starting an agent never touches your branch, index, stash or files.
 - **Secrets:** `.env` files, keys and credential files are left out of an agent's copy. If one was ever committed, an agent could still find it in git history.
+- **Updates:** Nokto looks on GitHub every hour. When there is a new version, a white **Update** button appears in the bottom left. Nothing installs until you press it, and only a version signed with Nokto's own key does. You can turn the check off in Settings, Privacy and data.
 - **Your code still goes to the AI you choose.** Each agent talks to its own maker, under that maker's terms.
 - **It is early.** Expect rough edges, and please [report them](https://github.com/nokto-app/nokto/issues).
 
@@ -147,4 +148,4 @@ cd nokto/native
 
 ## License
 
-The code is [MIT](LICENSE). The Nokto name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Nokto. Ghostty's terminal engine (MIT), the Geist and Saira fonts (OFL) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.
+The code is [MIT](LICENSE). The Nokto name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Nokto. Ghostty's terminal engine (MIT), Sparkle (MIT), the Geist and Saira fonts (OFL) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.
