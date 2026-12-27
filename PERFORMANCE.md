@@ -9,6 +9,27 @@ Measured on a MacBook with an Apple M3 Pro and 18 GB, macOS 27.3, on battery, 20
 - Start times are the median of 5 fresh launches, after one that warms the disk cache. A true cold start, right after a reboot, will be slower and was not measured.
 - "Prompt ready" is when zsh is about to show its first prompt. "Window" is when macOS first lists it on screen.
 
+## Nokto 0.1.6 next to other terminals, 2026-12-27
+
+`python3 perf/terminals.py`. Medians of 3 rounds in random order on an M3 Pro, macOS 27.3, on battery, about 141 by 41 characters (cmux 140 by 48, Warp 155 by 47). Terminal has 2 rounds and Warp 1, because in the others a window lay on top. Warp's covered rounds gave nearly the same numbers.
+
+| | Nokto 0.1.6 | Ghostty 1.4.0 | Terminal 2.15 | Warp 0.2026.12.16 | iTerm2 3.7.10 | cmux 0.65.2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Window, s | 0.18 | 0.27 | 0.29 | 0.36 | 0.47 | 0.89 |
+| Prompt ready, s | 0.14 | 0.19 | 0.25 | 0.51 | 0.48 | 0.87 |
+| Memory idle, MB | 38 | 190 | 184 | 401 | 268 | 286 |
+| Memory peak while printing, MB | 76 | 245 | 527 | 434 | 389 | 340 |
+| Idle CPU, % | 0.1 | 0.7 | 0.9 | 1.2 | 21 | 3.2 |
+| Full-screen color, MB/s | 95 | 76 | 5 | 129 | 17 | 60 |
+| Plain text, MB/s | 124 | 312 | 31 | 47 | 99 | 310 |
+| Colored text, MB/s | 147 | 311 | 22 | 37 | 16 | 228 |
+| Other languages, MB/s | 146 | 312 | 26 | 42 | 4 | 222 |
+| Answer to a program, ms | 0.25 | 0.19 | 0.36 | 0.17 | 3.8 | 0.24 |
+
+- Not a clean room: Ghostty, cmux, iTerm2 and Terminal read the preferences of the person who owns this Mac. iTerm2's idle CPU and printing may come from those.
+- Typing delay, from key to screen, was not compared.
+- "Answer to a program" is the time until a cursor position question comes back. It does not include drawing.
+
 ## Electron prototype, packaged
 
 | | Prototype | Native target |

@@ -1,6 +1,7 @@
 // probe window <pid> <timeout s>   waits for the first on-screen window of a process, prints epoch seconds
 // probe mem <pid>...               prints physical footprint in bytes per pid (the number Activity Monitor shows)
 // probe cpu <pid>...               prints CPU seconds used so far per pid, and idle wakeups
+import AppKit
 import CoreGraphics
 import Darwin
 import Foundation
@@ -21,6 +22,14 @@ case "window":
     usleep(4000)
   }
   exit(1)
+case "front": print(NSRunningApplication(processIdentifier: pid_t(a[2])!)?.activate(options: [.activateAllWindows]) ?? false)
+case "covered": // how much of a process's window lies under other windows, in percent
+  let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []; var above: [CGRect] = [], out = -1
+  for w in l where (w[kCGWindowLayer as String] as? Int) == 0 {
+    guard let d = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: d) else { continue }
+    if w[kCGWindowOwnerPID as String] as? Int == Int(a[2])!, r.height > 200 { out = Int(100 * (above.map { let i = $0.intersection(r); return i.isNull ? 0 : i.width * i.height }.max() ?? 0) / (r.width * r.height)); break }; above.append(r)
+  }
+  print(out)
 case "mem": for p in a.dropFirst(2) { print(p, usage(pid_t(p)!)?.ri_phys_footprint ?? 0) }
 case "energy": // nanojoules used so far, as macOS counts them for this process
   var r = rusage_info_v6(); _ = withUnsafeMutablePointer(to: &r) { p in p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid_t(a[2])!, RUSAGE_INFO_V6, $0) } }; print(r.ri_energy_nj)
