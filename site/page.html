@@ -22,7 +22,7 @@
 <header class="bar">
   <a class="word" href="#top" aria-label="Nokto, to the top">{{mark}}{{word}}</a>
   <nav aria-label="Main"><a href="#point">Point</a><a href="#proof">Proof</a><a href="#web">Web</a><a href="#terminal">Terminal</a><a href="#agents">Agents</a></nav>
-  <a class="button small" href="https://github.com/nokto-app/nokto/releases/latest">{{apple}}Download</a>
+  <a class="button small" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download</a>
 </header>
 <main id="main">
 
@@ -30,7 +30,7 @@
   <h1><span>Every click</span> <span>is an agent.</span></h1>
   <div class="lead">
     <p>Nokto is a Mac terminal. Point at an error, a file or a button on your page, say what you want, and it becomes its own agent.</p>
-    <p class="go"><a class="button" href="https://github.com/nokto-app/nokto/releases/latest">{{apple}}Download for Mac</a><a class="button quiet" href="https://github.com/nokto-app/nokto">{{github}}View on GitHub</a></p>
+    <p class="go"><a class="button" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download for Mac</a><a class="button quiet" href="https://github.com/nokto-app/nokto">{{github}}View on GitHub</a></p>
   </div>
   <figure class="film wide" data-point>{{film hero "A test fails in the terminal. The error is picked with Command K, an agent is asked to fix it, asks before it runs a command, and the test passes."}}</figure>
   <p class="note">Every film on this page is a real recording: real agents, a real project. Waiting is sped up, and a few seconds are cut.</p>
@@ -133,7 +133,7 @@
 
 <section class="get">
   <h2>Point at something.</h2>
-  <p class="go"><a class="button" href="https://github.com/nokto-app/nokto/releases/latest">{{apple}}Download for Mac</a></p>
+  <p class="go"><a class="button" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download for Mac</a></p>
   <p class="note">Free. Apple Silicon, macOS 14 or later. Nokto is not signed with an Apple Developer account yet, so macOS blocks it the first time: go to System Settings, Privacy &amp; Security, and press Open Anyway.</p>
 </section>
 </main>
@@ -143,6 +143,17 @@
   <p>Photos by Ansel Adams, public domain.</p>
   <div class="drown" aria-hidden="true">{{mark}}{{word}}</div>
 </footer>
+<dialog class="how" aria-labelledby="how">
+  <h2 id="how"><span class="mac-only">Nokto is downloading.</span><span class="else">Nokto is a Mac app.</span></h2>
+  <p class="else">Open noktoterm.xyz on your Mac to download it. This is how you install it there.</p>
+  <ol>
+    <li><h3>Drag it to Applications</h3><p>Open <b>Nokto.dmg</b> from your Downloads, and drag Nokto onto the Applications folder.</p></li>
+    <li><h3>Open Nokto once</h3><p>macOS blocks it, because it is not signed with an Apple Developer account yet. Close the warning.</p></li>
+    <li><h3>Press Open Anyway</h3><p>Go to System Settings, Privacy &amp; Security, and scroll down to Nokto. After that it opens normally.</p></li>
+  </ol>
+  <p class="note">Needs Apple Silicon and macOS 14 or later. <span class="mac-only">Nothing downloading?</span> <a href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg"><span class="mac-only">Try again</span><span class="else">Download anyway</span></a></p>
+  <form method="dialog"><button class="button">Got it</button></form>
+</dialog>
 <div class="brackets" aria-hidden="true"></div>
 <script src="main.js" defer></script>
 </body>

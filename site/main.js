@@ -45,6 +45,11 @@ document.addEventListener('pointerover', e => {
   on = t; box.classList.toggle('on', !!t); if (t && idle) { if (!at || !box.classList.contains('on')) at = null; glide() }
 })
 
+// Download starts the download, and says how to install it. Only on a Mac: elsewhere the file is of no use.
+const how = document.querySelector('.how'), mac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2; how.classList.toggle('away', !mac)
+for (const a of $('[data-get]')) a.addEventListener('click', e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; if (!mac) e.preventDefault(); how.showModal() })
+how.addEventListener('click', e => { if (e.target === how) { const r = how.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) how.close() } })
+
 // The bar gets its ground once you leave the top, and the name sinks at the end.
 const bar = document.querySelector('.bar'), name = document.querySelector('.drown')
 const scroll = () => { bar.classList.toggle('on', scrollY > 24); if (!still) { const r = name.getBoundingClientRect(), k = Math.min(1, Math.max(0, (innerHeight - r.top) / (r.height || 1))); name.style.setProperty('--sink', (1 - k) * -38 + '%') } }
