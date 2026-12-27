@@ -18,8 +18,10 @@ import Sparkle
     do { try sparkle.start() } catch { return }; sparkle.automaticallyDownloadsUpdates = false; sparkle.sendsSystemProfile = false; auto(on); if on { sparkle.checkForUpdatesInBackground() }
   }
   func auto(_ on: Bool) { if sparkle.automaticallyChecksForUpdates != on { sparkle.automaticallyChecksForUpdates = on } }
-  func check() { guard !go else { return }; guard sparkle.canCheckForUpdates else { return say("Nokto cannot look for updates right now", true) }; asked = true; sparkle.checkForUpdates() }
-  func install() { guard !go, case .ready(let v) = state else { return }; guard sparkle.canCheckForUpdates else { return say("Try again in a moment", true) }; go = true; version = v; state = .loading(v, 0); sparkle.checkForUpdates() }
+  func check() { guard !go else { return }; asked = true; look() }
+  /// While the hourly check runs, yours waits for its end.
+  private func look() { if sparkle.canCheckForUpdates { sparkle.checkForUpdates() } else if sparkle.sessionInProgress { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in if let self, asked || go { look() } } } else { failed("Nokto cannot look for updates right now") } }
+  func install() { guard !go, case .ready(let v) = state else { return }; go = true; version = v; state = .loading(v, 0); look() }
   private func failed(_ why: String) { let back = go; if go || asked { say(why, true) }; go = false; asked = false; if back { state = .ready(version) } }
 
   // ---- what Sparkle tells ----
