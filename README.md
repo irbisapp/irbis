@@ -96,13 +96,15 @@ Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never
 - **Point from Chrome** with the extension that comes with the app
 - **Notifications** when an agent is done, stuck or needs you
 
-## Coming next: your phone
+## On your phone
 
 <p align="center">
   <img src="docs/readme/phone.webp" alt="Nokto on three iPhones: an agent working, a command waiting for approval with Face ID, and a finished fix with its changed lines." width="100%">
 </p>
 
-See the proof on your iPhone, allow a command with Face ID, and keep the fix from the couch. No account and no App Store. Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac. It is not in the current download yet. [How it works, and what our relay can and cannot see](docs/PHONE.md).
+See the proof on your iPhone, allow a command with Face ID, and keep the fix from the couch. It is a web app for your Home Screen, off until you turn it on. Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac.
+
+Today it connects through your own [Tailscale](https://tailscale.com), installed on both devices. An encrypted relay that needs nothing installed is **coming next**. [How to set it up, and how it works](docs/PHONE.md)
 
 ## Get started
 

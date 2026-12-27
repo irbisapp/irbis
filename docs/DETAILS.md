@@ -36,7 +36,7 @@ ln -s /Applications/Nokto.app/Contents/Resources/bin/nokto /usr/local/bin/nokto
 - The check runs the tests related to the change when the project uses plain `node --test`, Vitest or Jest. The card shows the exact command.
 - macOS hides the environment of its own binaries, so a detached system process is tracked by its parent. If Nokto itself is force-killed, one could survive.
 - Nokto records the commands you run in its zsh terminals (folder, exit code, times, commit, lockfile hash) in its local database, with likely secrets hidden. The filter works by pattern, so it can miss one. Start a command with a space to leave it out.
-- In version 0.1.2 the sandbox for added agents limits writing, but not reading: they can read your files, secrets included. The next release closes that, as described above.
+- Up to version 0.1.2 the sandbox for added agents limited writing, but not reading: they could read secret files too. Update to 0.1.3 or later.
 
 ## Logos
 

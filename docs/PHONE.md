@@ -1,6 +1,6 @@
 # Nokto on your phone
 
-> Not in version 0.1.2. It comes with the next release.
+> New in version 0.1.3, through Tailscale. The relay is not open yet.
 
 See and answer your agents from your iPhone. It is a web app for the Home Screen. There is no account and no App Store. It is off until you turn it on.
 
