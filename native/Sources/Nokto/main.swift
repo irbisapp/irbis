@@ -17,6 +17,11 @@ import NoktoCore
     shell = Shell(Store(env["NOKTO_DATA"] ?? data), clip: file == nil ? .general : NSPasteboard(name: .init("nokto-script-\(getpid())")), always: file != nil); window.contentView = shell; T.logos = shell.store.home + "/logos"; if let f = shell.store.settings.frame, f.count == 4 { let r = NSRect(x: f[0], y: f[1], width: f[2], height: f[3]); if NSScreen.screens.contains(where: { $0.visibleFrame.intersection(r).width > 200 && $0.visibleFrame.intersection(r).height > 100 }) { window.setFrame(r, display: false) } }; shell.glass(); shell.boot(env["NOKTO_PROJECT"].flatMap { $0.isEmpty ? nil : $0 } ?? asked)
     if file != nil { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil); NSApp.activate() }; shell.glass(); shell.lights(); shell.focusTerm(); shell.term?.redraw()
     #if NOKTO_DRIVER
+    if let f = env["NOKTO_FEED"] { shell.startUpdates(Updater(feed: f)) }
+    #else
+    if env["NOKTO_DATA"] == nil { shell.startUpdates(Updater()) }
+    #endif
+    #if NOKTO_DRIVER
     if let file { script = Script(file, self); script!.next() }
     #endif
   }
@@ -34,6 +39,7 @@ import NoktoCore
   }
   /// macOS refuses to quit while a question is open, so an open question is answered with Cancel first.
   @objc func quit(_ s: Any?) { if let q = window?.attachedSheet { window.endSheet(q, returnCode: .cancel) }; DispatchQueue.main.async { NSApp.terminate(nil) } }
+  @objc func update(_ s: Any?) { shell.updates?.check() }
   @objc func point(_ s: Any?) { shell.togglePoint() }; @objc func settings(_ s: Any?) { shell.settings() }; @objc func home(_ s: Any?) { if shell.home { shell.leaveHome() } else { shell.goHome() } }; @objc func openProject(_ s: Any?) { shell.openPanel() }; @objc func side(_ s: Any?) { shell.toggleSide() }; @objc func agents(_ s: Any?) { shell.toList() }; @objc func details(_ s: Any?) { shell.toggleDetails() }; @objc func jump(_ s: NSMenuItem) { shell.jump(s.tag) }
   @objc func browser(_ s: Any?) { shell.openBrowser() }; @objc func reloadPage(_ s: Any?) { shell.browser?.reload() }
   @objc func usage(_ s: Any?) { shell.usage() }; @objc func palette(_ s: Any?) { shell.togglePalette() }; @objc func shortcuts(_ s: Any?) { shell.settings(.keys) }
@@ -43,7 +49,7 @@ import NoktoCore
   private func deck(_ f: (Deck) -> Void) { shell.closePoint(); shell.focusTerm(); f(shell.deck) }
   func windowDidEndLiveResize(_ n: Notification) { keepFrame() }; func windowDidMove(_ n: Notification) { keepFrame() }
   private func keepFrame() { guard Self.driven == nil, let w = window, w.isVisible, !w.styleMask.contains(.fullScreen) else { return }; let f = w.frame, v = [f.minX, f.minY, f.width, f.height].map(Double.init); if shell.store.settings.frame != v { shell.store.settings.frame = v } }
-  func validateMenuItem(_ i: NSMenuItem) -> Bool { switch i.action { case #selector(reloadPage): return shell?.browser != nil; case #selector(point), #selector(browser(_:)), #selector(usage), #selector(side), #selector(agents): return shell?.here != nil; case #selector(splitRight), #selector(splitDown), #selector(nextPane), #selector(nextTab), #selector(previousTab), #selector(search): return shell?.home == false; case #selector(jump): return shell.map { !$0.home && $0.agents.listed.count >= i.tag } ?? false; case #selector(details): return shell.map { !$0.home && (!$0.agents.cards.isEmpty || $0.details.what != nil) } ?? false; default: return true } }
+  func validateMenuItem(_ i: NSMenuItem) -> Bool { switch i.action { case #selector(update): return shell?.updates != nil; case #selector(reloadPage): return shell?.browser != nil; case #selector(point), #selector(browser(_:)), #selector(usage), #selector(side), #selector(agents): return shell?.here != nil; case #selector(splitRight), #selector(splitDown), #selector(nextPane), #selector(nextTab), #selector(previousTab), #selector(search): return shell?.home == false; case #selector(jump): return shell.map { !$0.home && $0.agents.listed.count >= i.tag } ?? false; case #selector(details): return shell.map { !$0.home && (!$0.agents.cards.isEmpty || $0.details.what != nil) } ?? false; default: return true } }
   func windowDidBecomeKey(_ n: Notification) { shell?.lights(); if let v = view, window.firstResponder === v { v.focus(true) } }
   func windowDidResignKey(_ n: Notification) { if Self.driven == nil { view?.focus(false) } }
   func windowDidChangeOcclusionState(_ n: Notification) { shell?.deck.visible.forEach { $0.visibilityChanged() } }
@@ -55,7 +61,7 @@ import NoktoCore
 @MainActor func menu() -> NSMenu {
   func item(_ t: String, _ a: Selector?, _ k: String, tag: Int = 0) -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.tag = tag; return i }
   let bar = NSMenu(); for (t, items) in [
-    ("Nokto", [item("About Nokto", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), item("Settings…", #selector(App.settings(_:)), ","), item("Hide Nokto", #selector(NSApplication.hide(_:)), "h"), item("Quit Nokto", #selector(App.quit(_:)), "q")]),
+    ("Nokto", [item("About Nokto", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), item("Check for Updates…", #selector(App.update(_:)), ""), item("Settings…", #selector(App.settings(_:)), ","), item("Hide Nokto", #selector(NSApplication.hide(_:)), "h"), item("Quit Nokto", #selector(App.quit(_:)), "q")]),
     ("File", [item("Open a Project…", #selector(App.openProject(_:)), "o"), item("Close", #selector(App.close(_:)), "w")]),
     ("Edit", [item("Copy", #selector(TermView.copy(_:)), "c"), item("Paste", #selector(TermView.paste(_:)), "v"), item("Select All", #selector(NSResponder.selectAll(_:)), "a")]),
     ("Agents", [item("Point", #selector(App.point(_:)), "k")] + (1...9).map { item("Jump to Agent \($0)", #selector(App.jump(_:)), "\($0)", tag: $0) }),

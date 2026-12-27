@@ -163,6 +163,11 @@ final class AppTests: XCTestCase {
   }
 
   /// Each setting is changed the way you would, and looked for in the terminal itself.
+  /// Updating would stop an agent, so it asks first. "Later" leaves everything as it is.
+  func testUpdatingAsksWhileAnAgentIsNotDone() throws {
+    let o = try run([prompt, ["wait", 300], ["update"], ["text"], ["cmd", "k"], ["file-row", "notes.txt"], ["type", "Go [ask touch x]"], ["key", "return"], ["card", "Needs you"], ["update"], ["text"], ["sheet", "Later"], ["text"], ["state"]], agent: true, setup: shop)
+    XCTAssertEqual(o.compactMap { $0["sheet"] as? Bool }, [false, true, false]); XCTAssertEqual(words(o.last!), ["Needs you"])
+  }
   /// The menu in Settings lights up under the mouse. The files button behind it does not.
   func testTheSettingsMenuLightsUpUnderTheMouse() throws {
     let o = try run([prompt, ["size", 1200, 760], ["wait", 200], ["over-button", "Agents"], ["cmd", ","], ["wait", 200], ["lit"], ["over-button", "Shortcuts"], shotUI("settings-hover"), ["over-button", "Files"]], agent: true, setup: shop)

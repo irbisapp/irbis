@@ -5,12 +5,12 @@ import NoktoCore
 @MainActor final class Shell: Pane {
   let store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
   let deck: Deck, grips = [Grip(), Grip(), Grip()]; private(set) var browser: Browser?, offer: Offer?; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
-  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?; var palette: Palette?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false, gitless = false
+  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?; var updates: Updater?; let updateButton = Button("", .main) {}; var palette: Palette?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false, gitless = false
   /// The first screen is in front. `loose` is a terminal without a project. `here` is the project you are looking at.
   var home = true; var here: Project? { home ? nil : project }
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; manager = Manager(s); side = Side(manager); details = Details(manager); clip = c; always = a; deck = Deck(s, clip: c, always: a); super.init(); restyle()
-    back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; ground.layer?.cornerRadius = 10; [back, tint, ground, bar, side, deck, details, welcome].forEach(addSubview); grips.forEach(addSubview); details.isHidden = true; glass()
+    back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; ground.layer?.cornerRadius = 10; [back, tint, ground, bar, side, deck, details, welcome].forEach(addSubview); grips.forEach(addSubview); updateButton.go = { [unowned self] in update() }; updateButton.isHidden = true; addSubview(updateButton); details.isHidden = true; glass()
     manager.changed = { [unowned self] c in if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; count() }
     manager.removed = { [unowned self] id in agents.remove(id); if details.what?.card == id { closeDetails() }; count() }; manager.filesChanged = { [unowned self] in project?.refresh() }
     manager.limitsChanged = { [unowned self] in bar.meter.limits = store.limits; bar.meter.tick(); panel?.build() }; bar.meter.limits = s.limits; bar.meter.go = { [unowned self] in usage() }
@@ -85,6 +85,8 @@ import NoktoCore
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; details.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: g, y: 40, width: s, height: H) }; if c > 0 { details.frame = NSRect(x: w - g - c, y: 40, width: c, height: H) }
     let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; asking?.frame = bounds; panel?.frame = bounds; palette?.frame = bounds
     grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[2].isHidden = b == 0; grips[2].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: w - g - c - g, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
+    // Bottom left. With the panel closed the terminal is there, so the button waits at the top.
+    if !updateButton.isHidden { let z = updateButton.wanted, low = s > 0 || home; updateButton.frame = low ? NSRect(x: g + 10, y: bounds.height - g - 10 - z.height, width: z.width, height: z.height) : NSRect(x: bar.meter.frame.minX - z.width - 12, y: 7, width: z.width, height: 26) }; side.foot = updateButton.isHidden ? 0 : 44
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if point != nil { closePoint() }; place(); lights() }
   /// The three window buttons sit in the middle of the 40 point bar.
@@ -94,6 +96,7 @@ import NoktoCore
   }
   /// Short news, in the top bar so it never covers the terminal.
   func say(_ t: String, bad: Bool = false) { toastEnd?.cancel(); toastView?.removeFromSuperview(); let v = Hint(); v.color = bad ? T.red : T.text; v.text = t; addSubview(v); toastView = v; putToast(); v.appear(); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: t, .priority: NSAccessibilityPriorityLevel.high.rawValue]); let i = DispatchWorkItem { [weak self] in self?.toastView?.removeFromSuperview(); self?.toastView = nil }; toastEnd = i; DispatchQueue.main.asyncAfter(deadline: .now() + (bad ? 7 : 4), execute: i) }
+  var toastText: String { toastView?.text ?? "" }
   private func putToast() { if let v = toastView { let s = v.wanted; v.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) }; if let o = offer { let s = o.wanted; o.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) } }
   func count() { let all = here.map { manager.cards($0.path) } ?? []; if home { greet() }; bar.show(here, all, loose: loose && !home, full: window?.styleMask.contains(.fullScreen) == true); side.calls = all.contains { $0.state == .needsMe }; bar.panels(!side.isHidden, !details.isHidden, any: !agents.cards.isEmpty) }
 
@@ -253,7 +256,7 @@ import NoktoCore
   }
   /// Every setting goes through here, so what it changes is on screen at once.
   func change(_ f: (inout Settings) -> Void) {
-    let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.see != was.see { glass() }
+    let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.see != was.see { glass() }; if n.updates != was.updates { updates?.auto(n.updates) }
     let look = { (s: Settings) in [s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if look(n) != look(was) { restyle() }
   }
   func restyle() { let s = store.settings; TermView.prefs = s; Glyphs.style = (Glyphs.has(s.font) ? s.font : Settings.ownFont, s.safeSize, s.safeLine); deck.restyle() }

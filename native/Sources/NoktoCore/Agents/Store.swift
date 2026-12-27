@@ -6,6 +6,8 @@ struct Private: Codable { var root: String, project: String, worktree: String, b
 public struct Settings: Codable, Equatable { public var see = 50, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil
   /// Which defaults the file has seen. Without it, a `see` that was an earlier default was never your choice, and becomes the new one.
   public var look = 2
+  /// Looks for a newer Nokto every hour.
+  public var updates = true
   /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.
   public var budget = 2_000_000, saver = false, notify = true, muted: [String] = [], windows: [String: Int] = [:]; public init() {}
   // The terminal. Flat, because a saved file is laid over these defaults one key at a time.
