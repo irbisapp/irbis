@@ -12,13 +12,13 @@ final class Tree: Rows {
   func load() {
     guard let p = project else { return }; let was = rows.indices.contains(cursor) ? rows[cursor] : nil
     do { rows = try p.rows(open: open, shown: shownHidden); problem = rows.isEmpty ? "This folder is empty." : nil } catch { rows = []; problem = "\(error)" }
-    set(heights: rows.map { $0.kind == .gap ? 12 : 26 }); if let was { cursor = rows.firstIndex { $0.entry.path == was.entry.path && $0.depth == was.depth && Self.same($0.kind, was.kind) } ?? -1 }; needsDisplay = true
+    set(heights: rows.enumerated().map { $1.kind != .gap ? 26 : $0 == 0 ? 24 : 38 }); if let was { cursor = rows.firstIndex { $0.entry.path == was.entry.path && $0.depth == was.depth && Self.same($0.kind, was.kind) } ?? -1 }; needsDisplay = true
   }
   private static func same(_ a: FileRow.Kind, _ b: FileRow.Kind) -> Bool { switch (a, b) { case (.changed, .changed), (.entry, .entry), (.hidden, .hidden): return true; default: return false } }
   override func can(_ i: Int) -> Bool { rows[i].kind != .gap }
   override func label(_ i: Int) -> String {
     let e = rows[i].entry, words = ["M": "modified", "A": "added", "D": "deleted", "R": "renamed", "!": "in conflict"]
-    switch rows[i].kind { case .gap: return ""; case .hidden: return "\(e.name), \(shownHidden.contains(e.path) ? "shown" : "not shown")"; case .changed(let c): return "\(e.path), \(words[c] ?? c)"; case .entry(let c): return "\(e.name), \(e.dir ? open.contains(e.path) ? "open folder" : "folder" : "file")" + (c.map { ", \(words[$0] ?? $0)" } ?? "") }
+    switch rows[i].kind { case .gap: return e.name; case .hidden: return "\(e.name), \(shownHidden.contains(e.path) ? "shown" : "not shown")"; case .changed(let c): return "\(e.path), \(words[c] ?? c)"; case .entry(let c): return "\(e.name), \(e.dir ? open.contains(e.path) ? "open folder" : "folder" : "file")" + (c.map { ", \(words[$0] ?? $0)" } ?? "") }
   }
   override func open(_ i: Int) {
     let e = rows[i].entry
@@ -34,7 +34,7 @@ final class Tree: Rows {
   static func tone(_ c: String) -> NSColor { ["A": T.green, "D": T.red, "R": T.blue, "!": T.orange][c] ?? T.yellow }
   override func drawRow(_ i: Int, _ r: NSRect) {
     let row = rows[i], e = row.entry, x = 14 + CGFloat(row.depth) * 14, on = i == over || i == cursor && window?.firstResponder === self || (e.path == chosen && !e.dir), ink = on ? T.text : T.dim; var code: String?, icon = FileIcon.name(e.name, dir: e.dir, open: open.contains(e.path)), side = ""
-    switch row.kind { case .gap: T.border.setFill(); return; case .hidden: icon = "ellipsis"; case .entry(let c): code = c; case .changed(let c): code = c; side = (e.path as NSString).deletingLastPathComponent }
+    switch row.kind { case .gap: return T.draw(T.str(e.name, T.ui(12), T.quiet), NSRect(x: 16, y: r.maxY - 23, width: r.width - 32, height: 20)); case .hidden: icon = "ellipsis"; case .entry(let c): code = c; case .changed(let c): code = c; side = (e.path as NSString).deletingLastPathComponent }
     T.icon(icon, on ? T.text : T.gray)?.at(x, r.minY + 5); let w = r.width - x - 24 - (code == nil ? 12 : 34), name = T.str(e.name, T.ui(), ink), nw = min(w, name.size().width.rounded(.up) + 1); T.draw(name, NSRect(x: x + 24, y: r.minY + 3, width: nw, height: 20))
     if !side.isEmpty, w - nw > 30 { T.draw(T.str(side, T.ui(12), T.quiet), NSRect(x: x + 24 + nw + 8, y: r.minY + 3, width: w - nw - 8, height: 20)) }
     if let code { T.draw(T.str(code, T.mono(11), Self.tone(code), center: true), NSRect(x: r.width - 30, y: r.minY + 3, width: 18, height: 20)) }

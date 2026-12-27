@@ -11,11 +11,21 @@ final class LayoutTests: XCTestCase {
     XCTAssertFalse(code.contains("systemSymbolName")); let used = Set(Rx(#"T\.icon\("([a-z0-9-]+)""#).all(code).compactMap { $0[1] } + ["worm", "js", "ts", "bird", "braces", "markdown", "notebook-text", "image", "database", "square-terminal", "flask-conical", "container", "git-branch", "scale", "file", "folder", "folder-open", "wrench", "hammer", "circle-question-mark"])
     for i in used { XCTAssertTrue(set.contains("\"\(i)\": #"), i) }; XCTAssertTrue(Disk.read(AppTests.root + "/build/Nokto.app/Contents/Resources/icons/LUCIDE-LICENSE.txt")?.contains("ISC License") == true)
   }
+  /// "Set up git here" in a folder with files: none of them is listed twice.
+  func testBeforeTheFirstCommitNoFileIsListedTwice() throws {
+    let d = try tempFolder(["src/a.js": "1\n", "b.js": "1\n", ".DS_Store": "x"]), p = try Project(d); try p.setUpGit(); let done = expectation(description: "git"); p.changed = { if p.git != nil { done.fulfill() } }; done.assertForOverFulfill = false; p.refresh(); wait(for: [done], timeout: 10)
+    XCTAssertEqual(try p.rows(open: [], shown: []).map(\.entry.name), ["src", "b.js"]); try Git.text(d, ["add", "b.js"]); try Git.text(d, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]); let more = expectation(description: "commit"); p.changed = { if p.git?.hasCommits == true { more.fulfill() } }; more.assertForOverFulfill = false; p.refresh(); wait(for: [more], timeout: 10)
+    XCTAssertEqual(try p.rows(open: [], shown: []).map(\.entry.name), ["Changed", "src", "All files", "src", "b.js"], "and never .DS_Store")
+  }
+  /// 85 was the default, so nobody chose it. What somebody chose stays.
+  func testTheNewSeeThroughReachesEveryone() throws {
+    let see = { (s: String) throws -> Int in Store(try tempFolder(["settings.json": s])).settings.see }; XCTAssertEqual(Settings().see, 50); for old in [65, 85] { XCTAssertEqual(try see("{\"see\":\(old)}"), 50) }; XCTAssertEqual(try see(#"{"see":30}"#), 30); XCTAssertEqual(try see(#"{"see":85,"look":2}"#), 85, "chosen since")
+  }
   func testFileRows() throws {
     let d = try tempFolder(["src/a.js": "1\n", "README.md": "r\n", ".gitignore": "node_modules\ndist\n", ".env": "x\n", "node_modules/x/i.js": "1\n", "dist/o.js": "1\n"]); try Git.text(d, ["init", "-q"]); try Git.text(d, ["add", "src", "README.md", ".gitignore"]); try Git.text(d, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]); try "2\n".write(toFile: d + "/src/a.js", atomically: true, encoding: .utf8)
     let p = try Project(d), done = expectation(description: "git"); p.changed = { done.fulfill() }; done.assertForOverFulfill = false; p.refresh(); wait(for: [done], timeout: 10)
-    let show = { (r: [FileRow]) in r.map { x -> String in switch x.kind { case .changed(let c): return "\(c) \(x.entry.path)"; case .gap: return "-"; case .hidden: return "[\(x.entry.name)]"; case .entry(let c): return String(repeating: " ", count: x.depth) + x.entry.name + (c.map { " \($0)" } ?? "") } } }
-    XCTAssertEqual(show(try p.rows(open: [], shown: [])), ["M src/a.js", "A .env", "-", "src", "README.md", "[4 hidden]"]); XCTAssertEqual(show(try p.rows(open: ["src"], shown: [""])), ["M src/a.js", "A .env", "-", "src", " a.js M", "README.md", "[4 hidden]", "dist", "node_modules", ".env A", ".gitignore"])
+    let show = { (r: [FileRow]) in r.map { x -> String in switch x.kind { case .changed(let c): return "\(c) \(x.entry.path)"; case .gap: return "- \(x.entry.name)"; case .hidden: return "[\(x.entry.name)]"; case .entry(let c): return String(repeating: " ", count: x.depth) + x.entry.name + (c.map { " \($0)" } ?? "") } } }
+    XCTAssertEqual(show(try p.rows(open: [], shown: [])), ["- Changed", "M src/a.js", "A .env", "- All files", "src", "README.md", "[4 hidden]"]); XCTAssertEqual(show(try p.rows(open: ["src"], shown: [""])), ["- Changed", "M src/a.js", "A .env", "- All files", "src", " a.js M", "README.md", "[4 hidden]", "dist", "node_modules", ".env A", ".gitignore"])
     XCTAssertEqual(["UU", " D", "R ", "??", "MM", "A "].map(FileRow.letter), ["!", "D", "R", "A", "M", "A"])
   }
   func testRunsOfACommand() throws {

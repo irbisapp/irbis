@@ -57,11 +57,11 @@ public struct FileRow: Equatable {
   public static func letter(_ code: String) -> String { let c = code.replacingOccurrences(of: " ", with: ""); if ["UU", "AA", "DD", "AU", "UA", "DU", "UD"].contains(c) { return "!" }; if c.hasPrefix("?") || c.hasPrefix("A") { return "A" }; if c.hasPrefix("R") || c.hasPrefix("C") { return "R" }; return c.contains("D") ? "D" : "M" }
 }
 extension Project {
-  /// Changed files first, then the folders. In each folder, dotfiles and ignored folders wait behind one row.
+  /// Changed files first, then the folders, each under its name. Before the first commit there is nothing to compare with, so there are only the folders. In each folder, dotfiles and ignored folders wait behind one row.
   public func rows(open: Set<String>, shown: Set<String>) throws -> [FileRow] {
-    let codes = Dictionary(status.map { ($0.path, FileRow.letter($0.code)) }, uniquingKeysWith: { a, _ in a })
+    let status = git?.hasCommits == false ? [] : self.status.filter { ($0.path as NSString).lastPathComponent != ".DS_Store" }, head = { (n: String) in FileRow(kind: .gap, entry: Entry(path: "", name: n, dir: false)) }, codes = Dictionary(status.map { ($0.path, FileRow.letter($0.code)) }, uniquingKeysWith: { a, _ in a })
     var out = status.prefix(300).map { s in let d = s.path.hasSuffix("/"), p = d ? String(s.path.dropLast()) : s.path; return FileRow(kind: .changed(FileRow.letter(s.code)), entry: Entry(path: p, name: (p as NSString).lastPathComponent, dir: d)) }
-    if !out.isEmpty { out.append(FileRow(kind: .gap, entry: Entry(path: "", name: "", dir: false))) }
+    if !out.isEmpty { out.insert(head("Changed"), at: 0); out.append(head("All files")) }
     func go(_ dir: String, _ n: Int) throws {
       let all = try list(dir), quiet = { (e: Entry) in e.name.hasPrefix(".") || (e.dir && self.ignored.contains(e.path)) }; func put(_ e: Entry) { out.append(FileRow(kind: .entry(codes[e.path] ?? codes[e.path + "/"]), entry: e, depth: n)); if e.dir, open.contains(e.path) { try? go(e.path, n + 1) } }
       all.filter { !quiet($0) }.forEach(put); let q = all.filter(quiet); if !q.isEmpty { out.append(FileRow(kind: .hidden(q.count), entry: Entry(path: dir, name: "\(q.count) hidden", dir: true), depth: n)); if shown.contains(dir) { q.forEach(put) } }
