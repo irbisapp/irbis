@@ -102,11 +102,11 @@ import NoktoCore
   /// Off until you turn it on in Settings.
   private(set) lazy var phone: Phone = {
     #if NOKTO_DRIVER
-    let t = Tailscale(ProcessInfo.processInfo.environment["NOKTO_TAILSCALE"] ?? "/nonexistent"), r = ProcessInfo.processInfo.environment["NOKTO_RELAY"]
+    let r = ProcessInfo.processInfo.environment["NOKTO_RELAY"] ?? "ws://127.0.0.1:9 http://127.0.0.1:9" // Never the real one by accident.
     #else
-    let t = Tailscale(), r: String? = nil
+    let r: String? = nil
     #endif
-    let p = Phone(manager, web: Bundle.main.resourcePath ?? "", version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", tail: t, relay: r); p.changed = { [weak self] in if let s = self?.sheet, s.page == .phone { s.build() } }; p.knocked = { [weak self] in self?.knock($0) }
+    let p = Phone(manager, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", relay: r); p.changed = { [weak self] in if let s = self?.sheet, s.page == .phone { s.build() } }; p.knocked = { [weak self] in self?.knock($0) }
     let c = NSWorkspace.shared.notificationCenter; c.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak p] _ in MainActor.assumeIsolated { p?.sleeps() } }; c.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak p] _ in MainActor.assumeIsolated { p?.wakes() } }; return p
   }()
   /// Chrome's extension. The driver never touches your real Chrome.
@@ -120,7 +120,7 @@ import NoktoCore
     let shot = png.flatMap(NSImage.init(data:)); if let png, shot != nil { let f = NSTemporaryDirectory() + "nokto-\(UUID().uuidString).png"; if (try? png.write(to: URL(fileURLWithPath: f))) != nil { i.image = f } }
     if point == nil { togglePoint() }; point?.bring(i, shot); window?.deminiaturize(nil); window?.makeKeyAndOrderFront(nil); NSApp.activate(); return nil
   }
-  func boot(_ path: String?) { link.start(); place(); count(); if let p = path ?? (store.settings.opens == "Last project" ? store.settings.projects.first : nil) { open(p) }; Task { await manager.restore(); if store.settings.phone { phone.start() }; if let p = project { fill(p) }; count(); findTools() } }
+  func boot(_ path: String?) { link.start(); place(); count(); if let p = path ?? (store.settings.opens == "Last project" ? store.settings.projects.first : nil) { open(p) }; Task { await manager.restore(); if store.settings.phoneOn { phone.start() }; if let p = project { fill(p) }; count(); findTools() } }
   private func pick() { let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false; o.prompt = "Open"; if let w = window { o.beginSheetModal(for: w) { [weak self] in if $0 == .OK, let u = o.url { self?.open(u.path) } } } }
   /// Files until the first agent exists, then agents.
   private func fill(_ p: Project) { agents.reset(manager.cards(p.path)); side.show(agents.cards.isEmpty ? .files : .agents) }

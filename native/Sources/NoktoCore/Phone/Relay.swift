@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// The other way to your phone: both sides connect out to a relay, which passes on what it cannot read. This Mac opens no port, and while the phone is off there is no connection at all.
+/// The way to your phone: both sides connect out to a relay, which passes on what it cannot read. This Mac opens no port, and while the phone is off there is no connection at all.
 final class Relay: NSObject, URLSessionWebSocketDelegate {
   /// Where the relay is, and the address of the phone's page.
   struct Place: Equatable { var socket: String, origin: String; var host: String { URL(string: origin)?.host ?? "" } }
@@ -67,7 +67,7 @@ final class Relay: NSObject, URLSessionWebSocketDelegate {
     if p[0] & 2 == 2 { g.lines.removeValue(forKey: id)?.close(); return true }
     g.size += p.count - 5; guard g.size <= Http.mostBody + 70_000, g.parts[id] != nil || g.parts.count < Self.asks else { return false }; g.parts[id, default: Data()].append(p.dropFirst(5)); guard last, let all = g.parts.removeValue(forKey: id) else { return true }; g.size -= all.count
     guard let (h, body) = Self.split(all), let m = h["m"] as? String, let path = h["path"] as? String, path.hasPrefix("/api/"), path.count < 4000, let u = URLComponents(string: "http://x" + path) else { return false }
-    var r = Http.Request(method: m, path: u.path, query: Dictionary((u.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { a, _ in a }, headers: ["content-type": h["type"] as? String ?? "", "user-agent": String((h["agent"] as? String ?? "").prefix(300))], body: body); r.peer = g.session!.peer
+    let r = Http.Request(method: m, path: u.path, query: Dictionary((u.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { a, _ in a }, headers: ["content-type": h["type"] as? String ?? "", "user-agent": String((h["agent"] as? String ?? "").prefix(300))], body: body, peer: g.session!.peer)
     Task { let a = await answer(r); q.async { self.reply(a, id, n, g) } }; return true
   }
   private func reply(_ a: Http.Reply, _ id: UInt32, _ n: UInt32, _ g: Guest) {

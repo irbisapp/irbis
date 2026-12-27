@@ -173,7 +173,6 @@ import NoktoCore
     case "phone-on": app.shell.phone.turnOn(); after(0)
     case "phone-cut": app.shell.phone.cutAll(); after(0)
     case "phone-state": say(["phase": "\(app.shell.phone.phase)", "phones": app.shell.phone.devices.count, "watching": app.shell.phone.watching]); after(0)
-    case "phone-code": let end = Date().addingTimeInterval(20); func look() { if app.shell.phone.phase == .on, app.shell.phone.pairing == nil { app.shell.phone.newCode() }; if let c = app.shell.phone.pairing?.code { say(["code": c]); after(0) } else if Date() > end { say(["failed": "no code, \(app.shell.phone.phase)"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: look) } }; look()
     case "phone-allow": let end = Date().addingTimeInterval(60); func look() { if let d = app.shell.phone.devices.first(where: { !$0.ok }) { app.window.attachedSheet.map { app.window.endSheet($0, returnCode: .cancel) }; app.shell.phone.confirm(d.id); after(100) } else if Date() > end { say(["failed": "no phone"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: look) } }; look()
     case "chat": say(["chat": app.shell.details.chatWords]); after(0)
     case "quit": app.quit(nil)
