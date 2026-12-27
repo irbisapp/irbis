@@ -1,6 +1,6 @@
 'use strict'
 // Keeps the page itself on the phone, so Nokto opens and can say that the Mac is offline. Nothing about your agents is stored here.
-const shelf = 'nokto-1', files = ['/', '/app.js', '/app.css', '/Geist-Regular.ttf', '/Geist-Medium.ttf', '/GeistMono-Regular.ttf', '/icon-180.png', '/logos/claude.svg', '/logos/gemini.svg', '/logos/openai.svg', '/logos/minimax.svg', '/logos/deepseek.png']
+const shelf = 'nokto-1', files = ['/', '/app.js', '/tunnel.js', '/app.css', '/Geist-Regular.ttf', '/Geist-Medium.ttf', '/GeistMono-Regular.ttf', '/icon-180.png', '/logos/claude.svg', '/logos/gemini.svg', '/logos/openai.svg', '/logos/minimax.svg', '/logos/deepseek.png']
 self.addEventListener('install', e => e.waitUntil(caches.open(shelf).then(c => c.addAll(files)).then(() => self.skipWaiting())))
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== shelf).map(k => caches.delete(k)))).then(() => self.clients.claim())))
 self.addEventListener('fetch', e => {
@@ -16,6 +16,6 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(n.title || 'Nokto', { body: n.body || 'Something is new', tag: n.tag, icon: '/icon-180.png', data: { to: n.navigate } }))
 })
 self.addEventListener('notificationclick', e => {
-  e.notification.close(); let id = '', far = false; try { const u = new URL(e.notification.data.to); far = u.hash.startsWith('#a='); id = u.searchParams.get('a') || (far ? u.hash.slice(3) : '') } catch {}
-  e.waitUntil((async () => { const l = await self.clients.matchAll({ type: 'window' }); if (l[0]) { l[0].postMessage({ open: id }); return l[0].focus() } return self.clients.openWindow((far ? '/#a=' : '/?a=') + encodeURIComponent(id)) })())
+  e.notification.close(); let id = ''; try { const u = new URL(e.notification.data.to); if (u.hash.startsWith('#a=')) id = u.hash.slice(3) } catch {}
+  e.waitUntil((async () => { const l = await self.clients.matchAll({ type: 'window' }); if (l[0]) { l[0].postMessage({ open: id }); return l[0].focus() } return self.clients.openWindow('/#a=' + encodeURIComponent(id)) })())
 })

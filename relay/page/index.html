@@ -11,10 +11,11 @@
 <meta name="apple-mobile-web-app-title" content="Nokto">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
-<link rel="manifest" href="/app.webmanifest">
+<!-- No manifest: iOS then keeps the address the page is at, with the part after the #, which no server ever sees. -->
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="icon" href="/icon-180.png">
 <link rel="stylesheet" href="/app.css">
+<script src="/tunnel.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>

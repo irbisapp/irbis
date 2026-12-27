@@ -38,15 +38,13 @@ const installed = () => navigator.standalone === true || matchMedia('(display-mo
 const S = { at: 'boot', tab: 'agents', me: null, list: null, card: null, open: null, side: 'result', net: 'wait', seen: 0, sheet: null, busy: '', diff: null, folds: {}, outs: {}, answers: {}, out: [], text: {}, pics: {}, move: '', task: { project: '', model: '' }, number: 0, error: '', later: false }
 const keepList = () => { try { localStorage.setItem('nokto', JSON.stringify({ me: S.me, list: S.list, seen: S.seen, out: S.out.filter(m => m.state === 'fail').map(m => ({ ...m, photos: [] })), task: S.task, later: S.later, text: S.text })) } catch {} }
 const recall = () => { try { const o = JSON.parse(localStorage.getItem('nokto') || '{}'); Object.assign(S, { me: o.me || null, list: o.list || null, seen: o.seen || 0, out: o.out || [], task: o.task || S.task, later: !!o.later, text: o.text || {} }) } catch {} }
-const forget = () => { if (far) Relay.forget(); try { localStorage.clear() } catch {} Object.assign(S, { me: null, list: null, card: null, open: null, out: [], text: {}, sheet: null }) }
+const forget = () => { Relay.forget(); try { localStorage.clear() } catch {} Object.assign(S, { me: null, list: null, card: null, open: null, out: [], text: {}, sheet: null }) }
 
 class Refused extends Error { constructor(code, o) { super(o.why || 'Nokto said no.'); this.code = code; this.o = o } }
 class Away extends Error { constructor() { super('Your Mac can’t be reached.') } }
-/// Through the relay (tunnel.js is there), or straight over Tailscale.
-const far = typeof Relay !== 'undefined'
 async function call(path, body, raw) {
   let r; const stop = new AbortController(), t = setTimeout(() => stop.abort(), raw ? 60000 : 25000)
-  try { r = await (far ? Relay.fetch : fetch)(path, body === undefined ? { signal: stop.signal, cache: 'no-store' } : { method: 'POST', signal: stop.signal, headers: { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) }) } catch { throw new Away() } finally { clearTimeout(t) }
+  try { r = await Relay.fetch(path, body === undefined ? { signal: stop.signal, cache: 'no-store' } : { method: 'POST', signal: stop.signal, headers: { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) }) } catch { throw new Away() } finally { clearTimeout(t) }
   const o = await r.json().catch(() => null); if (!o && r.status >= 500) throw new Away(); if (!r.ok) throw new Refused(r.status, o || {}); return o || {}
 }
 
@@ -54,7 +52,7 @@ async function call(path, body, raw) {
 
 let line, beat = 0, tries = 0, again
 function connect() {
-  clearTimeout(again); if (line) line.close(); if (document.hidden) return; const mine = line = new (far ? Relay.Live : EventSource)('/api/live' + (S.open ? '?card=' + encodeURIComponent(S.open) : '')); beat = Date.now()
+  clearTimeout(again); if (line) line.close(); if (document.hidden) return; const mine = line = new Relay.Live('/api/live' + (S.open ? '?card=' + encodeURIComponent(S.open) : '')); beat = Date.now()
   const on = (n, f) => mine.addEventListener(n, e => { if (mine !== line) return; beat = Date.now(); tries = 0; f(JSON.parse(e.data)) })
   const live = () => { S.net = 'on'; S.seen = secs() }
   on('beat', live); on('me', o => { live(); S.me = o; if (S.at !== 'app') enter(); keepList(); draw() }); on('list', o => { live(); S.list = o.cards; if (S.at !== 'app') enter(); keepList(); draw() })
@@ -68,7 +66,7 @@ async function failed() {
   draw(); clearTimeout(again); again = setTimeout(connect, Math.min(15000, 600 * 2 ** tries++))
 }
 setInterval(() => { if (line && !document.hidden && S.at === 'app' && Date.now() - beat > 50000) { line.close(); failed() } for (const e of document.querySelectorAll('[data-t]')) { const t = span(secs() - e.dataset.t); if (e.textContent !== t) e.textContent = t } tick() }, 1000)
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (line) { line.close(); line = null } if (far) Relay.close(); clearTimeout(again) } else if (['app', 'waiting'].includes(S.at)) { tries = 0; connect() } })
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (line) { line.close(); line = null } Relay.close(); clearTimeout(again) } else if (['app', 'waiting'].includes(S.at)) { tries = 0; connect() } })
 window.addEventListener('online', () => ['app', 'waiting'].includes(S.at) && connect())
 
 // ---- moving around ----
@@ -82,7 +80,7 @@ let toastEnd; function toast(t, icon) { S.toast = [t, icon]; clearTimeout(toastE
 const small = (icon, title, text) => { S.sheet = { kind: 'say', icon, title, text }; draw() }
 /// One calm answer for everything that did not work.
 function trouble(e) {
-  const o = e.o || {}; if (e instanceof Away) { S.net = 'off'; small('wifi-off', 'Your Mac can’t be reached', `Nothing was sent. It may be asleep, or ${far ? 'Nokto is closed' : 'Tailscale is off'}.`) }
+  const o = e.o || {}; if (e instanceof Away) { S.net = 'off'; small('wifi-off', 'Your Mac can’t be reached', 'Nothing was sent. It may be asleep, or Nokto is closed.') }
   else if (o.mac) small('laptop', 'Only on your Mac', o.mac + ' Your Mac has to allow this one.')
   else if (o.answered === 'mac') small('laptop', 'Already answered on your Mac', `${e.message.replace(/\.$/, '')}${o.when ? ` at ${clock(o.when)}` : ''}. Nothing was sent from this phone.`)
   else if (o.answered) small('check', 'Already answered', e.message); else if (o.again) small('check', 'Already sent', 'Nokto has this already, so it was not sent twice.')
@@ -163,7 +161,7 @@ const dot = c => h('i', { class: c.state === 'working' ? 'dot spin' : 'dot ' + c
 function status() { return h('span', { class: 'live ' + (S.net === 'off' ? 'off' : S.net === 'on' ? '' : 'wait'), role: 'status' }, h('i'), S.net === 'off' ? 'Offline' : S.net === 'on' ? S.me && S.me.mac || 'Mac' : 'Connecting') }
 const brand = () => h('header', { class: 'top' }, h('div', { class: 'brand', 'aria-label': 'Nokto' }, ic('mark', 'mk'), ic('word', 'wd')), status())
 const tabs = () => h('nav', { class: 'tabs' }, [['agents', 'Agents', 'bot'], ['new', 'New task', 'square-pen'], ['settings', 'Settings', 'settings']].map(([k, n, i]) => h('button', { type: 'button', class: S.tab === k ? 'on' : '', 'aria-current': S.tab === k ? 'page' : null, onclick: () => tab(k) }, ic(i), h('span', null, n))))
-const away = () => S.net === 'off' ? h('div', { class: 'ban', key: 'away', role: 'alert' }, ic('wifi-off'), h('div', null, h('b', null, 'Your Mac can’t be reached'), h('small', null, `It may be asleep, or ${far ? 'Nokto is closed' : 'Tailscale is off'}.${S.seen ? ' Last seen ' + clock(S.seen) : ''}`))) : null
+const away = () => S.net === 'off' ? h('div', { class: 'ban', key: 'away', role: 'alert' }, ic('wifi-off'), h('div', null, h('b', null, 'Your Mac can’t be reached'), h('small', null, `It may be asleep, or Nokto is closed.${S.seen ? ' Last seen ' + clock(S.seen) : ''}`))) : null
 const thumbs = (k, more) => h('div', { class: 'pics' }, (S.pics[k] || []).map(p => h('div', { key: p.id }, h('img', { src: p.url, alt: 'Photo you added' }), h('button', { type: 'button', class: 'rm', 'aria-label': 'Remove photo', onclick: () => { S.pics[k] = S.pics[k].filter(x => x !== p); draw() } }, ic('x', 's14')))), more)
 
 // ---- pages ----
@@ -252,14 +250,10 @@ function first() {
     case 'boot': case 'joining': return [h('main', { class: 'mid', key: 'boot' }, app())]
     case 'home': return mid(app(), 'Put Nokto on your Home Screen', [h('ol', null, h('li', null, h('i', null, 1), 'Tap', ic('share', 's18'), 'Share', h('small', null, 'It can be in the menu by the address')), h('li', null, h('i', null, 2), 'Tap', ic('square-plus', 's18'), 'Add to Home Screen', h('small', null, 'It can be under View More')), h('li', null, h('i', null, 3), 'Open Nokto from there')), h('p', { class: 'hint' }, 'Ready for 10 minutes. After that, show a new code on your Mac.')])
     case 'waiting': return mid(h('span', { class: 'num br' }, S.number), 'Confirm on your Mac', h('p', null, 'Nokto on your Mac shows this number. Press Allow there if it is the same.'))
-    case 'code': return mid(app(), 'Connect to your Mac', [S.error ? h('p', { class: 'red', role: 'alert' }, S.error) : null, h('p', null, far ? 'In Nokto on your Mac, open Settings, Phone, and show a new code. Scan it with your iPhone’s camera, then add Nokto to your Home Screen again.' : 'In Nokto on your Mac, open Settings, Phone, and show a new code. Scan it with the camera, or type it here.'), far ? null : h('form', { onsubmit: e => { e.preventDefault(); pair($('#code').value) } }, h('input', { id: 'code', placeholder: 'ABCD-2345', 'aria-label': 'Code', autocapitalize: 'characters', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: 12 }), h('button', { class: 'p big', type: 'submit', disabled: S.busy }, 'Connect'))])
+    case 'code': return mid(app(), 'Connect to your Mac', [S.error ? h('p', { class: 'red', role: 'alert' }, S.error) : null, h('p', null, 'In Nokto on your Mac, open Settings, Phone, and show a new code. Scan it with your iPhone’s camera, then add Nokto to your Home Screen again.')])
   }
   if (!S.me.passkey) return mid(face(), 'Use Face ID to approve', h('p', null, 'Allow, Keep and new tasks ask for it every time. The passkey stays with Apple and is only good for this Mac.'), [btn('Set up Face ID', 'p big', () => busy('face', passkey), 'face'), btn('Later', 'big', () => { S.skip = true; draw() })])
   return mid(h('span', { class: 'fid br' }, ic('bell', 's44')), 'Know when an agent needs you', h('p', null, 'You hear when one has a question, is ready or failed. Never with code, commands or file names in it.'), [btn('Turn on notifications', 'p big', push, 'push'), btn('Not now', 'big', () => { S.later = true; S.busy = ''; keepList(); draw() })])
-}
-async function pair(code) {
-  if (S.busy) return; S.busy = 'pair'; S.error = ''; draw(); const here = installed()
-  try { const o = await call('/api/pair', { code, app: here }); if (here) { S.at = 'waiting'; S.number = o.number; connect() } else location.replace('/?h=' + o.hand) } catch (e) { S.at = 'code'; S.error = e.message } S.busy = ''; draw()
 }
 
 // ---- sheets ----
@@ -313,15 +307,6 @@ async function arrive() {
   if (S.me) forget(); if (!k) return away('')
   S.at = 'joining'; draw(); try { await Relay.use(k[2], k[3], true); const o = await call('/api/join', { hand: k[4] }); S.at = 'waiting'; S.number = o.number; connect() } catch (e) { await Relay.forget(); return away(e.message) } draw()
 }
-async function boot() {
-  if (far) return arrive()
-  recall(); const q = new URLSearchParams(location.search), hand = q.get('h'), a = q.get('a'), p = /^#p=([A-Za-z0-9-]{4,12})$/.exec(location.hash); if (p || a) history.replaceState(null, '', '/'); draw(); worker().catch(() => {}); if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.open && S.at === 'app') show(e.data.open) })
-  let known = false; try { await call('/api/hello'); known = true } catch (e) { if (e instanceof Away) { if (S.list) { S.at = 'app'; S.net = 'off'; draw(); again = setTimeout(connect, 3000) } else { S.at = 'code'; S.error = 'Your Mac can’t be reached. Check that Tailscale is on, here and on your Mac.'; draw() } return } if (e.o.number) { S.at = 'waiting'; S.number = e.o.number; connect(); draw(); return } }
-  if (known) { if (hand) history.replaceState(null, '', '/'); S.at = 'app'; if (a) show(a); else connect(); return draw() }
-  if (S.me) forget(); if (p) return pair(p[1]); if (hand && !installed()) { S.at = 'home'; return draw() }
-  if (hand) { S.at = 'joining'; draw(); try { const o = await call('/api/join', { hand }); history.replaceState(null, '', '/'); S.at = 'waiting'; S.number = o.number; connect() } catch (e) { S.at = 'code'; S.error = e.message } return draw() }
-  S.at = 'code'; draw()
-}
-document.addEventListener('DOMContentLoaded', boot)
+document.addEventListener('DOMContentLoaded', arrive)
 // A new code scanned while the page is open changes only this part, and Safari does not load the page again for it.
-addEventListener('hashchange', () => { if (/^#[pk]=/.test(location.hash)) location.reload(); const a = /^#a=([\w-]{1,80})$/.exec(location.hash); if (a) { history.replaceState(null, '', '/'); if (S.at === 'app') show(a[1]) } })
+addEventListener('hashchange', () => { if (/^#k=/.test(location.hash)) location.reload(); const a = /^#a=([\w-]{1,80})$/.exec(location.hash); if (a) { history.replaceState(null, '', '/'); if (S.at === 'app') show(a[1]) } })
