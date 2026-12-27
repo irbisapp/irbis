@@ -163,6 +163,11 @@ final class AppTests: XCTestCase {
   }
 
   /// Each setting is changed the way you would, and looked for in the terminal itself.
+  /// The menu in Settings lights up under the mouse. The files button behind it does not.
+  func testTheSettingsMenuLightsUpUnderTheMouse() throws {
+    let o = try run([prompt, ["size", 1200, 760], ["wait", 200], ["over-button", "Agents"], ["cmd", ","], ["wait", 200], ["lit"], ["over-button", "Shortcuts"], shotUI("settings-hover"), ["over-button", "Files"]], agent: true, setup: shop)
+    XCTAssertEqual(o.compactMap { $0["glows"] as? Bool }, [true, true, false]); XCTAssertEqual(o.compactMap { $0["glowing"] as? [String] }, [[]], "what was lit before goes dark")
+  }
   /// With Settings, search or usage open, the files behind do not light up under the mouse.
   func testNothingBehindAnOpenWindowReactsToTheMouse() throws {
     let o = try run([prompt, ["size", 1200, 760], ["wait", 200], ["over-file", "app.js"], ["cmd", ","], ["wait", 200], ["over-file", "app.js"], shotUI("files-behind-settings"), ["key", "escape"], ["wait", 200], ["over-file", "app.js"], ["cmd", "p"], ["wait", 200], ["over-file", "app.js"], ["key", "escape"], ["wait", 200], shotUI("files-named")], agent: true, setup: shop)
@@ -199,7 +204,7 @@ final class AppTests: XCTestCase {
     XCTAssertTrue((o[0]["terminal"] as! String).contains("\nhello there\n")); XCTAssertEqual(o[0]["line"] as? String, "% ls"); XCTAssertTrue(first.contains { $0.hasPrefix("AXTextArea: Terminal") }, "\(first)"); XCTAssertTrue((o[5]["seen"] as! [String]).contains { $0.hasPrefix("AXPopUpButton: Font") }, "\(o[5])"); XCTAssertTrue((o[10]["seen"] as! [String]).contains("AXCheckBox: An agent is done"), "\(o[10])")
   }
   func testOpeningAFolderFromOutside() throws {
-    let o = try run([prompt, ["shell", "mkdir -p $HOME/other; echo x > $HOME/other/f.txt"], ["open-url", "other/f.txt"], ["until", "% ?$"], ["type", "pwd"], ["key", "return"], ["until", "/other\n"], ["type", "nokto --version; nokto nowhere; which nokto"], ["key", "return"], ["until", "Nokto 0.1.4\nnokto: no folder at nowhere\n/.*/Resources/bin/nokto"], ["open-url", "other"], ["wait", 200], ["text"]])
-    XCTAssertTrue((o.last!["text"] as! String).contains("Nokto 0.1.4"), "the same folder keeps its terminals")
+    let o = try run([prompt, ["shell", "mkdir -p $HOME/other; echo x > $HOME/other/f.txt"], ["open-url", "other/f.txt"], ["until", "% ?$"], ["type", "pwd"], ["key", "return"], ["until", "/other\n"], ["type", "nokto --version; nokto nowhere; which nokto"], ["key", "return"], ["until", "Nokto 0.1.5\nnokto: no folder at nowhere\n/.*/Resources/bin/nokto"], ["open-url", "other"], ["wait", 200], ["text"]])
+    XCTAssertTrue((o.last!["text"] as! String).contains("Nokto 0.1.5"), "the same folder keeps its terminals")
   }
 }

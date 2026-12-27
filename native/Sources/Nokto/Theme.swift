@@ -68,6 +68,8 @@ extension NSRect {
 extension NSRect { var path: NSBezierPath { NSBezierPath(rect: self) }; func round(_ r: CGFloat) -> NSBezierPath { let k = min(r, height / 2, width / 2); return NSBezierPath(roundedRect: self, xRadius: k, yRadius: k) } }
 
 extension NSView {
+  /// Something came to lie on top: what the mouse had lit up goes dark.
+  func calm() { if covered { (self as? Button)?.dark(); (self as? Rows)?.dark() }; subviews.forEach { $0.calm() } }
   /// Settings, search or another window of Nokto's own lies over it. What is below does not react to the mouse then.
   var covered: Bool {
     var v = self; while let s = v.superview, !(s is Shell) { v = s }; guard let sh = v.superview as? Shell else { return false }
@@ -93,13 +95,16 @@ class Button: Pane {
   var look: Look, picture: NSImage?, color: NSColor?, go: () -> Void
   var on = false { didSet { needsDisplay = true } }
   var enabled = true { didSet { needsDisplay = true } }
+  /// Off where the list has a mark of its own that follows the mouse.
+  var glows = true
   fileprivate(set) var over = false, down = false; var hover: () -> Void = {}, unhover: () -> Void = {}
   init(_ t: String, _ l: Look = .plain, picture p: NSImage? = nil, label: String? = nil, go g: @escaping () -> Void) { title = t; look = l; picture = p; go = g; super.init(); setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(label ?? t); toolTip = label; focusRingType = .none }
   required init?(coder: NSCoder) { fatalError() }
   private var font: NSFont { T.ui(13) }
   var wanted: NSSize { let p = picture.map { $0.size.width + (title.isEmpty ? 0 : 6) } ?? 0; return NSSize(width: (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + p + (look == .ghost ? (title.isEmpty ? 10 : 16) : look == .main ? 26 : 20), height: look == .ghost ? 24 : 28) }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  override func mouseEntered(with e: NSEvent) { guard !covered else { return }; over = look != .row; needsDisplay = true; hover() }; override func mouseExited(with e: NSEvent) { unhover(); over = false; down = false; needsDisplay = true }
+  override func mouseEntered(with e: NSEvent) { guard !covered else { return }; over = glows; needsDisplay = true; hover() }; override func mouseExited(with e: NSEvent) { unhover(); over = false; down = false; needsDisplay = true }
+  fileprivate func dark() { if over { unhover(); over = false; down = false; needsDisplay = true } }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { down = enabled; needsDisplay = true }
   override func mouseUp(with e: NSEvent) { let was = down; down = false; needsDisplay = true; if was, bounds.contains(convert(e.locationInWindow, from: nil)) { go() } }
@@ -114,7 +119,7 @@ class Button: Pane {
     let keys = window?.firstResponder === self && enabled
     switch look {
     case .main: (lit || down ? T.rgb(0xD9D9D9) : T.text).setFill(); bounds.round(6).fill(); ink = .black; if keys { NSColor.black.setStroke(); let p = bounds.insetBy(dx: 3, dy: 3).round(4); p.lineWidth = 1.5; p.stroke() }
-    case .plain, .row, .ghost: if keys || lit || on { (keys ? T.white(0.24) : down ? T.white(0.14) : T.white(0.09)).setFill(); bounds.round(6).fill() }; if look == .ghost, color == nil { ink = lit || keys ? T.text : T.dim } }
+    case .plain, .row, .ghost: if keys || lit || on { (keys ? T.white(0.24) : down ? T.white(0.14) : look == .row && !on ? T.white(0.06) : T.white(0.09)).setFill(); bounds.round(6).fill() }; if look == .ghost, color == nil { ink = lit || keys ? T.text : T.dim } else if look == .row, lit { ink = T.text } }
     let s = T.str(title, font, ink, line: 18), tw = title.isEmpty ? 0 : min(s.size().width.rounded(.up), bounds.width - 12), pw = picture?.size.width ?? 0, gap: CGFloat = pw > 0 && tw > 0 ? 6 : 0; var x = max(6, (bounds.width - tw - pw - gap) / 2); if title.isEmpty { x = (bounds.width - pw) / 2 }; if look == .row { x = 10 }
     if let picture { picture.at(x, (bounds.height - picture.size.height) / 2); x += pw + gap }; if tw > 0 { T.draw(s, NSRect(x: x, y: (bounds.height - 18) / 2, width: bounds.width - x - 4, height: 18)) }
   }
@@ -171,6 +176,7 @@ class Rows: Pane {
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   private func hover(_ n: Int) { let i = covered ? -1 : n; if i != over { over = i; needsDisplay = true } }
   override func mouseMoved(with e: NSEvent) { hover(row(e)) }; override func mouseEntered(with e: NSEvent) { hover(row(e)) }; override func mouseExited(with e: NSEvent) { hover(-1) }
+  fileprivate func dark() { hover(-1) }
   private var pressed = -1; override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { pressed = row(e); if keys { window?.makeFirstResponder(self); if pressed >= 0, can(pressed) { cursor = pressed } } }
   override func mouseUp(with e: NSEvent) { let i = row(e), was = pressed; pressed = -1; if i >= 0, i == was, can(i) { open(i) } }
