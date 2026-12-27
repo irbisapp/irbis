@@ -1,61 +1,71 @@
 import CryptoKit
 import ImageIO
+import Network
 import XCTest
 @testable import NoktoCore
 
-/// The phone's way in, attacked from every side. A scripted `tailscale` stands in, and requests are sent byte by byte.
+/// The phone's way in, attacked from every side. A small relay stands in for the real one, and phones made here speak through the real lock.
 @MainActor final class PhoneTests: XCTestCase {
-  private var dir = "", home = "", ts = "", fake = "", m: Manager!, p: Phone!, clock = Date(), sent: [URLRequest] = []
-  private let host = "nokto-mac.tail1234.ts.net", login = "me@example.com"; private var origin: String { "https://" + host }
-  override func tearDown() async throws { p?.quit(); m?.shutdown() }
+  private var dir = "", home = "", fake = "", m: Manager!, p: Phone!, post: Post!, clock = Date(), sent: [URLRequest] = []
+  private let host = "phone.nokto.test"; private var origin: String { "https://" + host }
+  override func tearDown() async throws { p?.quit(); m?.shutdown(); post?.stop() }
 
   private func open(_ files: [String: String] = ManagerTests.buggy, on: Bool = true) async throws {
-    fake = try tempFolder(); home = try tempFolder([".zshrc": ""]); dir = try tempFolder(files); ts = try tempFolder()
+    fake = try tempFolder(); home = try tempFolder([".zshrc": ""]); dir = try tempFolder(files); post = try Post()
     let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path, node = try XCTUnwrap(["/opt/homebrew/bin/node", "/usr/local/bin/node"].first { Disk.has($0) } ?? LoginEnv.which("node"))
     for (k, v) in ["NOKTO_FAKE_AGENT": repo + "/tests/fake-agent.mjs", "NOKTO_FAKE_NODE": node, "NOKTO_FAKE_DIR": fake, "HOME": home, "SHELL": "/bin/zsh", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"] { setenv(k, v, 1) }
     for a in [["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]] { try Git.text(dir, a) }
     let s = Store(home + "/data"); s.settings.projects = [dir]; s.tools = [Fake(script: "").detect()]; m = Manager(s)
-    try status(); try #"""
-    #!/bin/sh
-    D=$(dirname "$0"); echo "$@" >> "$D/calls"
-    case "$1 $2" in
-    "status --json") cat "$D/status.json";;
-    "serve status") if [ -f "$D/on" ]; then cat "$D/on"; elif [ -f "$D/serve.json" ]; then cat "$D/serve.json"; else echo '{}'; fi;;
-    serve*) [ -f "$D/refuse" ] && { echo "Serve is not enabled on your tailnet."; exit 1; }
-      trap 'rm -f "$D/on"; exit 0' INT TERM; P=${2#--https=}; echo "{\"Foreground\":{\"x\":{\"TCP\":{\"$P\":{\"HTTPS\":true}}$(cat "$D/more" 2>/dev/null)}}}" > "$D/on"; while :; do sleep 0.05; done;;
-    esac
-    """#.write(toFile: ts + "/tailscale", atomically: true, encoding: .utf8); chmod(ts + "/tailscale", 0o755)
-    p = Phone(m, web: repo + "/native/Resources", version: "9.9", tail: Tailscale(ts + "/tailscale")); clock = Date(); p.now = { [unowned self] in clock }; p.post = { [unowned self] r in sent.append(r); return 201 }
-    if on { p.turnOn(); try await until { self.p.phase == .consent }; XCTAssertFalse(calls.contains("--https"), "nothing in Tailscale changes before a yes"); p.agree(); try await until { self.p.phase == .on } }
+    p = Phone(m, version: "9.9", relay: "ws://127.0.0.1:\(post.port) \(origin)"); clock = Date(); p.now = { [unowned self] in clock }; p.post = { [unowned self] r in sent.append(r); return 201 }
+    if on { p.turnOn(); try await until { self.p.phase == .on } }
   }
-  private func status(_ change: [String: Any] = [:], me: [String: Any] = [:]) throws {
-    let o: [String: Any] = ["BackendState": "Running", "CertDomains": [host], "Self": ["DNSName": host + ".", "UserID": 7, "HostName": "nokto-mac"].merging(me) { $1 }, "User": ["7": ["LoginName": login]]].merging(change) { $1 }; try JSONSerialization.data(withJSONObject: o).write(to: URL(fileURLWithPath: ts + "/status.json"))
-  }
-  private var calls: String { Disk.read(ts + "/calls") ?? "" }
   private func until(_ what: String = "", line: UInt = #line, _ f: () -> Bool) async throws { let end = Date().addingTimeInterval(20); while Date() < end { if f() { return }; try await Task.sleep(nanoseconds: 20_000_000) }; XCTFail("too late \(what) \(p.map { "\($0.phase)" } ?? "")", line: line); throw Problem("late") }
 
-  // ---- a phone made of plain bytes ----
+  // ---- a phone ----
 
-  struct Got { var code = 0, head = "", body = Data(); var o: [String: Any] { (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:] }; var why: String { o["why"] as? String ?? "" }; var text: String { String(decoding: body, as: UTF8.self) }
-    var cookie: String? { head.components(separatedBy: "__Host-nokto=").dropFirst().first?.components(separatedBy: ";").first } }
-  nonisolated private static func wire(_ port: UInt16, _ d: Data, wait: Double = 10) -> Data? {
-    let s = socket(AF_INET, SOCK_STREAM, 0); defer { close(s) }; var a = sockaddr_in(); a.sin_family = sa_family_t(AF_INET); a.sin_port = port.bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1"); var one: Int32 = 1; setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, 4)
-    guard withUnsafePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }) == 0 else { return nil }; d.withUnsafeBytes { b in var n = 0; while n < b.count { let w = write(s, b.baseAddress! + n, b.count - n); if w <= 0 { break }; n += w } }
-    var out = Data(), buf = [UInt8](repeating: 0, count: 65536); let end = Date().addingTimeInterval(wait); while Date() < end { var f = pollfd(fd: s, events: Int16(POLLIN), revents: 0); if poll(&f, 1, 100) <= 0 { continue }; let n = Darwin.read(s, &buf, buf.count); if n <= 0 { break }; out += buf[..<n] }; return out
+  struct Got: Sendable { var code = 0, body = Data(); var o: [String: Any] { (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:] }; var why: String { o["why"] as? String ?? "" }; var text: String { String(decoding: body, as: UTF8.self) } }
+  /// The relay of these tests. It greets the Mac like the real one, and hands its line to phones made here.
+  final class Post: @unchecked Sendable {
+    private let l: NWListener, q = DispatchQueue(label: "test.relay"); private var mac: NWConnection?, guests: [UInt32: (Data?) -> Void] = [:], last: UInt32 = 0; private(set) var port: UInt16 = 0; var up: Bool { q.sync { mac != nil } }
+    init() throws {
+      let p = NWParameters.tcp, w = NWProtocolWebSocket.Options(); w.autoReplyPing = true; w.maximumMessageSize = 70_000; p.defaultProtocolStack.applicationProtocols.insert(w, at: 0); p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any); l = try NWListener(using: p); let s = DispatchSemaphore(value: 0)
+      l.stateUpdateHandler = { if case .ready = $0 { s.signal() } }; l.newConnectionHandler = { [weak self] c in guard let self else { return }; mac = c; c.stateUpdateHandler = { [weak self] in switch $0 { case .ready: self?.put(Data("prove it".utf8), .text); case .failed, .cancelled: self?.gone(c); default: break } }; c.start(queue: q); hear(c) }; l.start(queue: q); _ = s.wait(timeout: .now() + 5); port = l.port?.rawValue ?? 0
+    }
+    func stop() { l.cancel(); q.sync { mac?.cancel() } }
+    private func gone(_ c: NWConnection) { guard mac === c else { return }; mac = nil; let g = guests.values; guests = [:]; g.forEach { $0(nil) } }
+    private func put(_ d: Data, _ kind: NWProtocolWebSocket.Opcode = .binary) { mac?.send(content: d, contentContext: .init(identifier: "x", metadata: [NWProtocolWebSocket.Metadata(opcode: kind)]), completion: .contentProcessed { _ in }) }
+    private func hear(_ c: NWConnection) {
+      c.receiveMessage { [weak self] d, x, _, e in
+        guard let self else { return }; let kind = (x?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata)?.opcode; if e != nil || kind == .close || kind == nil { c.cancel(); return gone(c) }
+        if kind == .text { put(Data("ok".utf8), .text) } else if kind == .binary, let d, d.count >= 5 { let n = Self.int(d.dropFirst()); if d.first == 2 { guests[n]?(Data(d.dropFirst(5))) } else if d.first == 3 { guests.removeValue(forKey: n)?(nil) } }; hear(c)
+      }
+    }
+    static func int(_ d: Data) -> UInt32 { d.prefix(4).reduce(0) { $0 << 8 | UInt32($1) } }
+    static func four(_ n: UInt32) -> Data { withUnsafeBytes(of: n.bigEndian) { Data($0) } }
+    /// One request on a line of its own. Code 0: the Mac hung up without a word. `spoil` changes what goes out, after it was locked.
+    func ask(_ k: Relay.Keys, _ me: Noise.Key, _ method: String, _ path: String, _ type: String, _ body: Data, wait: Double, spoil: @escaping (Data) -> [Data] = { [$0] }) async throws -> Got {
+      let mac = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: Data(url64: k.mac)!), a = try Noise.Asker(me: me, mac: mac, prologue: Relay.prologue(k.room)), head = try JSONSerialization.data(withJSONObject: ["m": method, "path": path, "type": type, "agent": "Mozilla/5.0 (iPhone)"]), all = Self.four(UInt32(head.count)) + head + body
+      return await withCheckedContinuation { done in q.async { [self] in
+        last += 1; let n = last; var s: Noise.Session?, got = Got(), parts = Data(), live = false, over = false; let put = { (kind: UInt8, d: Data) in self.put(Data([kind]) + Self.four(n) + d) }
+        let end = { guard !over else { return }; over = true; self.guests[n] = nil; put(3, Data()); done.resume(returning: got) }; q.asyncAfter(deadline: .now() + wait, execute: end)
+        guests[n] = { d in
+          guard let d else { return end() }
+          guard s != nil else { guard let t = try? a.finish(d).session else { return end() }; s = t; var at = 0; repeat { let to = min(all.count, at + 60_000); for x in spoil((try? s!.send.seal(Data([to == all.count ? 1 : 0]) + Self.four(7) + all[at..<to])) ?? Data()) { put(2, x) }; at = to } while at < all.count; return }
+          guard let o = try? s!.get.open(d) else { got = Got(); return end() }; let b = Data(o); parts += b.dropFirst(5); guard b[0] & 1 == 1 else { return }; let whole = Data(parts), h = Int(Self.int(whole)); parts = Data(); let o1 = (try? JSONSerialization.jsonObject(with: whole[4..<(4 + h)])) as? [String: Any] ?? [:]
+          if let c = o1["code"] as? Int { got.code = c; live = o1["live"] as? Bool == true }; got.body += whole.dropFirst(4 + h); if !live || o1["end"] as? Bool == true { end() }
+        }
+        put(1, Data()); put(2, a.first)
+      } }
+    }
   }
-  private func raw(_ method: String, _ path: String, _ h: [(String, String)], _ body: Data = Data(), port: UInt16? = nil, wait: Double = 10) async -> Got? {
-    let head = "\(method) \(path) HTTP/1.1\r\n" + h.map { "\($0): \($1)\r\n" }.joined() + "\r\n", at = port ?? p.listening ?? 1; guard let d = await Task.detached(operation: { Self.wire(at, Data(head.utf8) + body, wait: wait) }).value else { return nil }
-    guard let r = d.range(of: Data("\r\n\r\n".utf8)) else { return Got() }; let t = String(decoding: d[..<r.lowerBound], as: UTF8.self); return Got(code: Int(t.dropFirst(9).prefix(3)) ?? 0, head: t, body: d[r.upperBound...])
-  }
-  private func ask(_ path: String, _ body: [String: Any]? = nil, cookie: String? = nil, change: [String: String?] = [:], wait: Double = 10) async throws -> Got {
-    var h: [String: String?] = ["Host": host, "Tailscale-User-Login": login, "User-Agent": "Mozilla/5.0 (iPhone)"]; var d = Data(); if let body { d = try JSONSerialization.data(withJSONObject: body); h["Origin"] = origin; h["Content-Type"] = "application/json"; h["Content-Length"] = "\(d.count)" }; if let cookie { h["Cookie"] = "__Host-nokto=\(cookie)" }; h.merge(change) { $1 }
-    let r = await raw(body == nil ? "GET" : "POST", path, h.compactMap { k, v in v.map { (k, $0) } }, d, wait: wait); return try XCTUnwrap(r, "nobody listens")
-  }
+  /// `as` is the key of a phone. None is a phone nobody has seen before.
+  private func raw(_ method: String, _ path: String, _ type: String, _ body: Data = Data(), as c: String? = nil, wait: Double = 10, spoil: @escaping (Data) -> [Data] = { [$0] }) async throws -> Got { try await post.ask(try XCTUnwrap(p.keys), c.map { try Noise.Key(rawRepresentation: Data(url64: $0)!) } ?? Noise.Key(), method, path, type, body, wait: wait, spoil: spoil) }
+  private func ask(_ path: String, _ body: [String: Any]? = nil, cookie: String? = nil, type: String = "application/json", wait: Double = 10) async throws -> Got { try await raw(body == nil ? "GET" : "POST", path, body == nil ? "" : type, body.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data(), as: cookie, wait: wait) }
   private func once(_ o: [String: Any] = [:]) -> [String: Any] { ["n": UUID().uuidString, "at": clock.timeIntervalSince1970].merging(o) { $1 } }
   private func act(_ what: String, _ c: String, _ o: [String: Any] = [:]) async throws -> Got { try await ask("/api/act", once(["do": what].merging(o) { $1 }), cookie: c) }
   /// Scan, Home Screen, yes on the Mac.
   private func pair(confirm: Bool = true) async throws -> String {
-    if p.pairing == nil { p.newCode() }; let h = try await ask("/api/pair", ["code": try XCTUnwrap(p.pairing?.code)]); XCTAssertEqual(h.code, 200, h.why); let j = try await ask("/api/join", ["hand": h.o["hand"] ?? ""]); XCTAssertEqual(j.code, 200, j.why); if confirm { p.confirm(try XCTUnwrap(p.devices.last?.id)) }; return try XCTUnwrap(j.cookie)
+    if p.pairing == nil { p.newCode() }; let h = try await ask("/api/pair", ["code": try XCTUnwrap(p.pairing?.code)]); XCTAssertEqual(h.code, 200, h.why); let me = Noise.Key().rawRepresentation.url64, j = try await ask("/api/join", ["hand": h.o["hand"] ?? ""], cookie: me); XCTAssertEqual(j.code, 200, j.why); if confirm { p.confirm(try XCTUnwrap(p.devices.last?.id)) }; return me
   }
   /// An iPhone's passkey, in software.
   final class Face { let key = P256.Signing.PrivateKey(), id = Data.random(20).url64
@@ -71,61 +81,45 @@ import XCTest
 
   // ---- off, on, and off again ----
 
-  func testOffMeansNothingRunsAndOnListensOnlyHere() async throws {
-    try await open(on: false); p.start(); try await Task.sleep(nanoseconds: 200_000_000); XCTAssertEqual(p.phase, .off); XCTAssertNil(p.listening); XCTAssertEqual(calls, "", "off asks Tailscale nothing"); XCTAssertFalse(Disk.exists(home + "/data/phone"))
-    p.turnOn(); try await until { self.p.phase == .consent }; XCTAssertNil(p.listening); p.agree(); try await until { self.p.phase == .on }; let port = try XCTUnwrap(p.listening); XCTAssertTrue(calls.contains("serve --https=443 http://127.0.0.1:\(port)")); XCTAssertFalse(calls.contains("funnel")); XCTAssertFalse(calls.contains("--bg"))
-    let me = try Exec.run("/usr/sbin/lsof", ["-nP", "-a", "-p", "\(getpid())", "-iTCP", "-sTCP:LISTEN"], cwd: "/", env: [:], timeout: 20), t = String(decoding: me.out, as: UTF8.self); XCTAssertTrue(t.contains("127.0.0.1:\(port)")); XCTAssertFalse(t.contains("*:\(port)")); XCTAssertFalse(t.contains("[::"))
-    p.turnOff(); XCTAssertNil(p.listening); let none = await raw("GET", "/", [("Host", host)], port: port); XCTAssertNil(none, "nobody listens any more"); try await until { !Disk.exists(self.ts + "/on") }; XCTAssertFalse(m.store.settings.phone); XCTAssertFalse(m.store.settings.phoneAgreed, "the next time it asks again")
-    let left = String(decoding: try Exec.run("/bin/ps", ["axo", "command"], cwd: "/", env: [:], timeout: 10).out, as: UTF8.self); XCTAssertFalse(left.contains(ts + "/tailscale serve"))
+  func testOffMeansNoConnectionAndOnOpensNoPort() async throws {
+    try await open(on: false); p.start(); try await Task.sleep(nanoseconds: 300_000_000); XCTAssertEqual(p.phase, .off); XCTAssertFalse(post.up, "off connects to nothing"); XCTAssertFalse(Disk.exists(home + "/data/phone"))
+    let ports = { () throws -> Int in String(decoding: try Exec.run("/usr/sbin/lsof", ["-nP", "-a", "-p", "\(getpid())", "-iTCP", "-sTCP:LISTEN"], cwd: "/", env: [:], timeout: 20).out, as: UTF8.self).split(separator: "\n").count }, before = try ports()
+    p.turnOn(); try await until { self.p.phase == .on }; XCTAssertTrue(post.up); XCTAssertEqual(try ports(), before, "this Mac opens no port"); p.turnOff(); XCTAssertEqual(p.phase, .off); try await until { !self.post.up }; XCTAssertFalse(m.store.settings.phoneOn); try await Task.sleep(nanoseconds: 2_500_000_000); XCTAssertFalse(post.up, "and it stays off")
   }
-  func testWhatTailscaleHasToBe() async throws {
-    try await open(on: false); let r = { (o: [String: Any], me: [String: Any]) throws -> Tailscale.State in try self.status(o, me: me); return Tailscale(self.ts + "/tailscale").look().state }
-    XCTAssertEqual(try r([:], [:]), .ready); XCTAssertEqual(try r(["BackendState": "Stopped"], [:]), .off); XCTAssertEqual(try r(["BackendState": "NeedsLogin"], [:]), .signedOut); XCTAssertEqual(try r(["CertDomains": [String]()], [:]), .noHttps); XCTAssertEqual(try r(["User": ["7": ["LoginName": "tagged-devices"]]], [:]), .noUser); XCTAssertEqual(Tailscale("/nonexistent").look().state, .off)
+  /// Up to 0.1.3 the switch was a yes to Tailscale. The relay asks anew, and phones from then cannot come back.
+  func testAYesToTailscaleIsNoYesToTheRelay() async throws {
+    let d = try tempFolder(["settings.json": #"{"phone":true,"phoneAgreed":true,"phonePort":8443,"phoneWay":"tailscale","fontSize":17}"#, "phone/phones.json": #"{"devices":[{"id":"a","name":"iPhone","hash":"00ff","pairedAt":1,"seenAt":1,"ok":true,"number":12,"mute":[]}]}"#]), s = Store(d); XCTAssertEqual(s.settings.fontSize, 17, "the rest is kept"); XCTAssertFalse(s.settings.phoneOn)
+    let m = Manager(s), p = Phone(m, version: "9.9", relay: "ws://127.0.0.1:9 http://x"); p.start(); XCTAssertEqual(p.phase, .off); XCTAssertEqual(p.devices, []); m.shutdown()
   }
-  func testAnAddressOnTheOpenInternetIsRefused() async throws {
-    try await open(on: false); try ",\"AllowFunnel\":{\"nokto-mac.tail1234.ts.net:443\":true}".write(toFile: ts + "/more", atomically: true, encoding: .utf8); p.turnOn(); try await until { self.p.phase == .consent }; p.agree(); try await until { if case .failed(let w) = self.p.phase { return w.contains("Funnel") }; return false }; XCTAssertNil(p.listening); try await until { !Disk.exists(self.ts + "/on") }
-  }
-  func testAPortThatIsYoursIsLeftAlone() async throws {
-    try await open(on: false); try #"{"TCP":{"443":{"HTTPS":true}},"AllowFunnel":{"x:8443":true}}"#.write(toFile: ts + "/serve.json", atomically: true, encoding: .utf8); p.turnOn(); try await until { self.p.phase == .consent }; p.agree(); try await until { self.p.phase == .on }; XCTAssertEqual(p.port, 10443); XCTAssertEqual(p.address, host + ":10443")
-  }
-  /// What a crash left is ended at the next start. What another open Nokto serves is not.
-  func testOnlyTheLeftoversOfACrashAreEnded() async throws {
-    try await open(); let t = Tailscale(ts + "/tailscale"), n = home + "/note"; t.note = n
-    let r = try Exec.run("/bin/sh", ["-c", "sleep 62 >/dev/null 2>&1 & echo $!"], cwd: "/", env: ["PATH": "/usr/bin:/bin"], timeout: 10), lost = try XCTUnwrap(pid_t(String(decoding: r.out, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))), start = try XCTUnwrap(Procs.table().first { $0.pid == lost }?.start)
-    try "\(lost) \(start - 1)".write(toFile: n, atomically: true, encoding: .utf8); t.sweep(); XCTAssertEqual(kill(lost, 0), 0, "another program that got the same number")
-    try "\(lost) \(start)".write(toFile: n, atomically: true, encoding: .utf8); t.sweep(); try await until { kill(lost, 0) != 0 }; XCTAssertFalse(Disk.exists(n))
-    let mine = home + "/data/phone/serve", w = try XCTUnwrap(Disk.read(mine)); try w.write(toFile: n, atomically: true, encoding: .utf8); t.sweep(); try await Task.sleep(nanoseconds: 200_000_000); XCTAssertTrue(Disk.exists(ts + "/on"), "its Nokto still runs"); XCTAssertEqual(p.phase, .on); p.quit(); XCTAssertFalse(Disk.exists(mine))
-  }
-  func testARefusalOfTailscaleIsShown() async throws { try await open(on: false); try "".write(toFile: ts + "/refuse", atomically: true, encoding: .utf8); p.turnOn(); try await until { self.p.phase == .consent }; p.agree(); try await until { if case .failed(let w) = self.p.phase { return w.contains("not enabled") }; return false }; XCTAssertNil(p.listening) }
+  func testTheRelayIsNoktosOwn() { XCTAssertEqual(Phone.live, Relay.Place(socket: "wss://phone.noktoterm.xyz", origin: "https://phone.noktoterm.xyz")) }
 
   // ---- who may ask ----
 
   func testStrangersAreRefused() async throws {
-    try await open(); let c = try await pair(); var r = try await ask("/api/hello", cookie: c); XCTAssertEqual(r.code, 200)
-    r = try await ask("/api/hello"); XCTAssertEqual(r.code, 401, "not paired"); r = try await ask("/api/hello", cookie: "x" + c.dropFirst()); XCTAssertEqual(r.code, 401)
-    for h in ["evil.example", "127.0.0.1", "localhost", host + ":8443", host + ".evil.example"] { r = try await ask("/api/hello", cookie: c, change: ["Host": h]); XCTAssertEqual(r.code, 421, h) }; r = try await ask("/api/hello", cookie: c, change: ["Host": nil]); XCTAssertEqual(r.code, 421)
-    for l in ["other@example.com", "", nil] as [String?] { r = try await ask("/api/hello", cookie: c, change: ["Tailscale-User-Login": l]); XCTAssertEqual(r.code, 403, "\(l ?? "none"): someone else, or from the internet") }
-    for o in ["https://evil.example", "http://" + host, "null", origin + ":8443"] { r = try await ask("/api/act", once(["do": "stop"]), cookie: c, change: ["Origin": o]); XCTAssertEqual(r.code, 403, o); r = try await ask("/api/hello", cookie: c, change: ["Origin": o]); XCTAssertEqual(r.code, 403, o) }
-    r = try await ask("/api/act", once(["do": "stop"]), cookie: c, change: ["Origin": nil]); XCTAssertEqual(r.code, 403, "a post without an origin"); r = try await ask("/api/act", once(["do": "stop"]), cookie: c, change: ["Content-Type": "text/plain"]); XCTAssertEqual(r.code, 400, "what a form of another page could send")
-    r = try await ask("/api/hello", cookie: c, change: ["Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors"]); XCTAssertEqual(r.code, 403); r = try await ask("/", change: ["Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"]); XCTAssertEqual(r.code, 200, "a link may open the page")
-    for x in ["/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd", "/phone/../../build.sh", "/.git/config", "/api/files", "/api/shell", "/icons/x"] { r = try await ask(x, cookie: c); XCTAssertEqual(r.code, 404, x) }
-    let d = await raw("GET", "/api/hello", [("Host", host), ("Host", "evil"), ("Tailscale-User-Login", login)]); XCTAssertEqual(d?.code, 400, "two hosts"); let big = await raw("POST", "/api/act", [("Host", host), ("Content-Length", "99999999999")]); XCTAssertEqual(big?.code, 413); let odd = await raw("POST", "/api/act", [("Host", host), ("Transfer-Encoding", "chunked")]); XCTAssertEqual(odd?.code, 411); let junk = await raw("nonsense", "x", []); XCTAssertEqual(junk?.code, 400)
+    try await open(); let c = try await pair(); var r = try await ask("/api/hello", cookie: c); XCTAssertEqual(r.code, 200); r = try await ask("/api/hello"); XCTAssertEqual(r.code, 401, "not paired")
+    for x in ["/api/live", "/api/diff?id=x"] { r = try await ask(x); XCTAssertEqual(r.code, 401, x) }; r = try await ask("/api/act", once(["do": "stop"])); XCTAssertEqual(r.code, 401)
+    r = try await ask("/api/act", once(["do": "stop"]), cookie: c, type: "text/plain"); XCTAssertEqual(r.code, 400); r = try await ask("/api/act", once(["do": "stop", "x": String(repeating: "x", count: 200_001)]), cookie: c); XCTAssertEqual(r.code, 400, "too much"); r = try await raw("PUT", "/api/act", "application/json", as: c); XCTAssertEqual(r.code, 405)
+    for x in ["/", "/app.js", "/../../etc/passwd", "/.git/config"] { r = try await ask(x, cookie: c); XCTAssertEqual(r.code, 0, "\(x): this Mac hands out no files") }; for x in ["/api/files", "/api/shell", "/api/../../etc/passwd", "/api/%2e%2e/x"] { r = try await ask(x, cookie: c); XCTAssertEqual(r.code, 404, x) }
+    // Someone on the way who changes, repeats or invents a message gets silence, and the paired phone is not harmed.
+    r = try await raw("GET", "/api/hello", "", as: c, spoil: { var d = $0; d[d.startIndex + 9] ^= 1; return [d] }); XCTAssertEqual(r.code, 0, "changed"); r = try await raw("GET", "/api/hello", "", as: c, spoil: { _ in [Data(repeating: 7, count: 80)] }); XCTAssertEqual(r.code, 0, "invented")
+    let id = try await agent("x [write a.txt x]"); try await state(id, .done); let msg = try JSONSerialization.data(withJSONObject: once(["card": id, "text": "Once"])); _ = try await raw("POST", "/api/send", "application/json", msg, as: c, wait: 2, spoil: { [$0, $0] }); try await until { self.m.card(id)?.state == .done }; XCTAssertLessThanOrEqual(m.card(id)!.redirects.count, 1, "repeated")
+    var wrong = try XCTUnwrap(p.keys); wrong.lock = Noise.Key().rawRepresentation; r = try await post.ask(wrong, Noise.Key(), "GET", "/api/hello", "", Data(), wait: 3); XCTAssertEqual(r.code, 0, "someone without the key from the picture"); r = try await ask("/api/hello", cookie: c); XCTAssertEqual(r.code, 200)
   }
   func testThePageCannotRunWhatAnAgentWrites() async throws {
-    try await open(); let r = try await ask("/"); XCTAssertEqual(r.code, 200); XCTAssertTrue(r.head.contains("Content-Security-Policy: default-src 'none'; script-src 'self'")); XCTAssertTrue(r.head.contains("require-trusted-types-for 'script'")); XCTAssertTrue(r.head.contains("frame-ancestors 'none'")); XCTAssertTrue(r.head.contains("nosniff")); XCTAssertFalse(r.head.contains("Access-Control")); XCTAssertFalse(r.text.contains("<script>")); XCTAssertFalse(r.text.contains("onclick="))
-    let js = try await ask("/app.js"); for bad in ["innerHTML =", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"] { XCTAssertFalse(js.text.contains(bad), bad) }; XCTAssertFalse(js.text.contains("http://")); XCTAssertEqual(js.text.components(separatedBy: "https://").count, 1, "nothing from anywhere else")
-    let c = try await pair(), id = try await agent(#"<img src=x onerror=alert(1)> [say </script><script>alert(2)</script>]"#); try await state(id, .done); let l = try await ask("/api/live?card=" + id, cookie: c, wait: 2); XCTAssertTrue(l.head.contains("text/event-stream")); XCTAssertTrue(l.text.contains("onerror=alert(1)"), "it arrives as it is, as data")
+    let dir = RelayTests.repo + "/relay/", page = try XCTUnwrap(Disk.read(dir + "page/index.html")), build = try XCTUnwrap(Disk.read(dir + "build.mjs")); for x in ["default-src 'none'; script-src 'self'", "require-trusted-types-for 'script'", "frame-ancestors 'none'", "nosniff", "no-transform"] { XCTAssertTrue(build.contains(x), x) }; XCTAssertFalse(build.contains("Access-Control")); XCTAssertFalse(page.contains("<script>")); XCTAssertFalse(page.contains("onclick="))
+    for f in ["app.js", "tunnel.js", "sw.js"] { let js = try XCTUnwrap(Disk.read(dir + "page/" + f)); for bad in ["innerHTML =", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "http://", "https://"] { XCTAssertFalse(js.contains(bad), "\(f): \(bad)") } }
+    try await open(); let c = try await pair(), id = try await agent(#"<img src=x onerror=alert(1)> [say </script><script>alert(2)</script>]"#); try await state(id, .done); let l = try await ask("/api/live?card=" + id, cookie: c, wait: 2); XCTAssertEqual(l.code, 200); XCTAssertTrue(l.text.contains("onerror=alert(1)"), "it arrives as it is, as data")
   }
 
   // ---- pairing ----
 
   func testACodeWorksOnceAndNotForLong() async throws {
-    try await open(); let code = try XCTUnwrap(p.pairing?.code); XCTAssertEqual(p.pairAddress, origin + "/#p=" + code); var r = try await ask("/api/pair", ["code": code.lowercased()]); XCTAssertEqual(r.code, 200); let hand = try XCTUnwrap(r.o["hand"] as? String)
-    r = try await ask("/api/pair", ["code": code]); XCTAssertEqual(r.code, 410, "used"); r = try await ask("/api/join", ["hand": "x" + hand.dropFirst()]); XCTAssertEqual(r.code, 410); r = try await ask("/api/join", ["hand": hand]); XCTAssertEqual(r.code, 200); XCTAssertTrue(r.head.contains("Secure; HttpOnly; SameSite=Strict")); let c = try XCTUnwrap(r.cookie)
+    try await open(); let code = try XCTUnwrap(p.pairing?.code); let k = try XCTUnwrap(p.keys); XCTAssertEqual(p.pairAddress, origin + "/#k=\(k.mac).\(k.room).\(code)"); XCTAssertEqual(code.count, 28); var r = try await ask("/api/pair", ["code": code.lowercased()]); XCTAssertEqual(r.code, 200); let hand = try XCTUnwrap(r.o["hand"] as? String)
+    r = try await ask("/api/pair", ["code": code]); XCTAssertEqual(r.code, 410, "used"); r = try await ask("/api/join", ["hand": "x" + hand.dropFirst()]); XCTAssertEqual(r.code, 410); let c = Noise.Key().rawRepresentation.url64; r = try await ask("/api/join", ["hand": hand], cookie: c); XCTAssertEqual(r.code, 200)
     r = try await ask("/api/join", ["hand": hand]); XCTAssertEqual(r.code, 410, "used"); r = try await ask("/api/hello", cookie: c); XCTAssertEqual(r.code, 401, "the Mac has not said yes"); XCTAssertEqual(r.o["number"] as? Int, p.devices[0].number); p.confirm(p.devices[0].id); r = try await ask("/api/hello", cookie: c); XCTAssertEqual(r.code, 200)
     p.newCode(); let old = try XCTUnwrap(p.pairing?.code); clock += Phone.lasts + 1; XCTAssertNil(p.pairing); r = try await ask("/api/pair", ["code": old]); XCTAssertEqual(r.code, 410, "too late")
     p.newCode(); r = try await ask("/api/pair", ["code": p.pairing!.code]); clock += Phone.handLasts + 1; r = try await ask("/api/join", ["hand": r.o["hand"]!]); XCTAssertEqual(r.code, 410, "too late for the Home Screen")
-    let f = try XCTUnwrap(Disk.read(home + "/data/phone/phones.json")); XCTAssertFalse(f.contains(c), "only a hash of the key is saved"); XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: home + "/data/phone/phones.json")[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    let f = try XCTUnwrap(Disk.read(home + "/data/phone/phones.json")); XCTAssertFalse(f.contains(try Noise.Key(rawRepresentation: Data(url64: c)!).publicKey.rawRepresentation.url64), "only a hash of the key is saved"); XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: home + "/data/phone/phones.json")[.posixPermissions] as? NSNumber)?.intValue, 0o600)
   }
   func testTooManyTries() async throws {
     try await open(); let code = p.pairing!.code; for n in 1...5 { let r = try await ask("/api/pair", ["code": "AAAA-AAA\(n)"]); XCTAssertEqual(r.code, n < 5 ? 403 : 429) }; var r = try await ask("/api/pair", ["code": code]); XCTAssertEqual(r.code, 410, "the right code is dead too"); for _ in 0..<10 { r = try await ask("/api/join", ["hand": "nope"]) }; XCTAssertEqual(r.code, 429); p.newCode(); r = try await ask("/api/pair", ["code": p.pairing!.code]); XCTAssertEqual(r.code, 200)
@@ -195,10 +189,10 @@ import XCTest
   }
   func testPhotos() async throws {
     try await open(); let c = try await pair(), g = CGContext(data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!.makeImage()!, o = NSMutableData(), x = CGImageDestinationCreateWithData(o, "public.jpeg" as CFString, 1, nil)!; CGImageDestinationAddImage(x, g, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 47.5, kCGImagePropertyGPSLatitudeRef: "N"]] as CFDictionary); CGImageDestinationFinalize(x)
-    let up = { (d: Data) async -> Got in await self.raw("POST", "/api/photo", [("Host", self.host), ("Tailscale-User-Login", self.login), ("Origin", self.origin), ("Cookie", "__Host-nokto=\(c)"), ("Content-Type", "application/octet-stream"), ("Content-Length", "\(d.count)")], d) ?? Got() }
-    var r = await up(Data("<svg onload=alert(1)>".utf8)); XCTAssertEqual(r.code, 400); r = await up(o as Data); let pic = try XCTUnwrap(r.o["id"] as? String, r.why), id = try await agent("First [write a.txt one]"); try await state(id, .done); r = try await ask("/api/send", once(["card": id, "text": "Like this", "photos": ["../../x"]]), cookie: c); XCTAssertEqual(r.code, 410); r = try await ask("/api/send", once(["card": id, "text": "Like this", "photos": [pic]]), cookie: c); XCTAssertEqual(r.o["mail"] as? String, "sent", r.why); try await until { self.m.card(id)?.state == .done && self.m.card(id)?.redirects == ["Like this"] }
+    let up = { (d: Data) async throws -> Got in try await self.raw("POST", "/api/photo", "application/octet-stream", d, as: c) }
+    var r = try await up(Data("<svg onload=alert(1)>".utf8)); XCTAssertEqual(r.code, 400); r = try await up(o as Data); let pic = try XCTUnwrap(r.o["id"] as? String, r.why), id = try await agent("First [write a.txt one]"); try await state(id, .done); r = try await ask("/api/send", once(["card": id, "text": "Like this", "photos": ["../../x"]]), cookie: c); XCTAssertEqual(r.code, 410); r = try await ask("/api/send", once(["card": id, "text": "Like this", "photos": [pic]]), cookie: c); XCTAssertEqual(r.o["mail"] as? String, "sent", r.why); try await until { self.m.card(id)?.state == .done && self.m.card(id)?.redirects == ["Like this"] }
     let f = try XCTUnwrap(try FileManager.default.contentsOfDirectory(atPath: m.store.folder(id) + "/output").first { $0.hasPrefix("pointed-") }), d = try XCTUnwrap(FileManager.default.contents(atPath: m.store.folder(id) + "/output/" + f)), s = CGImageSourceCreateWithData(d as CFData, nil)!; XCTAssertEqual(CGImageSourceGetType(s) as String?, "public.png"); XCTAssertNil((CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary], "where it was taken is gone")
-    let blind = try await m.start(project: dir, request: "x [write z.txt z]", items: [], model: Model(tool: "fake", id: "deepseek/deepseek-test", name: "DeepSeek Test")).id; try await state(blind, .done); r = await up(o as Data); r = try await ask("/api/send", once(["card": blind, "text": "Look", "photos": [r.o["id"]!]]), cookie: c); XCTAssertEqual(r.code, 409); XCTAssertTrue(r.why.contains("cannot look at photos"))
+    let blind = try await m.start(project: dir, request: "x [write z.txt z]", items: [], model: Model(tool: "fake", id: "deepseek/deepseek-test", name: "DeepSeek Test")).id; try await state(blind, .done); r = try await up(o as Data); r = try await ask("/api/send", once(["card": blind, "text": "Look", "photos": [r.o["id"]!]]), cookie: c); XCTAssertEqual(r.code, 409); XCTAssertTrue(r.why.contains("cannot look at photos"))
   }
 
   // ---- secrets and news ----
@@ -212,7 +206,7 @@ import XCTest
   func testNewsSaysNothingAndIsLocked() async throws {
     try await open(); let c = try await pair(), ua = P256.KeyAgreement.PrivateKey(), auth = Data.random(16), place = ["endpoint": "https://web.push.apple.com/abc", "p256dh": ua.publicKey.x963Representation.url64, "auth": auth.url64]
     var r = await self.no(c, place.merging(["endpoint": "https://evil.example/x"]) { $1 }); XCTAssertEqual(r.code, 400, "it cannot make the Mac call elsewhere"); for e in ["http://web.push.apple.com/a", "https://web.push.apple.com:99/a", "https://web.push.apple.com.evil.example/a", "https://127.0.0.1/a"] { r = await no(c, place.merging(["endpoint": e]) { $1 }); XCTAssertEqual(r.code, 400, e) }; r = await no(c, place); XCTAssertEqual(r.code, 200, r.why)
-    let id = try await agent("Secret plan [write a.txt x] [ask npm install x]"); try await state(id, .needsMe); try await until { self.sent.count == 1 }; let q = sent[0], plainText = try Self.unlock(q.httpBody!, ua, auth), t = String(decoding: plainText, as: UTF8.self); XCTAssertEqual(t, #"{"notification":{"body":"An agent has a question for you","navigate":"\#(origin)/?a=\#(id)","tag":"\#(id)","title":"Needs you"},"web_push":8030}"#); for bad in ["Secret", "npm", "a.txt", dir] { XCTAssertFalse(t.contains(bad)) }
+    let id = try await agent("Secret plan [write a.txt x] [ask npm install x]"); try await state(id, .needsMe); try await until { self.sent.count == 1 }; let q = sent[0], plainText = try Self.unlock(q.httpBody!, ua, auth), t = String(decoding: plainText, as: UTF8.self); XCTAssertEqual(t, #"{"notification":{"body":"An agent has a question for you","navigate":"\#(origin)/#a=\#(id)","tag":"\#(id)","title":"Needs you"},"web_push":8030}"#); for bad in ["Secret", "npm", "a.txt", dir] { XCTAssertFalse(t.contains(bad)) }
     XCTAssertEqual(q.value(forHTTPHeaderField: "Content-Encoding"), "aes128gcm"); let j = q.value(forHTTPHeaderField: "Authorization")!, part = j.components(separatedBy: CharacterSet(charactersIn: "=, "))[2].components(separatedBy: "."), pub = try P256.Signing.PublicKey(x963Representation: Data(url64: j.components(separatedBy: "k=")[1])!); XCTAssertTrue(pub.isValidSignature(try .init(rawRepresentation: Data(url64: part[2])!), for: Data((part[0] + "." + part[1]).utf8))); let claim = String(decoding: Data(url64: part[1])!, as: UTF8.self); XCTAssertTrue(claim.contains(#""aud":"https://web.push.apple.com""#)); XCTAssertFalse(claim.contains("example.com"), "no address of yours")
     r = try await ask("/api/push", once(["mute": ["ready"]]), cookie: c); m.decide(id, m.card(id)!.ask!.id, .once); try await state(id, .done); try await Task.sleep(nanoseconds: 300_000_000); XCTAssertEqual(sent.count, 1, "turned off"); let bad = try await agent("Break [fail boom]"); try await state(bad, .failed); try await until { self.sent.count == 2 }; XCTAssertTrue(String(decoding: try Self.unlock(sent[1].httpBody!, ua, auth), as: UTF8.self).contains("An agent could not finish"))
     p.post = { _ in 410 }; let more = try await agent("Break [fail boom]"); try await state(more, .failed); try await until { !self.p.devices[0].told }

@@ -17,7 +17,7 @@ export async function relay({ name = 'phone.nokto.test', bad = false, https = 0,
   const evil = (room, e) => fetch(`http://127.0.0.1:${port}/phone/${room}?evil=${encodeURIComponent(JSON.stringify(e ?? null))}`).then(r => r.json()), lines = room => fetch(`http://127.0.0.1:${port}/phone/${room}?lines=1`).then(r => r.json())
   return { origin, name, port, front, spki, asked, up, down, evil, lines, env: { NOKTO_RELAY: `ws://127.0.0.1:${port} ${origin}` }, log: () => log, stop: async () => { await down(); for (const c of open) c.destroy(); s.close(); fs.rmSync(dir, { recursive: true, force: true }) } }
 }
-const code = fs.readFileSync(path.join(here, '../native/Resources/phone/tunnel.js'), 'utf8')
+const code = fs.readFileSync(path.join(here, '../relay/page/tunnel.js'), 'utf8')
 /// A phone without a page, to attack with: the same tunnel.js, in a storage of its own.
 export function raw(r) {
   const shelf = new Map(), idb = { open: () => { const q = {}; setTimeout(() => { q.result = { createObjectStore() {}, close() {}, transaction: () => { const t = { objectStore: () => ({ put: (v, k) => (shelf.set(k, v), {}), get: k => ({ result: shelf.get(k) }), delete: k => (shelf.delete(k), {}) }) }; setTimeout(() => t.oncomplete(), 0); return t } }; q.onsuccess() }, 0); return q } }

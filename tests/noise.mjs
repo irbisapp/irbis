@@ -1,6 +1,6 @@
 // The phone's half of the lock, against the official test vector and against misuse. node tests/noise.mjs
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import vm from 'node:vm'; import assert from 'node:assert'
-const here = path.dirname(fileURLToPath(import.meta.url)), v = JSON.parse(fs.readFileSync(path.join(here, 'noise-ik.json'))), box = { crypto, TextEncoder, TextDecoder, Uint8Array, DataView, BigInt, Number, Error, module: {} }; box.globalThis = box; vm.runInNewContext(fs.readFileSync(path.join(here, '../native/Resources/phone/tunnel.js'), 'utf8'), box); const T = box.module.exports
+const here = path.dirname(fileURLToPath(import.meta.url)), v = JSON.parse(fs.readFileSync(path.join(here, 'noise-ik.json'))), box = { crypto, TextEncoder, TextDecoder, Uint8Array, DataView, BigInt, Number, Error, module: {} }; box.globalThis = box; vm.runInNewContext(fs.readFileSync(path.join(here, '../relay/page/tunnel.js'), 'utf8'), box); const T = box.module.exports
 const hex = s => Uint8Array.from(Buffer.from(s, 'hex')), str = b => Buffer.from(b).toString('hex')
 /// A key pair from its raw private half.
 const keys = async raw => { const p8 = T.cat(hex('302e020100300506032b656e04220420'), raw), k = await crypto.subtle.importKey('pkcs8', p8, 'X25519', true, ['deriveBits']), x = Buffer.from((await crypto.subtle.exportKey('jwk', k)).x, 'base64url'); return { privateKey: k, publicKey: await crypto.subtle.importKey('raw', x, 'X25519', true, []), raw: Uint8Array.from(x) } }
