@@ -11,22 +11,25 @@ Measured on a MacBook with an Apple M3 Pro and 18 GB, macOS 27.3, on battery, 20
 
 ## Nokto 0.1.6 next to other terminals, 2026-12-27
 
-`python3 perf/terminals.py`. Medians of 3 rounds in random order on an M3 Pro, macOS 27.3, on battery, about 141 by 41 characters (cmux 140 by 48, Warp 155 by 47). Terminal has 2 rounds and Warp 1, because in the others a window lay on top. Warp's covered rounds gave nearly the same numbers.
+`python3 perf/terminals.py`. Medians of 3 rounds in random order on an M3 Pro, macOS 27.3, on battery, about 141 by 41 characters (cmux 140 by 48, Warp 155 by 47, Rex 163 by 47, Orca 103 by 53). Terminal has 2 rounds and Warp 1, because in the others a window lay on top. Warp's covered rounds gave nearly the same numbers.
 
-| | Nokto 0.1.6 | Ghostty 1.4.0 | Terminal 2.15 | Warp 0.2026.12.16 | iTerm2 3.7.10 | cmux 0.65.2 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Window, s | 0.18 | 0.27 | 0.29 | 0.36 | 0.47 | 0.89 |
-| Prompt ready, s | 0.14 | 0.19 | 0.25 | 0.51 | 0.48 | 0.87 |
-| Memory idle, MB | 38 | 190 | 184 | 401 | 268 | 286 |
-| Memory peak while printing, MB | 76 | 245 | 527 | 434 | 389 | 340 |
-| Idle CPU, % | 0.1 | 0.7 | 0.9 | 1.2 | 21 | 3.2 |
-| Full-screen color, MB/s | 95 | 76 | 5 | 129 | 17 | 60 |
-| Plain text, MB/s | 124 | 312 | 31 | 47 | 99 | 310 |
-| Colored text, MB/s | 147 | 311 | 22 | 37 | 16 | 228 |
-| Other languages, MB/s | 146 | 312 | 26 | 42 | 4 | 222 |
-| Answer to a program, ms | 0.25 | 0.19 | 0.36 | 0.17 | 3.8 | 0.24 |
+| | Nokto 0.1.6 | Ghostty 1.4.0 | Terminal 2.15 | Warp 0.2026.12.16 | iTerm2 3.7.10 | cmux 0.65.2 | Rex 1.0.2 | Orca app 1.4.324 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Window, s | 0.18 | 0.27 | 0.29 | 0.36 | 0.47 | 0.89 | 0.25 | 0.90 |
+| Prompt ready, s | 0.14 | 0.19 | 0.25 | 0.51 | 0.48 | 0.87 | 0.32 | 1.78 |
+| Memory idle, MB | 38 | 190 | 184 | 401 | 268 | 286 | 230 | 964 |
+| Memory peak while printing, MB | 76 | 245 | 527 | 434 | 389 | 340 | 396 | 1727 |
+| Idle CPU, % | 0.1 | 0.7 | 0.9 | 1.2 | 21 | 3.2 | 2.8 | 7.4 |
+| Full-screen color, MB/s | 95 | 76 | 5 | 129 | 17 | 60 | 146 | 10 |
+| Plain text, MB/s | 124 | 312 | 31 | 47 | 99 | 310 | 267 | 12 |
+| Colored text, MB/s | 147 | 311 | 22 | 37 | 16 | 228 | 249 | 11 |
+| Other languages, MB/s | 146 | 312 | 26 | 42 | 4 | 222 | 253 | 21 |
+| Answer to a program, ms | 0.25 | 0.19 | 0.36 | 0.17 | 3.8 | 0.24 | 0.29 | 2.7 |
 
 - Not a clean room: Ghostty, cmux, iTerm2 and Terminal read the preferences of the person who owns this Mac. iTerm2's idle CPU and printing may come from those.
+- Rex and Orca were measured later the same day, with Nokto again beside them: window 0.18 s, prompt 0.14 s, 36 MB idle, 75 MB peak, 121, 141, 145 and 95 MB/s. The table keeps Nokto's first numbers.
+- Rex and Orca keep a background part running after they quit. Its memory counts, and they were timed with it running and a new shell. Without it the prompt took 0.51 s in Rex and 1.79 s in Orca.
+- Orca is a workspace for agents with an editor and a browser, not only a terminal. It was started with `--use-mock-keychain`, because an empty home folder has no keychain and macOS would stop it with a question.
 - Typing delay, from key to screen, was not compared.
 - "Answer to a program" is the time until a cursor position question comes back. It does not include drawing.
 

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Nokto next to other terminals, all from outside: the same Mac, blank home folder, shell and steps for each.
+"""Nokto next to other terminals, all from outside: the same Mac, shell and steps for each. Each gets an
+empty home folder, but macOS keeps app preferences in the real account, so back those up first.
 
   perf/terminals.py --apps DIR --rounds 3 [--only name] [--out file]     DIR holds copies that are not in /Applications
 
 Each round takes every app once, in a new order, so a busy moment does not hit one app only. An app that already runs is left alone.
+Orca and Rex keep a background part running after they quit. It counts as their memory, and opening is timed with it running (window_s,
+prompt_s) and without (cold_window_s, cold_prompt_s). Orca needs --orca, a home folder in which it has a project with an open terminal and
+its shell set to HOME/zsh.
 Printing is timed until the terminal has answered a question at the end, so nothing is still waiting in a buffer.
 """
 import argparse, json, os, plistlib, random, shutil, signal, statistics, subprocess, sys, tempfile, time
@@ -56,7 +60,30 @@ def setup(home, name):
   if name == 'warp': dump('dev.warp.Warp-Stable', {'HasAutoOpenedWelcomeFolder': 'true', 'TelemetryEnabled': 'false'})
 def args(name, home):
   if name == 'ghostty': return [f'--window-width={COLS}', f'--window-height={ROWS}', '--window-save-state=never', '--auto-update=off', '--quit-after-last-window-closed=true', '--shell-integration=none', f'--command=direct:{home}/zsh']
+  if name == 'orca': return ['--use-mock-keychain'] # an empty home has no keychain, and macOS would stop it with a question
   return [] if name == 'warp' else ['-ApplePersistenceIgnoreState', 'YES']
+def procs(): return [(int(a), int(b), c) for a, b, c in (l.split(None, 2) for l in m.sh('/bin/ps', '-axo', 'pid=,ppid=,comm=').splitlines())]
+def own(pid, b, home):
+  """The app's processes, with those it runs on its own in the background."""
+  h = home.removeprefix('/private') + '/Library/'; return sorted(set(m.split(pid, b)[0] if pid else []) | {p for p, _, c in procs() if c.startswith(b + '/') or h in c})
+def stop(b, home, all_=False):
+  """Ends the shells that outlive a quit, so the next start needs a new one. With all_, the background part too."""
+  rex = home + '/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex'
+  if os.path.exists(rex): # a session stays, empty, when only its shell ends
+    run = lambda *x: subprocess.run([rex, '--autostart=false', *x], env=dict(os.environ, HOME=home), capture_output=True, text=True, timeout=10).stdout
+    for x in run('session', 'list').splitlines()[1:]: run('kill', x.split()[0])
+  mine = own(None, b, home); kids = {}; todo = list(mine); inside = []
+  for p, pp, _ in procs(): kids.setdefault(pp, []).append(p)
+  while todo:
+    for k in kids.get(todo.pop(), []): todo.append(k); inside += [k] if k not in mine else []
+  for p in inside + (mine if all_ else []):
+    try: os.kill(p, signal.SIGKILL)
+    except OSError: pass
+def idle(): return int(next(l for l in m.sh('ioreg', '-c', 'IOHIDSystem').splitlines() if 'HIDIdleTime' in l).split('=')[1]) / 1e9
+def prefs(name, home):
+  if name != 'rex': return
+  d = 'com.superlogical.rex'; subprocess.run(['defaults', 'delete', d], capture_output=True)
+  for k, t, v in (('Onboarding.firstRun', '-string', 'done'), ('Workspace.terminalStartupCommand', '-string', home + '/zsh'), ('Shortcuts.newSessionSwapPrompt', '-string', 'asked'), ('Shortcuts.tabMoveArrowsPrompt', '-string', 'asked')): subprocess.run(['defaults', 'write', d, k, t, v], check=True)
 def start(b, home, name):
   for f in ('ready',): 
     if os.path.exists(f'{home}/{f}'): os.remove(f'{home}/{f}')
@@ -72,41 +99,45 @@ def wait(f, s):
     if os.path.exists(f): return json.load(open(f))
     time.sleep(.05)
 def one(name, b, launches, hold=0):
-  home = os.path.realpath(tempfile.mkdtemp(prefix='nokto-vs-')); res = dict(app=name)
+  keep = name == 'orca'; home = os.path.realpath(o.orca if keep else tempfile.mkdtemp(prefix='nokto-vs-', dir='/private/tmp' if name == 'rex' else None)); res = dict(app=name); began = time.time() # Rex's socket path has a length limit
+  for f in ('bench', 'ready', 'grid.json', *(f'{x}{n}{y}' for n in ('ask', 'log', 'color', 'unicode', 'screen') for x, y in (('go-', ''), ('', '.json')))):
+    if os.path.exists(f'{home}/{f}'): os.remove(f'{home}/{f}')
   try:
-    setup(home, name); starts = []
-    for i in range(launches + 1):
-      p, w, r, dims = start(b, home, name); 
-      if i: starts.append((w, r))
-      time.sleep(.6); m.quit_(p); time.sleep(.3)
-    for i, k in enumerate(('window_s', 'prompt_s')): v = [x[i] for x in starts if x[i]]; res[k] = v
+    setup(home, name); prefs(name, home)
+    for cold in ((False, True) if name in ('orca', 'rex') else (False,)):
+      starts = []
+      for i in range(launches + (not cold)):
+        p, w, r, dims = start(b, home, name)
+        if i or cold: starts.append((w, r))
+        time.sleep(.6); m.quit_(p); stop(b, home, cold); time.sleep(1 if name in ('orca', 'rex') else .3)
+      for i, k in enumerate(('window_s', 'prompt_s')): res['cold_' * cold + k] = [x[i] for x in starts if x[i]]
     open(home + '/bench', 'w').close(); p, w, r, dims = start(b, home, name); res['window'] = dims
     try:
       res['grid'] = wait(home + '/grid.json', 15)
       if not res['grid']: res['failed'] = 'the shell never started'; time.sleep(hold); return res
-      if name == 'terminal': subprocess.run(['open', b]) # it does not always come to the front by itself
-      time.sleep(8); s = m.sample(p.pid, b, 8); res.update(idle_mb=s['memory'] / 1048576, idle_cpu=s['cpu_percent'], wakeups=s['wakeups_per_s'], processes=s['processes']); peak = 0
+      if name in ('terminal', 'rex'): subprocess.run(['open', b]) # they do not always come to the front by themselves
+      time.sleep(8); l = own(p.pid, b, home); c0, w0 = m.cpu(l); t = time.time(); time.sleep(8); c1, w1 = m.cpu(l); d = time.time() - t; l = own(p.pid, b, home); res.update(idle_mb=m.mem(l) / 1048576, idle_cpu=round((c1 - c0) / d * 100, 2), wakeups=round((w1 - w0) / d, 1), processes=len(l)); peak = 0
       for n in ('ask', 'log', 'color', 'unicode', 'screen'):
         open(f'{home}/go-{n}', 'w').close(); end = time.time() + 75; d = None
         while time.time() < end and d is None:
           d = wait(f'{home}/{n}.json', .1)
           if n == 'color' and d is None: res['covered'] = int(m.probe('covered', p.pid) or -1)
-          if n != 'ask': peak = max(peak, m.mem(m.split(p.pid, b)[0]) / 1048576)
+          if n != 'ask': peak = max(peak, m.mem(own(p.pid, b, home)) / 1048576)
         res[n] = d
-      time.sleep(8); res.update(peak_mb=peak, after_mb=m.mem(m.split(p.pid, b)[0]) / 1048576); m.crashed(p, res)
-    finally: m.quit_(p)
+      time.sleep(8); res.update(peak_mb=peak, after_mb=m.mem(own(p.pid, b, home)) / 1048576); m.crashed(p, res)
+    finally: m.quit_(p); stop(b, home, True); res['untouched'] = idle() > time.time() - began
     return res
   finally:
     for l in m.sh('/bin/ps', '-axo', 'pid=,command=').splitlines(): # iTerm2 leaves its shells behind on purpose
-      if home + '/' in l and int(l.split()[0]) != os.getpid():
+      if home.removeprefix('/private') + '/' in l and int(l.split()[0]) != os.getpid():
         try: os.kill(int(l.split()[0]), signal.SIGKILL)
         except OSError: pass
-    shutil.rmtree(home, ignore_errors=True)
+    if not keep: shutil.rmtree(home, ignore_errors=True)
 if __name__ == '__main__':
-  a = argparse.ArgumentParser(); a.add_argument('--apps', default='/Applications'); a.add_argument('--rounds', type=int, default=1); a.add_argument('--launches', type=int, default=3); a.add_argument('--only', action='append'); a.add_argument('--out'); a.add_argument('--warp', help='a home folder in which Warp is already set up'); a.add_argument('--hold', type=float, default=0); o = a.parse_args()
-  subprocess.run(['swiftc', '-O', m.HERE + '/probe.swift', '-o', m.PROBE], check=True); D = [o.apps, '/Applications', '/System/Applications/Utilities']; F = dict(nokto='Nokto', ghostty='Ghostty', cmux='cmux', warp='Warp', iterm2='iTerm', terminal='Terminal'); apps = {}
+  a = argparse.ArgumentParser(); a.add_argument('--apps', default='/Applications'); a.add_argument('--rounds', type=int, default=1); a.add_argument('--launches', type=int, default=3); a.add_argument('--only', action='append'); a.add_argument('--out'); a.add_argument('--warp', help='a home folder in which Warp is already set up'); a.add_argument('--orca', help='a home folder in which Orca is already set up'); a.add_argument('--hold', type=float, default=0); o = a.parse_args()
+  subprocess.run(['swiftc', '-O', m.HERE + '/probe.swift', '-o', m.PROBE], check=True); D = [o.apps, '/Applications', '/System/Applications/Utilities']; F = dict(nokto='Nokto', ghostty='Ghostty', cmux='cmux', warp='Warp', iterm2='iTerm', terminal='Terminal', orca='Orca', rex='Rex'); apps = {}
   for n, f in F.items():
-    if o.only and n not in o.only: continue
+    if o.only and n not in o.only or n == 'orca' and not o.orca: continue
     b = next((f'{d}/{f}.app' for d in D if os.path.exists(f'{d}/{f}.app')), None)
     if not b or m.running(b): print('skipped', n, 'running' if b else 'not installed'); continue
     apps[n] = b
