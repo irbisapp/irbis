@@ -210,6 +210,6 @@ final class AppTests: XCTestCase {
   }
   func testOpeningAFolderFromOutside() throws {
     let o = try run([prompt, ["shell", "mkdir -p $HOME/other; echo x > $HOME/other/f.txt"], ["open-url", "other/f.txt"], ["until", "% ?$"], ["type", "pwd"], ["key", "return"], ["until", "/other\n"], ["type", "nokto --version; nokto nowhere; which nokto"], ["key", "return"], ["until", "Nokto 0.1.5\nnokto: no folder at nowhere\n/.*/Resources/bin/nokto"], ["open-url", "other"], ["wait", 200], ["text"]])
-    XCTAssertTrue((o.last!["text"] as! String).contains("Nokto 0.1.5"), "the same folder keeps its terminals")
+    XCTAssertTrue((o.last!["text"] as! String).contains("Nokto 0.1.6"), "the same folder keeps its terminals")
   }
 }
