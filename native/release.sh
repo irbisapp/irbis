@@ -14,7 +14,7 @@ prepare)
   OLD=$(sed -nE 's/.*CFBundleShortVersionString<\/key><string>([0-9.]+)<.*/\1/p' build.sh); B=$(sed -nE 's/.*CFBundleVersion<\/key><string>([0-9]+)<.*/\1/p' build.sh)
   if [ "$OLD" != "$V" ]; then
     [ "$(printf '%s\n%s\n' "$OLD" "$V" | sort -V | tail -1)" = "$V" ] || die "$V is older than $OLD"; B=$((B + 1))
-    sed -i '' -E "s/(CFBundleShortVersionString<\/key><string>)[0-9.]+/\1$V/; s/(CFBundleVersion<\/key><string>)[0-9]+/\1$B/" build.sh; sed -i '' "s/\"version\": \"$OLD\"/\"version\": \"$V\"/" Resources/chrome/manifest.json; sed -i '' "s/Nokto ${OLD//./\\.}\"/Nokto $V\"/g" Tests/NoktoTests/AppTests.swift
+    sed -i '' -E "s/(CFBundleShortVersionString<\/key><string>)[0-9.]+/\1$V/; s/(CFBundleVersion<\/key><string>)[0-9]+/\1$B/" build.sh; sed -i '' "s/\"version\": \"$OLD\"/\"version\": \"$V\"/" Resources/chrome/manifest.json
     git -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" commit -qam "Nokto $V"
   fi
   mkdir -p "$BOX" "$OUT"; rm -rf "$BOX.new"; mkdir "$BOX.new"; git -C "$ROOT" archive HEAD native relay tests | tar -x -C "$BOX.new"
