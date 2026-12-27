@@ -14,7 +14,7 @@ final class Margin: Pane {
   override func hitTest(_ p: NSPoint) -> NSView? { at(convert(p, from: superview)) == nil ? nil : self }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  private func hover(_ i: Int) { if i != over { over = i; needsDisplay = true } }
+  private func hover(_ n: Int) { let i = covered ? -1 : n; if i != over { over = i; needsDisplay = true } }
   override func mouseMoved(with e: NSEvent) { hover(at(convert(e.locationInWindow, from: nil)) ?? -1) }; override func mouseExited(with e: NSEvent) { hover(-1) }
   override func mouseDown(with e: NSEvent) {}; override func mouseUp(with e: NSEvent) { if let i = at(convert(e.locationInWindow, from: nil)) { pick(marks[i].item, convert(marks[i].rect, to: nil)) } }
   override func resetCursorRects() { for i in marks.indices { addCursorRect(bar(i), cursor: .pointingHand) } }
@@ -43,7 +43,7 @@ final class RunStrip: Pane {
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); needsDisplay = true }
   private func at(_ e: NSEvent) -> Int { let p = convert(e.locationInWindow, from: nil); return seen.indices.isEmpty ? -1 : (0..<seen.count).first { rect($0).contains(p) } ?? -1 }
-  private func hover(_ i: Int) { if i != over { over = i; gone = -1; needsDisplay = true } }
+  private func hover(_ n: Int) { let i = covered ? -1 : n; if i != over { over = i; gone = -1; needsDisplay = true } }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   override func mouseMoved(with e: NSEvent) { hover(at(e)) }; override func mouseEntered(with e: NSEvent) { hover(at(e)) }; override func mouseExited(with e: NSEvent) { hover(-1) }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }

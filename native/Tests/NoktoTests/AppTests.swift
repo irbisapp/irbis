@@ -163,6 +163,11 @@ final class AppTests: XCTestCase {
   }
 
   /// Each setting is changed the way you would, and looked for in the terminal itself.
+  /// With Settings, search or usage open, the files behind do not light up under the mouse.
+  func testNothingBehindAnOpenWindowReactsToTheMouse() throws {
+    let o = try run([prompt, ["size", 1200, 760], ["wait", 200], ["over-file", "app.js"], ["cmd", ","], ["wait", 200], ["over-file", "app.js"], shotUI("files-behind-settings"), ["key", "escape"], ["wait", 200], ["over-file", "app.js"], ["cmd", "p"], ["wait", 200], ["over-file", "app.js"], ["key", "escape"], ["wait", 200], shotUI("files-named")], agent: true, setup: shop)
+    XCTAssertEqual(o.compactMap { $0["lit"] as? String }, ["app.js", "", "app.js", ""])
+  }
   func testSettingsChangeTheOpenTerminal() throws {
     let o = try run([prompt, ["size", 1200, 760], ["wait", 200], ["settings"], ["type", "printf '\\033[31mred\\033[0m\\n'"], ["key", "return"], ["wait", 200], ["cmd", ","], ["wait", 150], ["press", "Appearance"], shotUI("settings"), ["choose", "Font", "Menlo"], ["press", "Larger text"], ["press", "Larger text"], ["press", "Looser lines"], ["choose", "Colors", "Dracula"], ["choose", "Cursor", "Bar"], ["wait", 100], ["settings"], shotUI("settings-changed"),
       ["press", "Terminal"], ["wait", 50], shotUI("settings-terminal"), ["choose", "Scrollback", "50 MB"], ["choose", "Option key", "Symbols"], ["press", "Copy when you select"], ["choose", "New tabs open in", "Same folder"], ["press", "Shortcuts"], ["wait", 50], shotUI("settings-keys"), ["settings"], ["press", "Agents"], ["wait", 50], shotUI("settings-agents"), ["press", "Usage"], ["wait", 50], shotUI("settings-usage"), ["press", "Notifications"], ["wait", 50], shotUI("settings-news"), ["press", "Privacy and data"], ["wait", 50], shotUI("settings-data"),

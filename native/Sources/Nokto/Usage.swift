@@ -44,7 +44,7 @@ final class Meter: Pane {
       x += 33; put(words(r), ink); x += 10 }
   }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  override func mouseEntered(with e: NSEvent) { over = true; needsDisplay = true }; override func mouseExited(with e: NSEvent) { over = false; needsDisplay = true }
+  override func mouseEntered(with e: NSEvent) { guard !covered else { return }; over = true; needsDisplay = true }; override func mouseExited(with e: NSEvent) { over = false; needsDisplay = true }
   override func mouseDown(with e: NSEvent) {}; override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { go() } }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }; override func accessibilityPerformPress() -> Bool { go(); return true }
 }

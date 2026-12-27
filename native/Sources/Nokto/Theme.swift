@@ -67,6 +67,14 @@ extension NSRect {
 }
 extension NSRect { var path: NSBezierPath { NSBezierPath(rect: self) }; func round(_ r: CGFloat) -> NSBezierPath { let k = min(r, height / 2, width / 2); return NSBezierPath(roundedRect: self, xRadius: k, yRadius: k) } }
 
+extension NSView {
+  /// Settings, search or another window of Nokto's own lies over it. What is below does not react to the mouse then.
+  var covered: Bool {
+    var v = self; while let s = v.superview, !(s is Shell) { v = s }; guard let sh = v.superview as? Shell else { return false }
+    for o in sh.subviews.reversed() { if o === v { return false }; if !o.isHidden, !(o is Point), o.frame == sh.bounds { return true } }; return false
+  }
+}
+
 /// A flipped view with its own layer that draws only when told to.
 class Pane: NSView {
   override var isFlipped: Bool { true }
@@ -91,7 +99,7 @@ class Button: Pane {
   private var font: NSFont { T.ui(13) }
   var wanted: NSSize { let p = picture.map { $0.size.width + (title.isEmpty ? 0 : 6) } ?? 0; return NSSize(width: (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + p + (look == .ghost ? (title.isEmpty ? 10 : 16) : look == .main ? 26 : 20), height: look == .ghost ? 24 : 28) }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  override func mouseEntered(with e: NSEvent) { over = look != .row; needsDisplay = true; hover() }; override func mouseExited(with e: NSEvent) { unhover(); over = false; down = false; needsDisplay = true }
+  override func mouseEntered(with e: NSEvent) { guard !covered else { return }; over = look != .row; needsDisplay = true; hover() }; override func mouseExited(with e: NSEvent) { unhover(); over = false; down = false; needsDisplay = true }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { down = enabled; needsDisplay = true }
   override func mouseUp(with e: NSEvent) { let was = down; down = false; needsDisplay = true; if was, bounds.contains(convert(e.locationInWindow, from: nil)) { go() } }
@@ -161,7 +169,7 @@ class Rows: Pane {
     bar?.cancel(); let i = DispatchWorkItem { [weak self] in self?.barShown = false; self?.needsDisplay = true }; bar = i; DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: i)
   }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  private func hover(_ i: Int) { if i != over { over = i; needsDisplay = true } }
+  private func hover(_ n: Int) { let i = covered ? -1 : n; if i != over { over = i; needsDisplay = true } }
   override func mouseMoved(with e: NSEvent) { hover(row(e)) }; override func mouseEntered(with e: NSEvent) { hover(row(e)) }; override func mouseExited(with e: NSEvent) { hover(-1) }
   private var pressed = -1; override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { pressed = row(e); if keys { window?.makeFirstResponder(self); if pressed >= 0, can(pressed) { cursor = pressed } } }

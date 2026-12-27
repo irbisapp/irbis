@@ -141,7 +141,7 @@ final class Head: Pane {
   }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return links.firstIndex { $0.0.contains(p) } }
-  override func mouseMoved(with e: NSEvent) { let n = at(e); if n != over { over = n; needsDisplay = true } }; override func mouseExited(with e: NSEvent) { if over != nil { over = nil; needsDisplay = true } }
+  override func mouseMoved(with e: NSEvent) { let n = covered ? nil : at(e); if n != over { over = n; needsDisplay = true } }; override func mouseExited(with e: NSEvent) { if over != nil { over = nil; needsDisplay = true } }
   override func resetCursorRects() { for s in shots { addCursorRect(s.1, cursor: .pointingHand) } }
   override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(superview) }; override func mouseUp(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); if let s = shots.first(where: { $0.1.contains(p) }) { show(s.2) } else if let i = at(e) { open(links[i].1) } }
   private func show(_ f: String) { NSWorkspace.shared.open(URL(fileURLWithPath: f)) }
