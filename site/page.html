@@ -87,7 +87,12 @@
     <div class="mac"><div class="lid">{{film pair-mac "Nokto on a Mac. A test fails and an agent is asked to fix it."}}</div><div class="deck"></div></div>
     <div class="iphone"><div class="glass"><div class="status" aria-hidden="true"><b>9:41</b><i></i><svg viewBox="0 0 46 13" fill="currentColor"><path d="M0 8h3v5H0zM5 5.5h3V13H5zM10 3h3v10h-3zM15 0h3v13h-3z"/><rect x="24.5" y=".5" width="18" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="26.5" y="2.5" width="14" height="8" rx="1.8"/><path d="M44 4.5v4a2.2 2.2 0 0 0 0-4z" opacity=".5"/></svg></div>{{phone pair-phone "The same agent on an iPhone. The proof and the changed lines are read, and Keep is tapped."}}</div></div>
   </figure>
-  <ul class="facts"><li>Off until you turn it on. Your Mac serves it over your own Tailscale, so there is no account and no Nokto server.</li><li>Allow and Keep need Face ID. There is no “always allow” on the phone.</li><li>Pair with a code that works once. Remove a phone and it is cut off right away.</li></ul>
+  <ul class="facts"><li>Scan a code and add it to your Home Screen. No account and nothing else to install. Off until you turn it on.</li><li>Allow and Keep need Face ID. Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac.</li><li>Locked from your Mac to your phone. One switch on the Mac cuts off every phone right away.</li></ul>
+  <details class="sees"><summary>What our relay can and cannot see</summary>
+    <div><div><h3>It can see</h3><ul><li>The internet addresses of your Mac and your phone</li><li>A random name for your Mac. It stays the same until you cut off every phone</li><li>When they are connected, for how long, and how many phones</li><li>When messages pass and how big they are</li><li>Which browser and iOS version opens the page</li></ul></div>
+    <div><h3>It cannot see</h3><ul><li>Your code, chats, commands and answers</li><li>Names of projects, files and agents</li><li>The key. It is in the code you scan, in a part of the link that browsers never send</li></ul></div></div>
+    <p>The relay keeps no messages and writes no logs. It could hold a message back. It cannot read one, and your Mac refuses any that was changed or repeated. It runs on Cloudflare, which can see the same things we can. The phone’s page comes from us too, so you trust us not to change it. Notifications go from your Mac to Apple, locked as well.</p>
+  </details>
 </section>
 
 <section id="chrome" class="full">
