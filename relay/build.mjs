@@ -19,5 +19,5 @@ fs.writeFileSync(out + '/_headers', `/*
   Cross-Origin-Resource-Policy: same-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Strict-Transport-Security: max-age=31536000
-  Cache-Control: no-cache
+  Cache-Control: no-cache, no-transform
 `)

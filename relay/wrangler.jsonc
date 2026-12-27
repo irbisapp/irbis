@@ -1,5 +1,5 @@
 {
-	// NOT LIVE. Nothing here is deployed. `npx wrangler dev` runs it on this Mac only.
+	// Online since 2026-12-26 for a first test. Nokto does not offer it yet, see Phone.live. `npx wrangler dev` runs it on this Mac only.
 	"name": "nokto-phone",
 	"main": "worker.js",
 	"compatibility_date": "2026-12-01",
