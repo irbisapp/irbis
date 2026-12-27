@@ -194,7 +194,7 @@ final class AppTests: XCTestCase {
     XCTAssertTrue((o[0]["terminal"] as! String).contains("\nhello there\n")); XCTAssertEqual(o[0]["line"] as? String, "% ls"); XCTAssertTrue(first.contains { $0.hasPrefix("AXTextArea: Terminal") }, "\(first)"); XCTAssertTrue((o[5]["seen"] as! [String]).contains { $0.hasPrefix("AXPopUpButton: Font") }, "\(o[5])"); XCTAssertTrue((o[10]["seen"] as! [String]).contains("AXCheckBox: An agent is done"), "\(o[10])")
   }
   func testOpeningAFolderFromOutside() throws {
-    let o = try run([prompt, ["shell", "mkdir -p $HOME/other; echo x > $HOME/other/f.txt"], ["open-url", "other/f.txt"], ["until", "% ?$"], ["type", "pwd"], ["key", "return"], ["until", "/other\n"], ["type", "nokto --version; nokto nowhere; which nokto"], ["key", "return"], ["until", "Nokto 0.1.3\nnokto: no folder at nowhere\n/.*/Resources/bin/nokto"], ["open-url", "other"], ["wait", 200], ["text"]])
-    XCTAssertTrue((o.last!["text"] as! String).contains("Nokto 0.1.3"), "the same folder keeps its terminals")
+    let o = try run([prompt, ["shell", "mkdir -p $HOME/other; echo x > $HOME/other/f.txt"], ["open-url", "other/f.txt"], ["until", "% ?$"], ["type", "pwd"], ["key", "return"], ["until", "/other\n"], ["type", "nokto --version; nokto nowhere; which nokto"], ["key", "return"], ["until", "Nokto 0.1.4\nnokto: no folder at nowhere\n/.*/Resources/bin/nokto"], ["open-url", "other"], ["wait", 200], ["text"]])
+    XCTAssertTrue((o.last!["text"] as! String).contains("Nokto 0.1.4"), "the same folder keeps its terminals")
   }
 }
