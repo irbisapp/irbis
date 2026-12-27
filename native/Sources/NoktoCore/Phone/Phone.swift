@@ -66,7 +66,16 @@ import Foundation
     let part = file + ".new"; if FileManager.default.createFile(atPath: part, contents: d, attributes: [.posixPermissions: 0o600]) { rename(part, file) }
   }
   private func change(_ id: String, _ f: (inout Device) -> Void) { guard let i = saved.devices.firstIndex(where: { $0.id == id }) else { return }; f(&saved.devices[i]); save(); changed() }
-  public func confirm(_ id: String) { change(id) { $0.ok = true }; for l in lines.values where l.device == id { push(l) } }
+  /// Three numbers to choose from, always the same ones for one phone. Only the phone says which is right.
+  public func choices(_ id: String) -> [Int] {
+    guard let d = waiting.first(where: { $0.id == id }) else { return [] }; if let o = offers[id] { return o }; var l: Set = [d.number]; while l.count < 3 { l.insert(Int.random(in: 10...99)) }; let o = l.shuffled(); offers[id] = o; return o
+  }
+  private var offers: [String: [Int]] = [:]
+  /// Phones that still wait for you, and may.
+  public var waiting: [Device] { saved.devices.filter { !$0.ok && now().timeIntervalSince1970 - $0.pairedAt < 600 } }
+  /// The right number lets the phone in. A wrong one turns it away, so nobody gets a second guess.
+  @discardableResult public func choose(_ id: String, _ n: Int) -> Bool { let right = waiting.contains { $0.id == id && $0.number == n }; offers[id] = nil; if right { confirm(id) } else { remove(id) }; return right }
+  func confirm(_ id: String) { change(id) { $0.ok = true }; for l in lines.values where l.device == id { push(l) } }
   /// Cuts a phone off at once: what is open closes, and its key is worth nothing.
   public func remove(_ id: String) { let out = saved.devices.first { $0.id == id }; saved.devices.removeAll { $0.id == id }; save(); sealed = sealed.filter { $0.value.device != id }; for (k, l) in lines where l.device == id { store.watchLog(nil, as: l.key); lines[k] = nil; l.line.end("event: gone\ndata: {}\n\n") }; if let h = out?.hash { relay?.drop { Self.mine($0) == h } }; changed() }
 

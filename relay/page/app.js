@@ -57,7 +57,7 @@ function connect() {
   const live = () => { S.net = 'on'; S.seen = secs() }
   on('beat', live); on('me', o => { live(); S.me = o; if (S.at !== 'app') enter(); keepList(); draw() }); on('list', o => { live(); S.list = o.cards; if (S.at !== 'app') enter(); keepList(); draw() })
   on('card', o => { live(); if (o.missing) { if (S.open) { toast('This agent is gone.'); leave() } return } S.card = o; S.out = S.out.filter(m => m.card !== o.id || !(m.done || arrived(m))); late(); changes(); draw() })
-  on('wait', o => { live(); S.at = 'waiting'; S.number = o.number; draw() }); on('gone', () => { line.close(); forget(); S.at = 'code'; S.error = 'This phone was removed on your Mac.'; draw() })
+  on('wait', o => { live(); S.at = 'waiting'; S.number = o.number; draw() }); on('gone', () => { line.close(); forget(); S.error = S.at === 'waiting' ? 'Your Mac did not let this phone in. Show a new code there to try again.' : 'This phone was removed on your Mac.'; S.at = 'code'; draw() })
   mine.onerror = () => { if (mine !== line) return; mine.close(); failed() }
 }
 /// Why it stopped: this phone is not paired any more, or the Mac is out of reach.
@@ -249,7 +249,7 @@ function first() {
   switch (S.at) {
     case 'boot': case 'joining': return [h('main', { class: 'mid', key: 'boot' }, app())]
     case 'home': return mid(app(), 'Put Nokto on your Home Screen', [h('ol', null, h('li', null, h('i', null, 1), 'Tap', ic('share', 's18'), 'Share', h('small', null, 'It can be in the menu by the address')), h('li', null, h('i', null, 2), 'Tap', ic('square-plus', 's18'), 'Add to Home Screen', h('small', null, 'It can be under View More')), h('li', null, h('i', null, 3), 'Open Nokto from there')), h('p', { class: 'hint' }, 'Ready for 10 minutes. After that, show a new code on your Mac.')])
-    case 'waiting': return mid(h('span', { class: 'num br' }, S.number), 'Confirm on your Mac', h('p', null, 'Nokto on your Mac shows this number. Press Allow there if it is the same.'))
+    case 'waiting': return mid(h('span', { class: 'num br' }, S.number), 'Confirm on your Mac', h('p', null, 'Choose this number in Nokto on your Mac.'))
     case 'code': return mid(app(), 'Connect to your Mac', [S.error ? h('p', { class: 'red', role: 'alert' }, S.error) : null, h('p', null, 'In Nokto on your Mac, open Settings, Phone, and show a new code. Scan it with your iPhone’s camera, then add Nokto to your Home Screen again.')])
   }
   if (!S.me.passkey) return mid(face(), 'Use Face ID to approve', h('p', null, 'Allow, Keep and new tasks ask for it every time. The passkey stays with Apple and is only good for this Mac.'), [btn('Set up Face ID', 'p big', () => busy('face', passkey), 'face'), btn('Later', 'big', () => { S.skip = true; draw() })])

@@ -36,15 +36,49 @@ extension SettingsSheet {
       else { r.append(Row(name: "Pair a phone", note: "Shows a picture to scan. It works once, for 2 minutes.", views: [act("Show the code") { p.newCode() }])) }
     }
     guard !p.devices.isEmpty else { return r }; r.append(Row(name: "Phones", head: true)); r.append(Row(name: "Cut off every phone", note: "At once. Each has to be paired again.", views: [act("Cut off all", label: "Cut off every phone") { p.cutAll() }]))
-    for d in p.devices { r.append(d.ok ? Row(name: d.name, note: "Seen \(Shell.ago(d.seenAt).lowercased()). " + (d.face ? "Face ID is set up" : "Face ID is not set up yet") + (d.told ? ", notifications are on" : ""), views: [act("Remove", label: "Remove \(d.name)") { p.remove(d.id) }]) : Row(name: "\(d.name) wants to connect", note: "It shows the number \(d.number). Allow it only if it is yours and the number is the same.", views: [act("Allow", label: "Allow \(d.name)") { p.confirm(d.id) }, act("Refuse", label: "Refuse \(d.name)") { p.remove(d.id) }])) }
+    for d in p.devices { r.append(d.ok ? Row(name: d.name, note: "Seen \(Shell.ago(d.seenAt).lowercased()). " + (d.face ? "Face ID is set up" : "Face ID is not set up yet") + (d.told ? ", notifications are on" : ""), views: [act("Remove", label: "Remove \(d.name)") { p.remove(d.id) }]) : Row(name: "\(d.name) wants to connect", note: "Choose the number it shows, if it is yours.", views: [act("Choose", label: "Choose the number of \(d.name)") { [weak self] in self?.shell.knock(d) }, act("Refuse", label: "Refuse \(d.name)") { p.remove(d.id) }])) }
     return r
+  }
+}
+
+/// A phone wants in. You choose the number it shows out of three, so a yes always means that you looked at it.
+final class Knock: Pane {
+  final class Number: Button {
+    override func draw(_ d: NSRect) {
+      let lit = over || window?.firstResponder === self; T.white(down ? 0.18 : lit ? 0.12 : 0.05).setFill(); bounds.insetBy(dx: 6, dy: 6).round(8).fill(); if lit { Head.mark(bounds.insetBy(dx: 1, dy: 1)) }
+      let s = T.str(title, T.mono(30), T.text, line: 38), w = s.size().width.rounded(.up); T.draw(s, NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - 38) / 2).rounded(), width: w + 2, height: 38))
+    }
+  }
+  let device: Phone.Device, numbers: [Number]; private let no: Button, later: () -> Void
+  init(_ d: Phone.Device, _ l: [Int], choose: @escaping (Int) -> Void, refuse: @escaping () -> Void, later z: @escaping () -> Void) {
+    device = d; later = z; numbers = l.map { n in Number("\(n)") { choose(n) } }; no = Button("Not my phone", .ghost, go: refuse); super.init(); fill = T.sunk; numbers.forEach(addSubview); addSubview(no); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Which number is on your \(d.name)?")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var acceptsFirstResponder: Bool { true }
+  override func accessibilityChildren() -> [Any]? { numbers + [no] }
+  private var box: NSRect { NSRect(x: ((bounds.width - 432) / 2).rounded(), y: max(48, ((bounds.height - 280) / 2).rounded()), width: 432, height: 280) }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); let b = box; for (i, v) in numbers.enumerated() { v.frame = NSRect(x: b.minX + 24 + CGFloat(i) * 130, y: b.minY + 112, width: 124, height: 100) }; let w = no.wanted; no.frame = NSRect(x: b.midX - w.width / 2, y: b.maxY - 46, width: w.width, height: w.height); needsDisplay = true }
+  override func draw(_ d: NSRect) {
+    let b = box, r = b.insetBy(dx: 0.5, dy: 0.5).round(14); T.float.setFill(); r.fill(); T.line.setStroke(); r.stroke()
+    func mid(_ s: NSAttributedString, _ y: CGFloat) { let w = min(s.size().width.rounded(.up) + 2, b.width - 32); T.draw(s, NSRect(x: (b.midX - w / 2).rounded(), y: b.minY + y, width: w, height: 24)) }
+    mid(T.str("Which number is on your \(device.name)?", T.ui(16, medium: true), T.text, line: 24), 28); mid(T.str("It can then see your agents, and act on them with Face ID.", T.ui(), T.dim), 60)
+  }
+  override func mouseDown(with e: NSEvent) {}
+  /// Esc leaves the phone waiting. It is still in Settings, Phone.
+  override func keyDown(with e: NSEvent) {
+    let l: [NSView] = numbers + [no], at = l.firstIndex { $0 === window?.firstResponder }, back = e.keyCode == 123 || (e.keyCode == 48 && e.modifierFlags.contains(.shift))
+    if e.keyCode == 53 { later() } else if [48, 123, 124].contains(e.keyCode) { window?.makeFirstResponder(l[at.map { ($0 + (back ? l.count - 1 : 1)) % l.count } ?? (back ? l.count - 1 : 0)]) }
   }
 }
 
 extension Shell {
   /// A phone was scanned and wants in. The Mac has the last word.
   func knock(_ d: Phone.Device) {
-    guard let w = window, w.attachedSheet == nil else { return }; let a = NSAlert(); a.messageText = "Is this your \(d.name)?"; a.informativeText = "It shows the number \(d.number). Allow it only if the number is the same. It can then see your agents, and act on them with Face ID."; a.addButton(withTitle: "Allow"); a.addButton(withTitle: "Refuse"); w.deminiaturize(nil)
-    a.beginSheetModal(for: w) { [weak self] in guard let self, phone.devices.contains(where: { $0.id == d.id && !$0.ok }) else { return }; if $0 == .alertFirstButtonReturn { phone.confirm(d.id) } else if $0 == .alertSecondButtonReturn { phone.remove(d.id) } }
+    if let a = asking, a.device.id != d.id { return }; asking?.removeFromSuperview(); asking = nil; let l = phone.choices(d.id); guard !l.isEmpty else { return }
+    let k = Knock(d, l, choose: { [weak self] n in guard let self else { return }; say(phone.choose(d.id, n) ? "Your \(d.name) is connected" : "That was another number. The \(d.name) was turned away", bad: phone.devices.allSatisfy { $0.id != d.id }) }, refuse: { [weak self] in self?.phone.remove(d.id) }, later: { [weak self] in self?.closeKnock() })
+    k.frame = bounds; asking = k; addSubview(k); k.appear(scale: true); window?.deminiaturize(nil); window?.makeFirstResponder(k)
   }
+  func closeKnock() { guard let k = asking else { return }; asking = nil; k.removeFromSuperview(); if let s = sheet { window?.makeFirstResponder(s) } else { focusTerm() } }
+  /// Answered, or the phone went away. Then the next one may ask.
+  func settleKnock() { guard let k = asking, !phone.waiting.contains(where: { $0.id == k.device.id }) else { return }; closeKnock(); if let d = phone.waiting.first { knock(d) } }
 }

@@ -5,7 +5,7 @@
 See and answer your agents from your iPhone. It is a web app for the Home Screen. There is no account, no App Store and nothing to install. It is off until you turn it on.
 
 1. On the Mac, open Settings, Phone, and turn it on. A code shows up.
-2. Scan it with the iPhone's camera, add the page to the Home Screen, and open it from there. The code works once, for 2 minutes. The Mac asks you to confirm a number.
+2. Scan it with the iPhone's camera, add the page to the Home Screen, and open it from there. The code works once, for 2 minutes. The phone then shows a number, and the Mac asks which of three it is. A wrong one turns the phone away.
 3. Set up Face ID. Allow, Keep and new tasks ask for it every time.
 
 What it does: shows agents live, with proof, changes and steps. Allow once, Deny, Stop, Keep, Toss and Undo Keep. A chat with every agent, also in the Mac's details panel. New tasks in projects you already opened in Nokto. Photos, for models that can look at them. Notifications that never contain code, commands or file names.

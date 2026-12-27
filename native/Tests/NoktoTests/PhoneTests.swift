@@ -121,6 +121,12 @@ import XCTest
     p.newCode(); r = try await ask("/api/pair", ["code": p.pairing!.code]); clock += Phone.handLasts + 1; r = try await ask("/api/join", ["hand": r.o["hand"]!]); XCTAssertEqual(r.code, 410, "too late for the Home Screen")
     let f = try XCTUnwrap(Disk.read(home + "/data/phone/phones.json")); XCTAssertFalse(f.contains(try Noise.Key(rawRepresentation: Data(url64: c)!).publicKey.rawRepresentation.url64), "only a hash of the key is saved"); XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: home + "/data/phone/phones.json")[.posixPermissions] as? NSNumber)?.intValue, 0o600)
   }
+  func testTheRightOneOfThreeNumbersLetsItIn() async throws {
+    try await open(); let c = try await pair(confirm: false), d = p.devices[0], l = p.choices(d.id); XCTAssertEqual(Set(l).count, 3); XCTAssertTrue(l.contains(d.number)); XCTAssertEqual(p.choices(d.id), l, "asked again, the same three"); XCTAssertTrue(l.allSatisfy { (10...99).contains($0) })
+    XCTAssertFalse(p.choose(d.id, l.first { $0 != d.number }!)); XCTAssertEqual(p.devices, []); XCTAssertFalse(p.choose(d.id, d.number), "no second guess"); var r = try await ask("/api/hello", cookie: c); XCTAssertEqual(r.code, 401)
+    let k = try await pair(confirm: false), e = p.devices[0]; XCTAssertTrue(p.choose(e.id, e.number)); r = try await ask("/api/hello", cookie: k); XCTAssertEqual(r.code, 200); XCTAssertEqual(p.choices(e.id), [], "nothing left to ask")
+    _ = try await pair(confirm: false); let late = p.devices[1]; clock += 601; XCTAssertEqual(p.choices(late.id), []); XCTAssertFalse(p.choose(late.id, late.number), "too late"); XCTAssertEqual(p.devices.map(\.id), [e.id])
+  }
   func testTooManyTries() async throws {
     try await open(); let code = p.pairing!.code; for n in 1...5 { let r = try await ask("/api/pair", ["code": "AAAA-AAA\(n)"]); XCTAssertEqual(r.code, n < 5 ? 403 : 429) }; var r = try await ask("/api/pair", ["code": code]); XCTAssertEqual(r.code, 410, "the right code is dead too"); for _ in 0..<10 { r = try await ask("/api/join", ["hand": "nope"]) }; XCTAssertEqual(r.code, 429); p.newCode(); r = try await ask("/api/pair", ["code": p.pairing!.code]); XCTAssertEqual(r.code, 200)
   }

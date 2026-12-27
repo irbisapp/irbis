@@ -5,7 +5,7 @@ import NoktoCore
 @MainActor final class Shell: Pane {
   let store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
   let deck: Deck, grips = [Grip(), Grip(), Grip()]; private(set) var browser: Browser?, offer: Offer?; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
-  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var palette: Palette?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false, gitless = false
+  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?; var palette: Palette?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false, gitless = false
   /// The first screen is in front. `loose` is a terminal without a project. `here` is the project you are looking at.
   var home = true; var here: Project? { home ? nil : project }
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
@@ -83,7 +83,7 @@ import NoktoCore
     // The browser stands between them. Without room for all three it waits until the details close.
     if !on { browser?.isHidden = true }; if on, let v = browser { if c > 0 { c = min(c, max(280, (room - 2 * g) * 0.32)) }; b = min(max(280, CGFloat(store.settings.browserWidth)), room - (c > 0 ? c + g : 0) - g - 280); if b < 280 { b = 0 }; v.isHidden = b == 0; if b > 0 { v.frame = NSRect(x: w - g - (c > 0 ? c + g : 0) - b, y: 40, width: b, height: H) } }
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; details.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: g, y: 40, width: s, height: H) }; if c > 0 { details.frame = NSRect(x: w - g - c, y: 40, width: c, height: H) }
-    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; panel?.frame = bounds; palette?.frame = bounds
+    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; asking?.frame = bounds; panel?.frame = bounds; palette?.frame = bounds
     grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[2].isHidden = b == 0; grips[2].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: w - g - c - g, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if point != nil { closePoint() }; place(); lights() }
@@ -106,7 +106,7 @@ import NoktoCore
     #else
     let r: String? = nil
     #endif
-    let p = Phone(manager, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", relay: r); p.changed = { [weak self] in if let s = self?.sheet, s.page == .phone { s.build() } }; p.knocked = { [weak self] in self?.knock($0) }
+    let p = Phone(manager, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", relay: r); p.changed = { [weak self] in self?.settleKnock(); if let s = self?.sheet, s.page == .phone { s.build() } }; p.knocked = { [weak self] in self?.knock($0) }
     let c = NSWorkspace.shared.notificationCenter; c.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak p] _ in MainActor.assumeIsolated { p?.sleeps() } }; c.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak p] _ in MainActor.assumeIsolated { p?.wakes() } }; return p
   }()
   /// Chrome's extension. The driver never touches your real Chrome.
