@@ -104,7 +104,7 @@ Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never
 
 See the proof on your iPhone, allow a command with Face ID, and keep the fix from the couch. It is a web app for your Home Screen, off until you turn it on. Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac.
 
-Today it connects through your own [Tailscale](https://tailscale.com), installed on both devices. An encrypted relay that needs nothing installed is **coming next**. [How to set it up, and how it works](docs/PHONE.md)
+Scan a code and it is connected. There is no account and nothing else to install. Messages are encrypted from your Mac to your phone, and the relay in between cannot read them. [How to set it up, and how it works](docs/PHONE.md)
 
 ## Get started
 
