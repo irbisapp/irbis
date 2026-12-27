@@ -21,7 +21,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
   <a class="word" href="#top" aria-label="Nokto, to the top">{{mark}}{{word}}</a>
-  <nav aria-label="Main"><a href="#point">Point</a><a href="#proof">Proof</a><a href="#web">Web</a><a href="#terminal">Terminal</a><a href="#agents">Agents</a></nav>
+  <nav aria-label="Main"><a href="#point">Point</a><a href="#proof">Proof</a><a href="#web">Web</a><a href="#speed">Speed</a><a href="#terminal">Terminal</a><a href="#agents">Agents</a></nav>
   <a class="button small" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download</a>
 </header>
 <main id="main">
@@ -98,6 +98,27 @@
 <section id="chrome" class="full">
   <div class="head"><h2>Or point from Chrome.</h2><p>The Nokto extension does the same in your own browser. Click a part of the page and it lands in Nokto, ready for an agent. It works on pages on your Mac, and on other sites only after you allow them. It comes with the app: Settings, Browser.</p></div>
   <figure class="film wide" data-point>{{film chrome "A button is picked in Chrome with the Nokto extension. It arrives in Nokto beside it, and an agent changes it."}}</figure>
+</section>
+
+<section id="speed" class="speed">
+  <div class="head"><h2>Open before you blink.</h2><p>The fastest to open of every terminal we tested, and the lightest on memory. Your agents need that memory. Your terminal doesn’t.</p></div>
+  <ul class="big">
+    <li><b>0.14<i>s</i></b><span>until you can type. Over 3 times faster than Warp, and 6 times faster than cmux.</span></li>
+    <li><b>38<i>MB</i></b><span>of memory while it waits. Warp takes 10 times as much.</span></li>
+    <li><b>4<i>MB</i></b><span>to download. Warp is 343.</span></li>
+  </ul>
+  <table>
+    <caption class="hide">Nokto next to four other terminals</caption>
+    <thead><tr><td></td><th scope="col">Ready to type</th><th scope="col">Memory, idle</th><th scope="col">Memory, busy</th><th scope="col">App size</th></tr></thead>
+    <tbody>
+      <tr class="us"><th scope="row"><span>{{mark}}Nokto</span></th><td>0.14<small> s</small></td><td>38<small> MB</small></td><td>76<small> MB</small></td><td>9<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/ghostty.webp" alt="" width="32" height="32" loading="lazy">Ghostty</span></th><td>0.19<small> s</small></td><td>190<small> MB</small></td><td>245<small> MB</small></td><td>67<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/iterm2.webp" alt="" width="32" height="32" loading="lazy">iTerm2</span></th><td>0.48<small> s</small></td><td>268<small> MB</small></td><td>389<small> MB</small></td><td>283<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/warp.webp" alt="" width="32" height="32" loading="lazy">Warp</span></th><td>0.51<small> s</small></td><td>401<small> MB</small></td><td>434<small> MB</small></td><td>881<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/cmux.webp" alt="" width="32" height="32" loading="lazy">cmux</span></th><td>0.87<small> s</small></td><td>286<small> MB</small></td><td>340<small> MB</small></td><td>233<small> MB</small></td></tr>
+    </tbody>
+  </table>
+  <p class="note">Measured on December 27, 2026, on one MacBook with an M3 Pro: Nokto 0.1.6, Ghostty 1.4.0, iTerm2 3.7.10, Warp 0.2026.12.16 and cmux 0.65.2. The middle of three rounds, one for Warp. Nokto and Warp had fresh settings, the others the ones already on that Mac. Busy is the most memory used while printing a lot of text, which Ghostty and cmux do faster. <a href="https://github.com/nokto-app/nokto/blob/main/PERFORMANCE.md">All results and the script</a></p>
 </section>
 
 <section id="terminal" class="grid">
