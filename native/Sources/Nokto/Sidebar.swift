@@ -57,6 +57,8 @@ final class Side: Pane {
   }
   /// Yellow next to "Agents" while you look at files and an agent needs you.
   var calls = false { didSet { if calls != oldValue { needsDisplay = true } } }
+  /// A quiet dot when an agent you started in a terminal is listed there too.
+  var visited = false { didSet { if visited != oldValue { needsDisplay = true } } }
   func open(_ p: Project) { project = p; tree.reset(p); refresh() }
   func refresh() { guard let p = project else { return }; tree.load(); place(); needsDisplay = true; _ = p }
   private func askGit() { guard let p = project else { return }; setUp.enabled = false; DispatchQueue.global().async { let r = Result { try p.setUpGit() }; DispatchQueue.main.async { self.setUp.enabled = true; if case .failure(let e) = r { self.toast("\(e)", true) }; p.refresh() } } }
@@ -69,7 +71,7 @@ final class Side: Pane {
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place(); needsDisplay = true }
   override func draw(_ d: NSRect) {
-    if calls, view == .files { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: a.frame.maxX - 8, y: 11, width: 6, height: 6)).fill() }
+    if calls || visited, view == .files { (calls ? T.yellow : T.gray).setFill(); NSBezierPath(ovalIn: NSRect(x: a.frame.maxX - 8, y: 11, width: 6, height: 6)).fill() }
     if noGit, view == .files { T.draw(Self.why, NSRect(x: 16, y: bounds.height - foot - 112, width: bounds.width - 32, height: 64)) }
   }
 }

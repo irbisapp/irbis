@@ -98,6 +98,7 @@ public final class Session {
     pty = try Pty(shell: shell, cwd: cwd, env: env, cols: cols, rows: rowCount, data: { [weak self] b in self?.feed(b) }, exit: { [weak self] c in DispatchQueue.main.async { self?.ended?(c) } })
   }
   public func hangUp() { pty?.hangUp() }
+  public var front: pid_t { pty?.front ?? 0 }; public var heard: Int { locked { bytesRead } }
   public func feed(_ b: UnsafeRawBufferPointer) { let quiet: Bool = locked { bytesRead += b.count; take(b); return held }; if !quiet { changed?() } }
   public func feed(_ s: String) { var s = s; s.withUTF8 { feed(UnsafeRawBufferPointer($0)) } }
 

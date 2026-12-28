@@ -31,6 +31,23 @@ final class AppTests: XCTestCase {
     XCTAssertFalse(home.isEmpty); XCTAssertEqual(o[0]["home"] as? Bool, true); XCTAssertEqual(o[0]["rows"] as? [String], ["one, 2 hours ago", "two, " + ((home + "/two") as NSString).abbreviatingWithTildeInPath]); XCTAssertEqual(o[1]["project"] as? String, "one"); XCTAssertEqual(o[2]["home"] as? Bool, true)
     XCTAssertEqual(o[3]["point"] as? Bool, false, "nothing to point at without a project"); XCTAssertEqual((o[4]["titles"] as? [String])?.count, 1, "the terminal that was open comes back")
   }
+  /// An agent you start yourself is listed too: what it works on, whether it waits for you, and a click brings its terminal back.
+  func testAnAgentStartedInATerminalIsListed() throws {
+    let turn = "Fix the cart total, Claude Code, your turn", busy = "Fix the cart total, Claude Code, working", o = try run([prompt, ["type", "vim-claude"], ["key", "return"], ["wait", 1400], ["state"], ["type", "claude"], ["key", "return"], ["guest", "Claude Code, Claude Code, your turn"], ["state"], ["type", "go"], ["key", "return"], ["guest", busy], ["press", "Agents"], ["wait", 200], shot("guest-working"), ["cmd", "t"], prompt, ["state"], ["tabs"], ["guest", turn], ["wait", 100], shot("guest-turn"), ["visit"], ["tabs"], ["type", "bye"], ["key", "return"], ["guest", ""], ["state"]], home: [".zshrc": "export PATH=$HOME/bin:$PATH\nalias vim-claude='echo claude'\n"]) { h in
+      try FileManager.default.createDirectory(atPath: h + "/bin", withIntermediateDirectories: true); let f = h + "/bin/claude"
+      try #"""
+        #!/bin/sh
+        printf '\033]0;✳ Claude Code\007ready\n'; read a; printf '\033]0;⠂ Fix the cart total\007'; i=0; while [ $i -lt 70 ]; do printf "\r$i "; sleep 0.1; i=$((i+1)); done; printf '\033]0;✳ Fix the cart total\007done\n'; read b
+        """#.write(toFile: f, atomically: true, encoding: .utf8); try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f)
+    }
+    let list = { (i: Int) in o[i]["list"] as? [String] ?? [] }; XCTAssertEqual(list(0), [], "a word that only looks like an agent is not one"); XCTAssertEqual(list(1), ["# In your terminals 1", "Claude Code, Claude Code, your turn"]); XCTAssertEqual(list(2), ["# In your terminals 1", busy], "it goes on in the other tab")
+    XCTAssertEqual(o[3]["active"] as? Int, 1); XCTAssertEqual(o[4]["active"] as? Int, 0, "the click went to its tab"); XCTAssertEqual(o[4]["focus"] as? Bool, true); XCTAssertEqual(list(5), [], "gone when it ends")
+  }
+  /// The icons many prompts use are there without any font of yours.
+  func testIconsInTheTerminal() throws {
+    let o = try run([prompt, ["type", "sh icons.sh"], ["key", "return"], ["until", "END"], ["wait", 100], shot("icons"), ["text"]], home: ["icons.sh": "printf ' \\356\\202\\240 main  \\357\\204\\223  \\357\\201\\273  \\357\\204\\241  \\356\\230\\206  \\356\\236\\250  \\356\\230\\235  \\357\\222\\211  \\363\\260\\212\\242  \\363\\260\\214\\240  \\356\\202\\260 \\356\\202\\262 \\356\\202\\266 \\356\\202\\264\\nEND\\n'\n"]); XCTAssertTrue((o[0]["text"] as! String).contains("\u{F07B}"))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: Self.root + "/build/NoktoDriver.app/Contents/Resources/SymbolsNerdFontMono-Regular.ttf"))
+  }
   func testShellColorsAndTitle() throws {
     let o = try run([prompt, ["type", "sh colors.sh"], ["key", "return"], ["until", "END"], ["wait", 100], shot("colors"), ["text"]], home: ["colors.sh": #"""
       printf '\033]2;my title\007'; for i in 0 1 2 3 4 5 6 7; do printf "\033[3${i}m color$i \033[9${i}m bright \033[0;4${i}m  \033[0m"; done; echo

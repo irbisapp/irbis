@@ -186,4 +186,16 @@ final class RulesTests: XCTestCase {
     let d = Disk.real(NSTemporaryDirectory())! + "/" + UUID().uuidString, root = d + "/data/worktrees/a"; defer { try? FileManager.default.removeItem(atPath: d) }; try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
     let look = "ls ~/.ssh ~/Library/Keychains >/dev/null 2>&1 && echo seen; echo done", env = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]; let r = Shell.run(look, cwd: root, env: env, owner: "fence-test", fence: root); XCTAssertEqual(r.output.trimmingCharacters(in: .whitespacesAndNewlines), "done"); XCTAssertEqual(Shell.run("true", cwd: "/", env: env, owner: "fence-test", fence: d + "/gone").code, 127)
   }
+  /// The agents you start yourself are known by the program in front, however it was started.
+  func testAgentsInATerminal() {
+    let t = { (a: [String]) in Guest.told(a)?.name }
+    XCTAssertEqual(t(["claude", "--resume"]), "Claude Code"); XCTAssertEqual(t(["/Users/x/.codex/bin/codex"]), "Codex"); XCTAssertEqual(t(["node", "/opt/homebrew/bin/copilot"]), "GitHub Copilot"); XCTAssertEqual(t(["/usr/bin/env", "-S", "A=1", "node", "gemini"]), nil); XCTAssertEqual(t(["node", "--no-warnings", "/x/bin/gemini.js", "-p"]), "Gemini CLI"); XCTAssertEqual(t(["bash", "/opt/homebrew/bin/agy"]), "Antigravity"); XCTAssertEqual(t(["/x/opencode.exe"]), "OpenCode"); XCTAssertEqual(t(["/x/cursor-agent", "--use-system-ca", "/x/index.js"]), "Cursor")
+    for a in [["vim", "claude"], ["git", "log", "codex"], ["-zsh"], ["zsh"], ["cat", "/x/claude"], ["node", "server.js"], []] { XCTAssertNil(t(a), "\(a)") }
+    let w = { Guest.topic($0, "Claude Code") }; XCTAssertEqual(w("✳ Fix the cart total"), "Fix the cart total"); XCTAssertEqual(w("⠐ Añadir pruebas"), "Añadir pruebas"); for s in ["", "✳", "✳ Claude Code", "~/shop", "/Users/x", "me@mac:~", "claude"] { XCTAssertNil(w(s), s) }
+    XCTAssertTrue(Guest.args(getpid()).count > 0); XCTAssertNil(Guest.find(group: 0))
+  }
+  func testPulse() {
+    var p = Pulse(); XCTAssertTrue(p.beat(output: true, yours: false)); XCTAssertFalse(p.working, "one redraw is not work"); _ = p.beat(output: true, yours: false); XCTAssertTrue(p.working); _ = p.beat(output: false, yours: false); _ = p.beat(output: false, yours: false); XCTAssertTrue(p.working, "a short pause is still work"); XCTAssertFalse(p.beat(output: false, yours: false)); XCTAssertFalse(p.working)
+    for _ in 0..<5 { XCTAssertTrue(p.beat(output: true, yours: true)) }; XCTAssertFalse(p.working, "typing is not the agent's work")
+  }
 }

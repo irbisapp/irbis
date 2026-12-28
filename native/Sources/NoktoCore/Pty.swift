@@ -37,6 +37,8 @@ public final class Pty {
     }
   }
   public func resize(cols: UInt16, rows: UInt16, width: UInt16, height: UInt16) { var s = winsize(ws_row: rows, ws_col: cols, ws_xpixel: width, ws_ypixel: height); _ = ioctl(master, TIOCSWINSZ, &s) }
+  /// The group of programs that has the terminal now: the shell itself, or what it runs.
+  public var front: pid_t { tcgetpgrp(master) }
   /// Hangs up the whole session, like closing a terminal window.
   public func hangUp() { if pid > 0 { kill(-pid, SIGHUP); kill(pid, SIGHUP) } }
 }

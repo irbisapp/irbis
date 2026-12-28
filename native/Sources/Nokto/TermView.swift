@@ -8,7 +8,8 @@ final class TermView: NSView, NSTextInputClient {
   var onFrame: (() -> Void)?
   /// Return after the shell ended. True when a new one was started.
   var closed: () -> Bool = { false }
-  var gotFocus: () -> Void = {}, link: (String) -> Void = { _ in }, hovered: (String?) -> Void = { _ in }, title = ""
+  var gotFocus: () -> Void = {}, link: (String) -> Void = { _ in }, hovered: (String?) -> Void = { _ in }
+  var title = "" { didSet { titledAt = Date().timeIntervalSince1970; if guest != nil, title != oldValue { guested() } } }
   static let pad: CGFloat = 12
   /// Errors on screen, told only when what is on screen may hold other ones.
   var looked: (([Session.Spot]) -> Void)?; private var glancing = false, glanced: [Int] = []
@@ -18,6 +19,16 @@ final class TermView: NSView, NSTextInputClient {
     guard !seeking else { return }; let l = session.lastCommand; guard l != nil, l!.exit == nil else { servers = []; return }; seeking = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in guard let self else { return }; self.seeking = false; let l = Address.servers(self.session.screen.rows.joined(separator: "\n")); if l != self.servers { self.servers = l; if !l.isEmpty { self.served(l) } } }
   }
+  /// The agent you started here yourself, and whether it works. Looked at once a second, and only while something is written.
+  private(set) var guest: Guest?, pulse = Pulse(); var guested: () -> Void = {}; private var greeting = false, front: pid_t = 0, heard = 0, yours = 0.0, titledAt = 0.0
+  private func greet() { guard !greeting else { return }; greeting = true; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.meet() } }
+  private func meet() {
+    greeting = false; let f = session.front, was = (guest, pulse.working), n = session.heard; if f != front || guest == nil { front = f; let g = Guest.find(group: f); if g != guest { guest = g; pulse = Pulse() } }
+    if guest != nil, pulse.beat(output: n != heard, yours: CACurrentMediaTime() - yours < 1.5) { greet() }; heard = n; if was.0 != guest || was.1 != pulse.working { guested() }
+  }
+  /// What it works on, when it says so in the title.
+  var topic: String { guest.map { g in (titledAt > g.since ? Guest.topic(title, g.name) : nil) ?? g.name } ?? "" }
+  func touched() { yours = CACurrentMediaTime() }
   private func glance() {
     guard looked != nil, !glancing else { return }; glancing = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in guard let self else { return }; self.glancing = false; let k = self.session.errorView + [self.session.alternateScreen ? 1 : 0]; if k != self.glanced { self.glanced = k; self.looked?(self.session.spots().filter { $0.item.kind == .error }) } }
@@ -79,7 +90,7 @@ final class TermView: NSView, NSTextInputClient {
   /// Any thread. Many calls before the next frame cost one hop to the main thread.
   private func poke() { flag.lock(); let had = queued; queued = true; flag.unlock(); if !had { DispatchQueue.main.asyncAfter(deadline: .now() + (asleep ? 2 : 0)) { [weak self] in self?.wake() } } }
   private func wake() {
-    flag.lock(); queued = false; flag.unlock(); seek(); dirty = true; quietFrames = 0; renderer.off = false; if under != nil { hover(nil, draw: false); forceNext = true }
+    flag.lock(); queued = false; flag.unlock(); seek(); greet(); dirty = true; quietFrames = 0; renderer.off = false; if under != nil { hover(nil, draw: false); forceNext = true }
     guard visible else { return pack() }
     if frames == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); frames = l; l.isPaused = true }
     // The first change after a pause is drawn right away. What follows is paced by the screen.
@@ -107,7 +118,7 @@ final class TermView: NSView, NSTextInputClient {
   func grid(_ s: CGSize) -> (UInt16, UInt16) { let p = Int(Self.pad * scale) * 2; return (UInt16(max(2, (Int(s.width * scale) - p) / renderer.glyphs.cellW)), UInt16(max(1, (Int(s.height * scale) - p) / renderer.glyphs.cellH))) }
   /// Where these visible rows are, for pointing at them.
   func rect(_ r: ClosedRange<Int>) -> NSRect { let h = CGFloat(renderer.glyphs.cellH) / scale; return NSRect(x: 6, y: Self.pad + CGFloat(r.lowerBound) * h - 2, width: bounds.width - 12, height: CGFloat(r.count) * h + 4) }
-  func fit() { renderer.padding = Int(Self.pad * scale); let (c, r) = grid(bounds.size); if c != session.cols || r != session.rowCount { session.resize(cols: c, rows: r, cellW: UInt32(renderer.glyphs.cellW), cellH: UInt32(renderer.glyphs.cellH)) } }
+  func fit() { renderer.padding = Int(Self.pad * scale); let (c, r) = grid(bounds.size); if c != session.cols || r != session.rowCount { touched(); session.resize(cols: c, rows: r, cellW: UInt32(renderer.glyphs.cellW), cellH: UInt32(renderer.glyphs.cellH)) } }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); guard window != nil else { return }; fit(); drawNow(force: true) }
   override func viewDidChangeBackingProperties() { layer?.contentsScale = scale; guard scale != renderer.glyphs.scale else { return }; renderer.glyphs = .shared(scale); fit(); drawNow(force: true) }
 
@@ -117,7 +128,7 @@ final class TermView: NSView, NSTextInputClient {
   /// What the key types with nothing held down.
   private func plain(_ e: NSEvent) -> UInt32 { let s = e.characters(byApplyingModifiers: []) ?? ""; return (s.isEmpty ? e.charactersIgnoringModifiers ?? "" : s).unicodeScalars.first?.value ?? 0 }
   override func keyDown(with e: NSEvent) {
-    if e.keyCode == 36, closed() { return }; NSCursor.setHiddenUntilMouseMoves(true); var m = mods(e); let had = !renderer.marked.isEmpty; var text = ""
+    touched(); if e.keyCode == 36, closed() { return }; NSCursor.setHiddenUntilMouseMoves(true); var m = mods(e); let had = !renderer.marked.isEmpty; var text = ""
     // Option types the symbols on your keyboard, such as @ or {, instead of acting as Alt.
     let symbols = Self.prefs.optionKey == "Characters" && m.contains(.alt) && m.isDisjoint(with: [.ctrl, .cmd]); if symbols { m.remove(.alt) }
     if m.isDisjoint(with: [.ctrl, .alt, .cmd]) || had {
@@ -137,12 +148,13 @@ final class TermView: NSView, NSTextInputClient {
   func firstRect(forCharacterRange r: NSRange, actualRange: NSRangePointer?) -> NSRect { let c = renderer.cursor, w = CGFloat(renderer.glyphs.cellW) / scale, h = CGFloat(renderer.glyphs.cellH) / scale; return window?.convertToScreen(convert(NSRect(x: Self.pad + CGFloat(c.x) * w, y: Self.pad + CGFloat(c.y) * h, width: w, height: h), to: nil)) ?? .zero }
   override func becomeFirstResponder() -> Bool { focus(true); gotFocus(); return true }
   override func resignFirstResponder() -> Bool { focus(false); return true }
-  func focus(_ on: Bool) { guard renderer.focused != on else { return }; renderer.focused = on; session.focus(on); redraw(); beat() }
+  func focus(_ on: Bool) { guard renderer.focused != on else { return }; touched(); renderer.focused = on; session.focus(on); redraw(); beat() }
 
   // ---- copy and paste ----
 
   @objc func copy(_ s: Any?) { guard let t = session.selectedText, !t.isEmpty else { return }; board.clearContents(); board.setString(t, forType: .string) }
   @objc func paste(_ s: Any?) {
+    touched()
     guard let t = board.string(forType: .string), !t.isEmpty else { return }
     if Self.prefs.pasteWarning, !session.pasteIsSafe(t), let w = window { let a = NSAlert(); a.messageText = "Paste \(t.split(separator: "\n").count) lines?"; a.informativeText = "This text has line breaks, so your shell may run it right away."; a.addButton(withTitle: "Paste"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { [session] in if $0 == .alertFirstButtonReturn { session.paste(t) } } } else { session.paste(t) }
   }
@@ -151,7 +163,7 @@ final class TermView: NSView, NSTextInputClient {
   // ---- mouse ----
 
   private func place(_ e: NSEvent) -> (Int, Int, Float, Float) { let p = convert(e.locationInWindow, from: nil), x = (p.x - Self.pad) * scale, y = (p.y - Self.pad) * scale; return (Int((x / CGFloat(renderer.glyphs.cellW)).rounded(.down)), Int((y / CGFloat(renderer.glyphs.cellH)).rounded(.down)), Float(max(0, x)), Float(max(0, y))) }
-  private func report(_ p: Session.Press, _ b: Session.Button?, _ e: NSEvent) { let (_, _, x, y) = place(e), g = renderer.glyphs; session.mouse(p, b, x: x, y: y, mods: mods(e), pressed: pressed, cell: (UInt32(g.cellW), UInt32(g.cellH)), screen: (UInt32(session.cols) * UInt32(g.cellW), UInt32(session.rowCount) * UInt32(g.cellH))) }
+  private func report(_ p: Session.Press, _ b: Session.Button?, _ e: NSEvent) { touched(); let (_, _, x, y) = place(e), g = renderer.glyphs; session.mouse(p, b, x: x, y: y, mods: mods(e), pressed: pressed, cell: (UInt32(g.cellW), UInt32(g.cellH)), screen: (UInt32(session.cols) * UInt32(g.cellW), UInt32(session.rowCount) * UInt32(g.cellH))) }
   private func toProgram(_ e: NSEvent) -> Bool { session.mouseTracking && !e.modifierFlags.contains(.shift) }
   /// Hold Command over a web address to see it as a link, click to open it.
   private func hover(_ l: Session.Link?, draw: Bool = true) { guard l != under else { return }; under = l; renderer.links = l?.spans ?? [:]; hovered(l?.hidden == true ? l!.url : nil); window?.invalidateCursorRects(for: self); if draw { redraw() } }
@@ -167,7 +179,7 @@ final class TermView: NSView, NSTextInputClient {
     wheel += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY * scale / CGFloat(renderer.glyphs.cellH) : e.scrollingDeltaY * 3; let n = Int(wheel.rounded(.towardZero)); guard n != 0 else { return }; wheel -= CGFloat(n); scrollLines(-n, e)
   }
   func scrollLines(_ n: Int, _ e: NSEvent?) {
-    if let e, toProgram(e) { for _ in 0..<abs(n) { report(.down, n < 0 ? .up : .down, e) } } else if session.alternateScreen { if session.mode(1007) { for _ in 0..<abs(n) { session.key(n < 0 ? 126 : 125, text: "", unshifted: 0, mods: []) } } } else { session.scroll(n) }
+    touched(); if let e, toProgram(e) { for _ in 0..<abs(n) { report(.down, n < 0 ? .up : .down, e) } } else if session.alternateScreen { if session.mode(1007) { for _ in 0..<abs(n) { session.key(n < 0 ? 126 : 125, text: "", unshifted: 0, mods: []) } } } else { session.scroll(n) }
   }
   /// Where the terminal can be seen. Settings, menus and other boxes lie on top of it, and the text pointer must not shine through them.
   var free: [NSRect] {
