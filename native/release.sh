@@ -2,7 +2,7 @@
 # ./release.sh prepare 0.1.6 notes.md   sets the version, runs every test, makes the disk image, signs it and the list of versions. Nothing leaves this Mac.
 # ./release.sh publish 0.1.6            shows what goes out, asks, then pushes, publishes on GitHub, and compares what the public gets.
 # It builds in a copy (.build/box), so a Nokto you have open from build/ is left alone. The first signing asks for your Keychain.
-set -euo pipefail; cd "$(dirname "$0")"; ROOT=$(cd .. && pwd); BOX=$PWD/.build/box; OUT=$PWD/.build/release-out; REPO=nokto-app/nokto; V=${2:-}
+set -euo pipefail; cd "$(dirname "$0")"; ROOT=$(cd .. && pwd); BOX=$PWD/.build/box; OUT=$PWD/.build/release-out; REPO=nokto-app/nokto; TAP=nokto-app/homebrew-tap; V=${2:-}
 die() { echo "error: $*" >&2; exit 1; }; TOOL=$BOX/native/.build/artifacts/native/Sparkle/bin/sign_update; SITE=https://github.com/$REPO/releases
 [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: ./release.sh prepare|publish VERSION [notes.md]"; D=$OUT/Nokto-$V.dmg
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
@@ -37,6 +37,9 @@ publish)
   cat "$OUT/notes.md"; git log --oneline origin/main..HEAD; if [ "${3:-}" != --yes ]; then read -r -p "Push and publish Nokto $V for everyone? Type $V: " a; [ "$a" = "$V" ] || die "nothing was published"; fi
   git push -q origin main; gh release create "v$V" "$D" "$OUT/Nokto.dmg" "$OUT/appcast.xml" --repo $REPO --target "$(cat "$OUT/commit")" --title "Nokto $V" --notes-file "$OUT/notes.md" --latest
   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; for i in 1 2 3 4 5 6; do curl -sfL -o "$T/appcast.xml" $SITE/latest/download/appcast.xml && cmp -s "$T/appcast.xml" "$OUT/appcast.xml" && break; sleep 5; done
-  curl -sfL -o "$T/a" "$SITE/download/v$V/Nokto-$V.dmg"; curl -sfL -o "$T/b" $SITE/latest/download/Nokto.dmg; for f in a b; do [ "$(sha "$T/$f")" = "$(sha "$D")" ] || die "the public file is not the one made here"; done; cmp "$T/appcast.xml" "$OUT/appcast.xml" || die "the public list is not the one made here"; echo "Nokto $V is out, and what the public gets is what was made here." ;;
+  curl -sfL -o "$T/a" "$SITE/download/v$V/Nokto-$V.dmg"; curl -sfL -o "$T/b" $SITE/latest/download/Nokto.dmg; for f in a b; do [ "$(sha "$T/$f")" = "$(sha "$D")" ] || die "the public file is not the one made here"; done; cmp "$T/appcast.xml" "$OUT/appcast.xml" || die "the public list is not the one made here"; echo "Nokto $V is out, and what the public gets is what was made here."
+  # Homebrew has a list of its own: the same file, by its version and hash.
+  git clone -q --depth 1 "https://github.com/$TAP.git" "$T/tap"; C="$T/tap/Casks/nokto.rb"; sed -i '' -e "s/^  version \".*\"/  version \"$V\"/" -e "s/^  sha256 \".*\"/  sha256 \"$(sha "$D")\"/" "$C"; grep -q "version \"$V\"" "$C" && grep -q "$(sha "$D")" "$C" || die "Homebrew still has the old version"
+  if ! git -C "$T/tap" diff --quiet; then git -C "$T/tap" -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" commit -qam "Nokto $V"; git -C "$T/tap" push -q; fi; echo "Homebrew has it too." ;;
 *) die "usage: ./release.sh prepare|publish VERSION [notes.md]" ;;
 esac
