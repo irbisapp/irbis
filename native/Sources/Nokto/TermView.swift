@@ -38,8 +38,10 @@ final class TermView: NSView, NSTextInputClient {
   init(session: Session, renderer: Renderer, board: NSPasteboard, frame: NSRect) {
     self.session = session; self.renderer = renderer; self.board = board; super.init(frame: frame)
     layer = Self.blank(); wantsLayer = true; layerContentsRedrawPolicy = .never
-    session.changed = { [weak self] in self?.poke() }
+    session.changed = { [weak self] in self?.poke() }; registerForDraggedTypes(Self.takes)
   }
+  /// Something could not be dropped or pasted. And the mark while you drag something over it.
+  var troubled: (String) -> Void = { _ in }, frameMark: DropMark?
   required init?(coder: NSCoder) { fatalError() }
   private static func blank() -> CALayer { let l = CALayer(); l.isOpaque = false; l.contentsGravity = .topLeft; return l }
   override var acceptsFirstResponder: Bool { true }; override var isFlipped: Bool { true }; override var isOpaque: Bool { false }
@@ -153,11 +155,6 @@ final class TermView: NSView, NSTextInputClient {
   // ---- copy and paste ----
 
   @objc func copy(_ s: Any?) { guard let t = session.selectedText, !t.isEmpty else { return }; board.clearContents(); board.setString(t, forType: .string) }
-  @objc func paste(_ s: Any?) {
-    touched()
-    guard let t = board.string(forType: .string), !t.isEmpty else { return }
-    if Self.prefs.pasteWarning, !session.pasteIsSafe(t), let w = window { let a = NSAlert(); a.messageText = "Paste \(t.split(separator: "\n").count) lines?"; a.informativeText = "This text has line breaks, so your shell may run it right away."; a.addButton(withTitle: "Paste"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { [session] in if $0 == .alertFirstButtonReturn { session.paste(t) } } } else { session.paste(t) }
-  }
   @objc override func selectAll(_ s: Any?) { session.selectAll() }
 
   // ---- mouse ----
