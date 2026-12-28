@@ -55,6 +55,10 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   /// Tossed cards, kept for 7 days.
   private var gone: [String: Store.Saved] = [:]
   var all: [Card] { agents.values.map(\.card) + gone.values.map(\.card) }
+  /// Nokto's own agents of every project, tossed ones too.
+  public var every: [Card] { agents.values.map(\.card) + gone.values.map(\.card) }
+  /// It waited in line when Nokto closed, and may wait in line again.
+  public func unpause(_ id: String) { guard let a = agents[id], a.card.state == .queued, a.own.paused else { return }; a.own.paused = false; set(a) { $0.notices.removeAll { $0 == Self.paused } }; pump() }
   public func card(_ id: String) -> Card? { agents[id]?.card ?? gone[id]?.card }
   func must(_ id: String) throws -> Agent { guard let a = agents[id] else { throw Problem("That card is gone.") }; return a }
   func save(_ a: Agent) { store.save(a.card, a.own); if !closing { changed?(a.card); heard?(.changed(a.card)) } }

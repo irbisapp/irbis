@@ -24,6 +24,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var phoneOn = false
   /// Agents in your terminals may open tabs and projects. A command they want to run there is asked every time.
   public var agentTabs = true
+  /// The limits next to the logos in the top bar. Off, because a logo alone is quieter.
+  public var bars = false
   /// Agents you added, and the tools whose real run here ended with a proven fix.
   public var added: [Added] = [], passed: [String] = [], removed: [String] = []; public func experimental(_ tool: String) -> Bool { !Tools.tested.contains(tool) && !passed.contains(tool) }
   public static let ownFont = "Geist Mono", sizes = 8.0...32.0, lines = 1.0...1.8, scrollbacks = [2, 10, 50, 200]
@@ -36,7 +38,7 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
 public final class Store {
   public let home: String; private let disk = DispatchQueue(label: "nokto.store", qos: .utility)
   struct Saved: Codable { var card: Card, more: Private }
-  public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? []; limits = Self.load(home + "/limits.json"); Tools.use(settings.added) }
+  public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? []; limits = Self.load(home + "/limits.json"); reports = Self.load(home + "/reports.json") ?? [:]; Tools.use(settings.added) }
   /// Saved values on top of the defaults, so a new setting never loses the old ones.
   private static func settings(_ f: String) -> Settings { var was = Disk.json(f) ?? [:]; if was["look"] == nil, let s = was["see"] as? Int, [65, 75, 85].contains(s) { was["see"] = nil }; let d = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings()))) as? [String: Any] ?? [:], all = d.merging(was) { $1 }; return (try? JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: all))) ?? Settings() }
   private static func load<T: Decodable>(_ f: String) -> T? { FileManager.default.contents(atPath: f).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
@@ -44,6 +46,8 @@ public final class Store {
   public var settings: Settings { didSet { if settings.added != oldValue.added { Tools.use(settings.added) }; if settings != oldValue { write(settings, home + "/settings.json") } } }
   public var tools: [ToolStatus] { didSet { write(tools, home + "/tools.json") } }
   public var limits: Limits? { didSet { if let l = limits, l != oldValue { write(l, home + "/limits.json") } } }
+  /// What the other agents said last about your plan, by tool.
+  public var reports: [String: Report] { didSet { if reports != oldValue { write(reports, home + "/reports.json") } } }
   public func folder(_ id: String) -> String { home + "/cards/" + id }
   var worktrees: String { home + "/worktrees" }
 
@@ -61,6 +65,22 @@ public final class Store {
   private func tabFile(_ project: String) -> String { home + "/tabs/" + SHA256.hash(data: Data(project.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".json" }
   public func tabs(_ project: String) -> Tabs? { disk.sync {}; let t: Tabs? = Self.load(tabFile(project)); return t?.sound == true ? t : nil }
   public func save(_ t: Tabs, _ project: String) { write(t, tabFile(project)) }
+
+  // ---- what was open, see Past ----
+
+  private var running: String { home + "/session.json" }; private var older: String { home + "/last.json" }
+  /// Written while you work, so that it is there after a crash too.
+  public func note(_ p: Past) { write(p, running) }
+  /// Once, at the start: what was open last time. It stays on offer until something newer takes its place.
+  public func past() -> Past? {
+    disk.sync {}; if let p: Past = Self.load(running) { try? FileManager.default.removeItem(atPath: running); if !p.windows.isEmpty { write(p, older) } }
+    disk.sync {}; return Self.load(older)
+  }
+  /// Just before it is brought back. If that ends badly twice, it no longer happens by itself.
+  public func trying(_ p: Past) { var p = p; p.tries += 1; write(p, older) }
+  public func forget() { disk.async { [older] in try? FileManager.default.removeItem(atPath: older) } }
+  /// A fresh start: projects open with one tab again.
+  public func fresh() { disk.sync { try? FileManager.default.removeItem(atPath: home + "/tabs") } }
 
   // ---- logs: straight to disk, read only while one is open ----
 

@@ -40,7 +40,7 @@ public struct Tabs: Codable, Equatable {
     let t = list.remove(at: i); if list.isEmpty { list = [fresh()] }; if t.id == active { let n = list[min(max(0, i - 1), list.count - 1)]; active = n.id; pane = n.root.leaves[0].id }
   }
   /// False for a file that was damaged or edited by hand.
-  var sound: Bool { let ids = list.flatMap { $0.root.leaves.map(\.id) }; return !list.isEmpty && Set(ids).count == ids.count && Set(list.map(\.id)).count == list.count && list.first { $0.id == active }?.root.leaves.contains { $0.id == pane } == true }
+  public var sound: Bool { let ids = list.flatMap { $0.root.leaves.map(\.id) }; return !list.isEmpty && Set(ids).count == ids.count && Set(list.map(\.id)).count == list.count && list.first { $0.id == active }?.root.leaves.contains { $0.id == pane } == true }
 }
 
 /// Every command run in a Nokto terminal, for the "What changed?" timeline. It stays on this Mac, and likely secrets are hidden.

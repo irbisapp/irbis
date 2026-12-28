@@ -18,8 +18,10 @@ public struct Guest: Equatable {
   }
   /// The agent among the programs that have this terminal now.
   public static func find(group: pid_t) -> Guest? {
-    guard group > 0 else { return nil }; var ids = [pid_t](repeating: 0, count: 64); let n = proc_listpids(UInt32(PROC_PGRP_ONLY), UInt32(group), &ids, Int32(MemoryLayout<pid_t>.size * ids.count)); guard n > 0 else { return nil }
-    for p in ids.prefix(Int(n) / MemoryLayout<pid_t>.size).filter({ $0 > 0 }).sorted() { if let k = told(args(p)) { return Guest(logo: k.logo, name: k.name, pid: p, since: born(p)) } }; return nil
+    for p in Self.group(group) { if let k = told(args(p)) { return Guest(logo: k.logo, name: k.name, pid: p, since: born(p)) } }; return nil
+  }
+  static func group(_ g: pid_t) -> [pid_t] {
+    guard g > 0 else { return [] }; var ids = [pid_t](repeating: 0, count: 64); let n = proc_listpids(UInt32(PROC_PGRP_ONLY), UInt32(g), &ids, Int32(MemoryLayout<pid_t>.size * ids.count)); return n > 0 ? ids.prefix(Int(n) / MemoryLayout<pid_t>.size).filter { $0 > 0 }.sorted() : []
   }
   static func args(_ p: pid_t) -> [String] {
     var mib = [CTL_KERN, KERN_PROCARGS2, p], size = 0; guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }; var b = [UInt8](repeating: 0, count: size); guard sysctl(&mib, 3, &b, &size, nil, 0) == 0, size > 4 else { return [] }
