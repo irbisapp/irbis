@@ -7,7 +7,7 @@ import NoktoCore
 @MainActor final class Script {
   private var steps: [[Any]], app: App, out: FileHandle?
   private let awake = film ? ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "film") : nil
-  init(_ file: String, _ app: App) { self.app = app; NSApp.appearance = NSAppearance(named: .darkAqua); steps = (try? String(contentsOfFile: file, encoding: .utf8))?.split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] } ?? []; if let o = ProcessInfo.processInfo.environment["NOKTO_OUT"] { FileManager.default.createFile(atPath: o, contents: nil); out = FileHandle(forWritingAtPath: o) } }
+  init(_ file: String, _ app: App) { self.app = app; steps = (try? String(contentsOfFile: file, encoding: .utf8))?.split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] } ?? []; if let o = ProcessInfo.processInfo.environment["NOKTO_OUT"] { FileManager.default.createFile(atPath: o, contents: nil); out = FileHandle(forWritingAtPath: o) } }
   private var heard = 0
   private var v: TermView { app.view }
   private func say(_ d: [String: Any]) { if let j = try? JSONSerialization.data(withJSONObject: d) { out?.write(j + Data("\n".utf8)) } }
@@ -69,7 +69,7 @@ import NoktoCore
   }
   private func behind(_ c: CGContext, _ r: CGRect, _ over: String) {
     var i = CIImage(color: over == "white" ? .white : CIColor(red: 0.12, green: 0.13, blue: 0.16)); if over.hasPrefix("/"), let p = CIImage(contentsOf: URL(fileURLWithPath: over)) { let k = max(r.width / p.extent.width, r.height / p.extent.height); i = p.transformed(by: .init(scaleX: k, y: k)).clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 30]).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 2.4]) }
-    if let g = CIContext().createCGImage(i, from: r) { c.draw(g, in: r) }; c.setFillColor(CGColor(srgbRed: 0.1569, green: 0.1569, blue: 0.1569, alpha: 0.8)); c.fill(r); c.setBlendMode(.lighten); c.setFillColor(CGColor(srgbRed: 0.14, green: 0.14, blue: 0.14, alpha: 1)); c.fill(r); c.setBlendMode(.normal)
+    if let g = CIContext().createCGImage(i, from: r) { c.draw(g, in: r) }; if T.light { return }; c.setFillColor(CGColor(srgbRed: 0.1569, green: 0.1569, blue: 0.1569, alpha: 0.8)); c.fill(r); c.setBlendMode(.lighten); c.setFillColor(CGColor(srgbRed: 0.14, green: 0.14, blue: 0.14, alpha: 1)); c.fill(r); c.setBlendMode(.normal)
   }
   func next() {
     guard !steps.isEmpty else { return }; let s = steps.removeFirst(), a = s.first as? String ?? "", str = s.count > 1 ? s[1] as? String ?? "" : "", n = s.dropFirst().compactMap { ($0 as? NSNumber)?.doubleValue }
@@ -129,7 +129,7 @@ import NoktoCore
         if ["AXButton", "AXCheckBox", "AXPopUpButton", "AXTextField", "AXTextArea", "AXSlider", "AXImage"].contains(role) || (e as? NSView)?.isAccessibilityElement() == true { seen.append("\(role): \(word.prefix(120))"); if word.isEmpty { bad.append("\(role) \(Swift.type(of: e))") } }; for c in a.accessibilityChildren() ?? [] { walk(c, depth + 1) } }
       walk(app.shell!, 0); say(["seen": seen, "bad": bad, "terminal": v.accessibilityValue() as? String ?? "", "line": v.accessibilityString(for: v.accessibilityRange(forLine: v.accessibilityInsertionPointLineNumber())) ?? ""]); after(0)
     case "sheet": let b = app.window.attachedSheet.flatMap { $0.contentView }.map { all(NSButton.self, in: $0) }?.first { $0.title == str }; if let b { b.performClick(nil); after(300) } else { say(["failed": "no dialog button \(str)"]); app.quit(nil) }
-    case "settings": let s = app.shell.store.settings; say(["settings": (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(s))) ?? [:], "cell": [v.renderer.glyphs.cellW, v.renderer.glyphs.cellH], "cols": Int(v.session.cols), "style": v.renderer.cursor.style, "bells": app.shell.deck.bells, "words": app.shell.sheet?.words ?? [], "frames": v.renderer.frames]); after(0)
+    case "settings": let s = app.shell.store.settings; say(["lamp": app.window.standardWindowButton(.closeButton).map { Double(app.shell.convert($0.convert($0.bounds, to: nil), from: nil).midY) } ?? 0, "settings": (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(s))) ?? [:], "cell": [v.renderer.glyphs.cellW, v.renderer.glyphs.cellH], "cols": Int(v.session.cols), "style": v.renderer.cursor.style, "bells": app.shell.deck.bells, "words": app.shell.sheet?.words ?? [], "frames": v.renderer.frames]); after(0)
     case "choose-menu": if let i = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap(\.items).first(where: { $0.title == str }), let act = i.action { NSApp.sendAction(act, to: app, from: i) } else { say(["failed": "no menu item \(str)"]) }; after(100)
     case "update": app.shell.update(); after(200)
     case "update-state": let b = app.shell.updateButton; say(["update": app.shell.updates.map { "\($0.state)" } ?? "off", "shown": !b.isHidden, "at": [b.frame.minX, app.shell.bounds.height - b.frame.maxY], "toast": app.shell.toastText]); after(0)

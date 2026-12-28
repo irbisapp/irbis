@@ -78,6 +78,7 @@ final class AgentList: Rows {
     let live = !isHiddenOrHasHiddenAncestor && cards.values.contains { $0.state == .working }
     if live, timer == nil { let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let self, self.window?.occlusionState.contains(.visible) == true else { return }; for i in self.shown { if case .card(let id) = self.cells[i], self.cards[id]?.state == .working { let r = self.rect(i); self.setNeedsDisplay(NSRect(x: 50, y: r.minY + 25, width: 90, height: 20)) } } } }; t.tolerance = 0.2; RunLoop.main.add(t, forMode: .common); timer = t } else if !live { timer?.invalidate(); timer = nil }
   }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); rings.values.forEach { $0.strokeColor = T.blue.cgColor } }
   override func viewDidHide() { super.viewDidHide(); wake() }; override func viewDidUnhide() { super.viewDidUnhide(); wake(); spin() }
 
   // ---- using it ----

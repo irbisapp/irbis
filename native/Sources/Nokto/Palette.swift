@@ -60,6 +60,7 @@ extension Shell {
     for p in store.settings.projects where p != project?.path { out.append(.init(title: "Open \((p as NSString).lastPathComponent)", detail: (p as NSString).abbreviatingWithTildeInPath, icon: "folder") { [unowned self] in open(p) }) }
     for p in SettingsSheet.Page.allCases { out.append(.init(title: "Settings: \(p.rawValue)", icon: p.icon) { [unowned self] in settings(p) }) }
     out.append(.init(title: store.settings.saver ? "Turn off Saver mode" : "Turn on Saver mode", detail: "Fewer agents, smaller budgets", icon: "gauge") { [unowned self] in change { $0.saver.toggle() }; say(store.settings.saver ? "Saver mode is on" : "Saver mode is off") })
+    out.append(.init(title: store.settings.light ? "Dark mode" : "Light mode", detail: "How Nokto looks", icon: store.settings.light ? "moon" : "sun") { [unowned self] in change { $0.theme = $0.light ? "Dark" : "Light" } })
     for t in Theme.all { out.append(.init(title: "Colors: \(t.name)", detail: t.name == store.settings.colors ? "In use" : "", icon: "type") { [unowned self] in change { $0.colors = t.name } }) }
     return out + late
   }

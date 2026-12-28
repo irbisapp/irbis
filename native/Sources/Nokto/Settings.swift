@@ -55,8 +55,38 @@ final class Sample: Pane {
   private let s: Settings; init(_ s: Settings) { self.s = s; super.init(); let l = (s.safeSize * 1.3 * s.safeLine).rounded(.up); frame = NSRect(x: 0, y: 0, width: 100, height: l * 3 + 24); setAccessibilityElement(true); setAccessibilityRole(.image); setAccessibilityLabel("Preview of the terminal text") }
   required init?(coder: NSCoder) { fatalError() }
   override func draw(_ d: NSRect) {
-    NSColor.black.setFill(); bounds.round(8).fill(); T.border.setStroke(); bounds.insetBy(dx: 0.5, dy: 0.5).round(8).stroke(); let t = Theme.named(s.colors), c = { (x: RGB) in T.rgb(UInt32(x.r) << 16 | UInt32(x.g) << 8 | UInt32(x.b)) }, f = NSFontManager.shared.font(withFamily: s.font, traits: [], weight: 5, size: s.safeSize) ?? T.mono(s.safeSize), l = (s.safeSize * 1.3 * s.safeLine).rounded(.up)
+    T.paper.setFill(); bounds.round(8).fill(); T.border.setStroke(); bounds.insetBy(dx: 0.5, dy: 0.5).round(8).stroke(); let t = Theme.named(s.colors, light: s.light); var k = Shades(); let light = s.light, c = { (x: RGB) -> NSColor in let x = light ? k.ink(x, on: t.background) : x; return T.rgb(UInt32(x.r) << 16 | UInt32(x.g) << 8 | UInt32(x.b)) }, f = NSFontManager.shared.font(withFamily: s.font, traits: [], weight: 5, size: s.safeSize) ?? T.mono(s.safeSize), l = (s.safeSize * 1.3 * s.safeLine).rounded(.up)
     for (n, row) in [[("~/shop ", 4), ("main ", 5), ("❯ ", 2), ("npm test", -1)], [("✓ 12 passed  ", 2), ("✗ 1 failed  ", 1), ("0.8s", 8)], [("warning ", 3), ("src/cart.js:4 ", 6), ("total is undefined", -1)]].enumerated() { let line = NSMutableAttributedString(); for (w, i) in row { line.append(T.str(w, f, i < 0 ? c(t.foreground) : c(t.ansi[i]), line: l)) }; T.draw(line, NSRect(x: 14, y: 12 + CGFloat(n) * l, width: bounds.width - 28, height: l)) }
+  }
+}
+
+/// Dark or light, each shown as a small window. The brackets are around the one in use.
+final class Looks: Pane {
+  private let cards: [Card]
+  init(_ now: String, _ put: @escaping (String) -> Void) { cards = ["Dark", "Light"].map { n in Card(n, n == now) { put(n) } }; super.init(); frame = NSRect(x: 0, y: 0, width: 100, height: 162); cards.forEach(addSubview); setAccessibilityElement(false) }
+  required init?(coder: NSCoder) { fatalError() }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); let w = min(212, (n.width - 20) / 2); for (i, c) in cards.enumerated() { c.frame = NSRect(x: CGFloat(i) * (w + 20), y: 0, width: w, height: n.height) } }
+  final class Card: Button {
+    init(_ n: String, _ now: Bool, _ put: @escaping () -> Void) { super.init(n, .ghost, go: put); on = now; setAccessibilityLabel(n + " mode"); setAccessibilityRole(.radioButton) }
+    required init?(coder: NSCoder) { fatalError() }
+    override func accessibilityValue() -> Any? { on ? 1 : 0 }
+    override func draw(_ d: NSRect) {
+      let pic = NSRect(x: 8, y: 8, width: bounds.width - 16, height: bounds.height - 40), lit = over || window?.firstResponder === self
+      if lit || down { T.white(down ? 0.1 : 0.06).setFill(); pic.insetBy(dx: -4, dy: -4).round(12).fill() }; Self.window(pic, title == "Light"); if on { Head.mark(bounds.insetBy(dx: 1, dy: 1).with(height: pic.height + 14)) }
+      T.draw(T.str(title, T.ui(13, medium: on), on || lit ? T.text : T.dim, center: true), NSRect(x: 0, y: bounds.height - 24, width: bounds.width, height: 20))
+    }
+    /// Nokto in small: the three window buttons, the list on the left, and a terminal with a few lines and a cursor. Its colors are its own, so both can be seen side by side.
+    static func window(_ r: NSRect, _ light: Bool) {
+      let ink = { (a: CGFloat) in light ? T.rgb(0, a) : T.rgb(0xFFFFFF, a) }, t = Theme.named("Nokto", light: light), c = { (n: Int) in T.rgb(UInt32(t.ansi[n].r) << 16 | UInt32(t.ansi[n].g) << 8 | UInt32(t.ansi[n].b)) }
+      func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ col: NSColor) { col.setFill(); NSRect(x: x, y: y, width: w, height: 3).round(1.5).fill() }
+      T.rgb(light ? 0xD8D8DA : 0x101011).setFill(); r.round(9).fill(); let left = (r.width * 0.28).rounded(), side = NSRect(x: r.minX + 5, y: r.minY + 17, width: left, height: r.height - 22), term = NSRect(x: side.maxX + 4, y: side.minY, width: r.maxX - side.maxX - 9, height: side.height)
+      for (i, h) in [0xFF5F57, 0xFEBC2E, 0x28C840].enumerated() { T.rgb(UInt32(h)).setFill(); NSBezierPath(ovalIn: NSRect(x: r.minX + 8 + CGFloat(i) * 8, y: r.minY + 6, width: 5, height: 5)).fill() }
+      T.rgb(light ? 0xCBCBCE : 0x1C1C1D).setFill(); side.round(5).fill(); T.rgb(light ? 0xE8E8EA : 0x000000).setFill(); term.round(5).fill()
+      for (i, (n, w)) in [(2, 0.62), (4, 0.48), (3, 0.56)].enumerated() { let y = side.minY + 11 + CGFloat(i) * 14; c(n).setFill(); NSBezierPath(ovalIn: NSRect(x: side.minX + 6, y: y - 0.5, width: 4, height: 4)).fill(); bar(side.minX + 14, y, (left - 20) * w * 1.3, ink(0.55)) }
+      let x = term.minX + 9, u = term.width / 100; var y = term.minY + 12
+      for l in [[(2, 6), (-1, 34)], [(8, 52)], [(1, 8), (-1, 44)], [(6, 26), (8, 22)]] as [[(Int, CGFloat)]] { var at = x; for (n, w) in l { bar(at, y, w * u, n < 0 ? ink(0.85) : c(n)); at += w * u + 5 }; y += 12 }
+      bar(x, y, 6 * u, c(2)); ink(0.9).setFill(); NSRect(x: x + 6 * u + 5, y: y - 2.5, width: 4.5, height: 8).fill(); ink(light ? 0.16 : 0.2).setStroke(); let e = r.insetBy(dx: 0.5, dy: 0.5).round(9); e.lineWidth = 1; e.stroke()
+    }
   }
 }
 
@@ -74,7 +104,7 @@ final class SettingsSheet: Pane {
     override func isAccessibilityElement() -> Bool { false }
     override func accessibilityChildren() -> [Any]? { lines.map { (s: NSAttributedString, r: NSRect) -> Any in let e = NSAccessibilityElement(); e.setAccessibilityRole(.staticText); e.setAccessibilityValue(s.string); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)); return e } + subviews } }
   init(_ s: Shell, _ p: Page?) {
-    shell = s; page = p ?? Self.last; super.init(); fill = T.sunk; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = body; scroll.setAccessibilityLabel("Page"); addSubview(scroll)
+    shell = s; page = p ?? Self.last; super.init(); fill = T.veil; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = body; scroll.setAccessibilityLabel("Page"); addSubview(scroll)
     nav = Page.allCases.map { p in let b = Button(p.rawValue, .row, picture: T.icon(p.icon, T.dim)) { [weak self] in self?.open(p) }; addSubview(b); return b }; setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Settings")
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -97,7 +127,7 @@ final class SettingsSheet: Pane {
     let s = s; switch page {
     case .look:
       let slide = NSSlider(value: Double(s.see), minValue: 0, maxValue: 90, target: self, action: #selector(slid(_:))); slide.trackFillColor = T.text; slide.isEnabled = !T.opaque; slide.setAccessibilityLabel("See-through"); slide.cell?.setAccessibilityLabel("See-through"); slide.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
-      return [Row(name: "", below: Sample(s)), Row(name: "Font", note: "Every font on this Mac with letters of one width.", views: [Pick("Font", s.font, Glyphs.families) { [weak self] v in self?.put { $0.font = v } }]),
+      return [Row(name: "", below: Looks(s.theme) { [weak self] v in self?.put { $0.theme = v } }), Row(name: "", below: Sample(s)), Row(name: "Font", note: "Every font on this Mac with letters of one width.", views: [Pick("Font", s.font, Glyphs.families) { [weak self] v in self?.put { $0.font = v } }]),
         steps("Text size", "Also Command + and Command −. Command 0 goes back to 13.", "\(Int(s.safeSize.rounded()))", "Smaller text", "Larger text", less: s.safeSize > 8, more: s.safeSize < 32) { $0.fontSize = min(32, max(8, $0.safeSize.rounded() + Double($1))) },
         steps("Line height", "", String(format: "%.2f", s.safeLine), "Tighter lines", "Looser lines", less: s.safeLine > 1.001, more: s.safeLine < 1.799) { $0.lineHeight = min(1.8, max(1, (($0.safeLine + Double($1) * 0.04) * 100).rounded() / 100)) },
         pick("Colors", "For the text. The background is the see-through window.", \.colors, Theme.all.map(\.name)), pick("Cursor", "Programs such as vim can still choose their own.", \.cursor, ["Block", "Bar", "Underline"]), flip("Blinking cursor", "", \.blink),

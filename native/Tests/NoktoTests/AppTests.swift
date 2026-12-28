@@ -5,10 +5,12 @@ import XCTest
 final class AppTests: XCTestCase {
   struct Failed: Error { let why: String }
   static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
-  func run(_ steps: [[Any]], home extra: [String: String] = [:], agent: Bool = false, env: [String: String] = [:], setup: ((String) throws -> Void)? = nil) throws -> [[String: Any]] {
+  func run(_ steps: [[Any]], home extra: [String: String] = [:], agent: Bool = false, env: [String: String] = [:], look: String? = nil, setup: ((String) throws -> Void)? = nil) throws -> [[String: Any]] {
     let home = NSTemporaryDirectory() + "nokto-app-" + UUID().uuidString, fm = FileManager.default; try fm.createDirectory(atPath: home, withIntermediateDirectories: true); defer { try? fm.removeItem(atPath: home) }
     var files = extra; files[".zshrc"] = "PROMPT='%% '\n" + (extra[".zshrc"] ?? ""); files["steps"] = try (steps + [["quit"]]).map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }.joined(separator: "\n")
     for (n, t) in files { try t.write(toFile: home + "/" + n, atomically: true, encoding: .utf8) }
+    // NOKTO_LOOK=Light runs the same tests on the light look.
+    if let look = look ?? ProcessInfo.processInfo.environment["NOKTO_LOOK"] { let d = home + "/Library/Application Support/dev.rithik.nokto.native"; try fm.createDirectory(atPath: d, withIntermediateDirectories: true); try #"{"look": 2, "theme": "\#(look)"}"#.write(toFile: d + "/settings.json", atomically: true, encoding: .utf8) }
     let p = Process(); p.executableURL = URL(fileURLWithPath: Self.root + "/build/NoktoDriver.app/Contents/MacOS/Nokto"); p.environment = ["HOME": home, "SHELL": "/bin/zsh", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "NOKTO_SCRIPT": home + "/steps", "NOKTO_OUT": home + "/out", "NOKTO_PROJECT": home, "USER": NSUserName()]
     if agent { let node = try XCTUnwrap(["/opt/homebrew/bin/node", "/usr/local/bin/node"].first { fm.isExecutableFile(atPath: $0) } ?? LoginEnv.which("node")); p.environment!.merge(["NOKTO_FAKE_AGENT": (Self.root as NSString).deletingLastPathComponent + "/tests/fake-agent.mjs", "NOKTO_FAKE_NODE": node, "NOKTO_FAKE_DIR": home, "NOKTO_PROJECT": home + "/shop", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"]) { $1 } }
     p.environment!.merge(env) { $1 }; try setup?(home)
@@ -186,6 +188,17 @@ final class AppTests: XCTestCase {
     XCTAssertEqual(set(0)["font"] as? String, "Geist Mono"); XCTAssertEqual(set(1)["font"] as? String, "Menlo"); XCTAssertEqual(set(1)["fontSize"] as? Double, 15); XCTAssertGreaterThan(cell(1)[0], cell(0)[0]); XCTAssertGreaterThan(cell(1)[1], cell(0)[1]); XCTAssertLessThan(o[1]["cols"] as! Int, o[0]["cols"] as! Int); XCTAssertEqual(o[0]["style"] as? Int, 1); XCTAssertEqual(o[1]["style"] as? Int, 0)
     XCTAssertEqual(set(2)["scrollback"] as? Int, 50); XCTAssertEqual(set(2)["optionKey"] as? String, "Characters"); let words = o[2]["words"] as! [String]; for w in ["New Tab", "Point", "Larger Text", "Jump to an agent"] { XCTAssertTrue(words.contains(w), w) }
     XCTAssertEqual(set(3)["fontSize"] as? Double, 13); XCTAssertEqual(o[4]["clip"] as? String, "printf", "copied by selecting"); XCTAssertEqual(set(5)["fontSize"] as? Double, 12); XCTAssertEqual(o[5]["bells"] as? Int, 1)
+  }
+  /// The change is there at once, in the terminal that is open, and programs that ask or listen are told.
+  func testLightModeChangesEverythingAtOnce() throws {
+    let shot = Self.root + "/build/shots/light-terminal.png", ask = "printf '\\e[?996n'; read -rs -d n x; print -r -- \"asked ${(qqqq)x}\"", wait = "printf '\\e[?2031h'; read -rs -d n x; print -r -- \"told ${(qqqq)x}\"; printf '\\e[?2031l'"
+    let o = try run([prompt, ["size", 1200, 760], ["wait", 200], ["type", ask], ["key", "return"], ["until", "\nasked .*1"], ["type", wait], ["key", "return"], ["wait", 300], ["cmd", ","], ["wait", 150], ["press", "Appearance"], shotUI("look-dark"), ["press", "Light mode"], ["wait", 150], shotUI("look-light"), ["settings"], ["key", "escape"], ["until", "\ntold .*2"],
+      ["type", "clear; printf '\\e[38;2;230;230;230mpale words\\e[0m \\e[97mwhite words\\e[0m \\e[33myellow words\\e[0m\\n'"], ["key", "return"], ["until", "yellow words\n"], ["wait", 200], ["shot", shot], shotUI("light"), ["cmd", ","], ["wait", 100], ["press", "Privacy and data"], ["press", "Reset settings"], ["wait", 200], ["sheet", "Reset"], ["wait", 300], ["settings"], shotUI("look-back")], agent: true, look: "Dark", setup: shop)
+    XCTAssertEqual((o[0]["settings"] as! [String: Any])["theme"] as? String, "Light"); XCTAssertEqual((o[1]["settings"] as! [String: Any])["theme"] as? String, "Dark")
+    let later = try run([prompt, ["wait", 300], ["settings"], shotUI("light-start")], agent: true, look: "Light", setup: shop)
+    XCTAssertEqual((o + later).map { $0["lamp"] as? Double }, [20, 20, 20], "the window buttons stay in the middle of the bar")
+    // Every letter on the screen is dark enough to read on white, also the pale ones.
+    let i = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: URL(fileURLWithPath: shot)))); var ink = 0; for y in stride(from: 0, to: i.pixelsHigh / 6, by: 1) { for x in stride(from: 0, to: i.pixelsWide, by: 1) { guard let c = i.colorAt(x: x, y: y), c.alphaComponent > 0.98 else { continue }; ink += 1; XCTAssertLessThan(c.redComponent * 0.3 + c.greenComponent * 0.6 + c.blueComponent * 0.1, 0.5) } }; XCTAssertGreaterThan(ink, 300)
   }
   func testABlinkingCursorBlinksAndAStillOneCostsNothing() throws {
     let o = try run([prompt, ["wait", 900], ["settings"], ["wait", 1600], ["settings"], ["cmd", ","], ["wait", 100], ["press", "Appearance"], ["press", "Blinking cursor"], ["key", "escape"], ["wait", 300], ["settings"], ["wait", 2100], ["settings"]], agent: true, setup: shop), f = o.map { $0["frames"] as! Int }

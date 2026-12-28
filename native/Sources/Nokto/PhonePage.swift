@@ -51,7 +51,7 @@ final class Knock: Pane {
   }
   let device: Phone.Device, numbers: [Number]; private let no: Button, later: () -> Void
   init(_ d: Phone.Device, _ l: [Int], choose: @escaping (Int) -> Void, refuse: @escaping () -> Void, later z: @escaping () -> Void) {
-    device = d; later = z; numbers = l.map { n in Number("\(n)") { choose(n) } }; no = Button("Not my phone", .ghost, go: refuse); super.init(); fill = T.sunk; numbers.forEach(addSubview); addSubview(no); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Which number is on your \(d.name)?")
+    device = d; later = z; numbers = l.map { n in Number("\(n)") { choose(n) } }; no = Button("Not my phone", .ghost, go: refuse); super.init(); fill = T.veil; numbers.forEach(addSubview); addSubview(no); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Which number is on your \(d.name)?")
   }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }

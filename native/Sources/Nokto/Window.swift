@@ -66,12 +66,16 @@ import NoktoCore
 
   // ---- looks ----
 
+  /// Light or dark, for every window, menu and question of Nokto's own.
+  static func wear(_ light: Bool) { T.light = light; NSApp.appearance = NSAppearance(named: light ? .aqua : .darkAqua) }
   /// Only the ground is see-through. Text, icons, status colors and brackets are drawn solid on top of it.
   func glass() { let off = T.opaque || store.settings.see == 0; paint(store.settings.see); window?.isOpaque = off; window?.backgroundColor = off ? T.solid : NSColor(white: 0, alpha: 0.001) }
   /// The desktop shows through a soft blur, darkened so that text stays easy to read over a white page too.
   private func paint(_ see: Int) {
     let off = T.opaque || see == 0, clear = !off && window.map { Blur.set($0, 28) } ?? false; if off, let w = window { _ = Blur.set(w, 0) }
-    back.isHidden = off || clear; tint.fill = off ? T.solid : NSColor(srgbRed: 0.02, green: 0.02, blue: 0.024, alpha: clear ? 1 - 0.72 * CGFloat(see) / 100 : 1 - CGFloat(see) / 100)
+    back.isHidden = off || clear; let s = CGFloat(see) / 100
+    // Dark text is lost sooner on a dark desktop than light text on a bright one, so the light look lets less through.
+    tint.fill = off ? T.solid : T.pair(NSColor(srgbRed: 0.02, green: 0.02, blue: 0.024, alpha: 1 - (clear ? 0.72 : 1) * s), T.rgb(0xD8D8DA, 1 - (clear ? 0.4 : 0.6) * s))
   }
   @objc private func looksChanged() { glass() }
   private var width: CGFloat = 480; static let gap: CGFloat = 8
@@ -89,9 +93,11 @@ import NoktoCore
     if !updateButton.isHidden { let z = updateButton.wanted, low = s > 0 || home; updateButton.frame = low ? NSRect(x: g + 10, y: bounds.height - g - 10 - z.height, width: z.width, height: z.height) : NSRect(x: bar.meter.frame.minX - z.width - 12, y: 7, width: z.width, height: 26) }; side.foot = updateButton.isHidden ? 0 : 44
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if point != nil { closePoint() }; place(); lights() }
-  /// The three window buttons sit in the middle of the 40 point bar.
+  /// The three window buttons sit in the middle of the 40 point bar. macOS lays its title bar out anew when it likes, such as for another look, so they are put back each time.
+  private var bars: NSObjectProtocol?
   func lights() {
     guard let w = window, !w.styleMask.contains(.fullScreen), let c = w.standardWindowButton(.closeButton), let t = c.superview, let box = t.superview else { return }; var f = box.frame; f.size.height = 40; f.origin.y = w.frame.height - 40; if box.frame != f { box.frame = f }
+    if bars == nil { box.postsFrameChangedNotifications = true; bars = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: box, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.lights() } } }
     for (i, b) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() { if let b = w.standardWindowButton(b) { b.setFrameOrigin(NSPoint(x: 16 + CGFloat(i) * 20, y: (40 - b.frame.height) / 2)) } }
   }
   /// Short news, in the top bar so it never covers the terminal.
@@ -256,8 +262,8 @@ import NoktoCore
   }
   /// Every setting goes through here, so what it changes is on screen at once.
   func change(_ f: (inout Settings) -> Void) {
-    let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.see != was.see { glass() }; if n.updates != was.updates { updates?.auto(n.updates) }
-    let look = { (s: Settings) in [s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if look(n) != look(was) { restyle() }
+    let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.light != was.light { Self.wear(n.light) }; if n.see != was.see || n.light != was.light { glass() }; if n.updates != was.updates { updates?.auto(n.updates) }
+    let look = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if look(n) != look(was) { restyle() }
   }
   func restyle() { let s = store.settings; TermView.prefs = s; Glyphs.style = (Glyphs.has(s.font) ? s.font : Settings.ownFont, s.safeSize, s.safeLine); deck.restyle() }
   func zoom(_ d: Int) { change { $0.fontSize = d == 0 ? 13 : min(32, max(8, $0.safeSize.rounded() + Double(d))) }; sheet?.build() }

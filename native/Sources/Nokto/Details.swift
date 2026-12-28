@@ -227,7 +227,7 @@ final class Page: Rows {
     if changed, !sel { tone.withAlphaComponent(0.11).setFill(); r.fill(using: .sourceOver) }
     if changed { tone.withAlphaComponent(0.34).setFill(); for m in s.marks { let a = max(m.lowerBound - p * cols, 0), b = min(m.upperBound - p * cols, cols); if a < b { NSRect(x: r.minX + x + CGFloat(a) * w - 1, y: r.minY + 1, width: CGFloat(b - a) * w + 2, height: 16).round(3).fill() } } }
     if p == 0 { if let k = s.number { number(k, r.minX + (beside ? 34 : 44), r.minY) }; if changed { T.draw(T.str(s.kind == .add ? "+" : "−", T.mono(), tone, line: 18), NSRect(x: r.minX + (beside ? 39 : 51), y: r.minY, width: 12, height: 18)) } }
-    T.draw(T.str(piece(n, s.text, p, cols, right: right), T.mono(), changed ? T.text : T.rgb(0xC4C4C4), line: 18), NSRect(x: r.minX + x, y: r.minY, width: r.width - x, height: 18))
+    T.draw(T.str(piece(n, s.text, p, cols, right: right), T.mono(), changed ? T.text : T.pair(0xC4C4C4, 0x3D3D3D), line: 18), NSRect(x: r.minX + x, y: r.minY, width: r.width - x, height: 18))
   }
   override func mouseDown(with e: NSEvent) { super.mouseDown(with: e); window?.makeFirstResponder(self); picked = nil; dragged = false; start = row(e); needsDisplay = true }
   override func mouseDragged(with e: NSEvent) { let i = row(e); guard i >= 0, start >= 0, i != start || dragged else { return }; dragged = true; picked = min(i, start)...max(i, start); needsDisplay = true }

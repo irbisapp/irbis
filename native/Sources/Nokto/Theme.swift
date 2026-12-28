@@ -4,9 +4,15 @@ import NoktoCore
 /// The one place for color, type, spacing and motion.
 enum T {
   static func rgb(_ v: UInt32, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: a) }
-  static let text = rgb(0xF5F5F5), dim = rgb(0xA0A0A0), quiet = rgb(0x7A7A7A), solid = rgb(0x0A0A0A), blue = rgb(0x4C9AFF), green = rgb(0x3DD68C), red = rgb(0xFF5A4A), yellow = rgb(0xF5C542), orange = rgb(0xFF8A3D), gray = rgb(0x8A8A8A)
-  static func white(_ a: CGFloat) -> NSColor { NSColor(srgbRed: 1, green: 1, blue: 1, alpha: a) }
-  static let border = white(0.09), line = white(0.17), hover = white(0.07), card = white(0.045), panel = white(0.045), page = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.42), float = rgb(0x121212), sunk = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
+  /// The light look. Colors and pictures ask for it each time they are drawn, so nothing is made anew when it changes.
+  nonisolated(unsafe) static var light = false
+  static func pair(_ dark: NSColor, _ bright: NSColor) -> NSColor { NSColor(name: nil) { _ in light ? bright : dark } }
+  static func pair(_ dark: UInt32, _ bright: UInt32) -> NSColor { pair(rgb(dark), rgb(bright)) }
+  static let text = pair(0xF5F5F5, 0x141414), dim = pair(0xA0A0A0, 0x4C4C4C), quiet = pair(0x7A7A7A, 0x5E5E5E), solid = pair(0x0A0A0A, 0xD8D8DA), blue = pair(0x4C9AFF, 0x0A4FBA), green = pair(0x3DD68C, 0x0A6338), red = pair(0xFF5A4A, 0xB3261A), yellow = pair(0xF5C542, 0x6F4E00), orange = pair(0xFF8A3D, 0x963E00), gray = pair(0x8A8A8A, 0x5E5E5E)
+  /// The light look is a soft silver gray, never plain white. White on the dark look, black on the light one. `paper` is the other way round.
+  static func white(_ a: CGFloat) -> NSColor { pair(rgb(0xFFFFFF, a), rgb(0, a)) }
+  static let paper = pair(0, 0xE6E6E8)
+  static let border = white(0.09), line = white(0.17), hover = white(0.07), card = white(0.045), panel = white(0.045), page = pair(rgb(0, 0.42), rgb(0xFFFFFF, 0.36)), float = pair(0x121212, 0xE9E9EB), sunk = pair(rgb(0, 0.4), rgb(0, 0.06)), veil = pair(rgb(0, 0.4), rgb(0, 0.2))
   static func ui(_ s: CGFloat = 13, medium: Bool = false) -> NSFont { NSFont(name: medium ? "Geist-Medium" : "Geist-Regular", size: s) ?? .systemFont(ofSize: s, weight: medium ? .medium : .regular) }
   static func mono(_ s: CGFloat = 12) -> NSFont { NSFont(name: "GeistMono-Regular", size: s) ?? .monospacedSystemFont(ofSize: s, weight: .regular) }
   static let fast = 0.14, launch = 0.23, ease = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
@@ -33,14 +39,21 @@ enum T {
     rep.size = NSSize(width: w, height: w); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep); NSGraphicsContext.current?.imageInterpolation = .high
     let s = from.size, f = w / max(s.width, s.height); from.draw(in: NSRect(x: (w - s.width * f) / 2, y: (w - s.height * f) / 2, width: s.width * f, height: s.height * f)); NSGraphicsContext.restoreGraphicsState(); let i = NSImage(size: rep.size); i.addRepresentation(rep); made[k] = i; return i
   }
-  static func icon(_ n: String, _ c: NSColor = text, _ w: CGFloat = 16) -> NSImage? {
+  /// Looks its colors up each time it is drawn, as a color does.
+  private static func live(_ w: CGFloat, _ get: @escaping () -> NSImage?) -> NSImage? {
+    guard get() != nil else { return nil }; let i = NSImage(size: NSSize(width: w, height: w), flipped: false) { r in get()?.draw(in: r); return true }; i.cacheMode = .never; return i
+  }
+  /// The same shape in one color.
+  private static func tint(_ i: NSImage, _ c: NSColor) -> NSImage { NSImage(size: i.size, flipped: false) { r in i.draw(in: r); c.setFill(); r.fill(using: .sourceAtop); return true } }
+  static func icon(_ n: String, _ c: NSColor = text, _ w: CGFloat = 16) -> NSImage? { live(w) { shape(n, c, w) } }
+  private static func shape(_ n: String, _ c: NSColor, _ w: CGFloat) -> NSImage? {
     let p = c.usingColorSpace(.sRGB)!, hex = String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255))
     // CLAUDE.md and GEMINI.md: the shape of the logo in the color of the icons around it.
-    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return bake("\(n) \(hex)", w) { logo(m, w).map { i in NSImage(size: i.size, flipped: false) { r in i.draw(in: r); p.setFill(); r.fill(using: .sourceAtop); return true } } } }
+    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return bake("\(n) \(hex)", w) { logo(m, w).map { tint($0, p) } } }
     return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="\#(hex)" stroke-width="\#(1.5 * Icons.box / w)" stroke-linecap="round" stroke-linejoin="round">\#(Icons.shapes[n]!)</svg>"#.utf8)) }
   }
   /// "NOKTO", w points wide, in the middle of a square w points high. The drawing is one file: Resources/brand/wordmark.svg.
-  static func wordmark(_ w: CGFloat) -> NSImage? { bake("wordmark", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) } } }
+  static func wordmark(_ w: CGFloat) -> NSImage? { live(w) { bake("wordmark \(light)", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) }.map { light ? tint($0, text) : $0 } } } }
   /// Company logos as they come, next to a model's name. Only file icons are tinted.
   /// Where the logos of agents you added are.
   static var logos = ""
@@ -49,12 +62,12 @@ enum T {
   /// The official logo of an agent: the one that comes with Nokto, or a newer agent's from the list.
   static func agent(_ id: String, _ w: CGFloat = 16) -> NSImage? { (Bundle.main.resourceURL.flatMap { mark($0.path + "/logos/agents/\(id).svg", w) }) ?? mark("\(logos)/\(id).svg", w) ?? mark("\(logos)/list/\(id).svg", w) }
   /// The registry's logos have one color, which is left open.
-  static func mark(_ f: String, _ w: CGFloat = 16) -> NSImage? { bake("mark \(f)", w) { (try? String(contentsOfFile: f, encoding: .utf8)).flatMap { $0.count < 200_000 ? NSImage(data: Data($0.replacingOccurrences(of: "currentColor", with: "#EDEDED").utf8)) : nil } } }
-  static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? {
-    guard m != .other else { return icon("bot", dim, w) }; let zoom: CGFloat = m == .openai ? 1.75 : 1
-    return bake("logo \(m.rawValue)", w) { guard let u = Bundle.main.resourceURL, let i = NSImage(contentsOf: u.appendingPathComponent("logos/\(m.rawValue)." + (m == .deepseek ? "png" : "svg"))) else { return nil }; if zoom == 1 { return i }
-      // This file has wide empty edges. Show its middle.
-      let s = i.size, o = NSImage(size: NSSize(width: s.width / zoom, height: s.height / zoom), flipped: false) { r in i.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)); return true }; return o }
+  static func mark(_ f: String, _ w: CGFloat = 16) -> NSImage? { live(w) { bake("mark \(f) \(light)", w) { (try? String(contentsOfFile: f, encoding: .utf8)).flatMap { $0.count < 200_000 ? NSImage(data: Data($0.replacingOccurrences(of: "currentColor", with: light ? "#1A1A1A" : "#EDEDED").utf8)) : nil } } } }
+  static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? { m == .other ? icon("bot", dim, w) : m == .openai ? live(w) { drawn(m, w) } : drawn(m, w) }
+  private static func drawn(_ m: Maker, _ w: CGFloat) -> NSImage? {
+    let own = m == .openai, turn = own && light; return bake("logo \(m.rawValue) \(turn)", w) { guard let u = Bundle.main.resourceURL, let i = NSImage(contentsOf: u.appendingPathComponent("logos/\(m.rawValue)." + (m == .deepseek ? "png" : "svg"))) else { return nil }; if !own { return i }
+      // This file has wide empty edges, so its middle is shown. It is white, so the light look needs it in the color of the text.
+      let s = i.size, o = NSImage(size: NSSize(width: s.width / 1.75, height: s.height / 1.75), flipped: false) { r in i.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)); return true }; return turn ? tint(o, text) : o }
   }
 }
 extension NSImage { func at(_ x: CGFloat, _ y: CGFloat) { draw(in: NSRect(x: x, y: y, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) } }
@@ -65,7 +78,7 @@ extension NSRect {
     return [NSRect(x: minX, y: minY, width: width, height: c.minY - minY), NSRect(x: minX, y: c.maxY, width: width, height: maxY - c.maxY), NSRect(x: minX, y: c.minY, width: c.minX - minX, height: c.height), NSRect(x: c.maxX, y: c.minY, width: maxX - c.maxX, height: c.height)].filter { $0.width > 0 && $0.height > 0 }
   }
 }
-extension NSRect { var path: NSBezierPath { NSBezierPath(rect: self) }; func round(_ r: CGFloat) -> NSBezierPath { let k = min(r, height / 2, width / 2); return NSBezierPath(roundedRect: self, xRadius: k, yRadius: k) } }
+extension NSRect { func with(height h: CGFloat) -> NSRect { NSRect(x: minX, y: minY, width: width, height: h) }; var path: NSBezierPath { NSBezierPath(rect: self) }; func round(_ r: CGFloat) -> NSBezierPath { let k = min(r, height / 2, width / 2); return NSBezierPath(roundedRect: self, xRadius: k, yRadius: k) } }
 
 extension NSView {
   /// Something came to lie on top: what the mouse had lit up goes dark.
@@ -83,6 +96,8 @@ class Pane: NSView {
   init() { super.init(frame: .zero); wantsLayer = true; layerContentsRedrawPolicy = .onSetNeedsDisplay }
   required init?(coder: NSCoder) { fatalError() }
   var fill: NSColor? { didSet { layer?.backgroundColor = fill?.cgColor } }
+  /// Light became dark, or the other way round. A layer keeps a plain color, so it is told again.
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); if let f = fill { fill = f }; needsDisplay = true }
   func appear(scale: Bool = false) {
     guard !T.still, let l = layer else { return }; let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.duration = T.fast; a.timingFunction = T.ease; l.add(a, forKey: "appear")
     if scale { let m = CABasicAnimation(keyPath: "transform.translation.y"); m.fromValue = 6; m.duration = T.fast; m.timingFunction = T.ease; l.add(m, forKey: "rise") }
@@ -118,7 +133,7 @@ class Button: Pane {
     let a: CGFloat = enabled ? 1 : 0.4, lit = over && enabled; NSGraphicsContext.current?.cgContext.setAlpha(a); var ink = color ?? T.text
     let keys = window?.firstResponder === self && enabled
     switch look {
-    case .main: (lit || down ? T.rgb(0xD9D9D9) : T.text).setFill(); bounds.round(6).fill(); ink = .black; if keys { NSColor.black.setStroke(); let p = bounds.insetBy(dx: 3, dy: 3).round(4); p.lineWidth = 1.5; p.stroke() }
+    case .main: (lit || down ? T.pair(0xD9D9D9, 0x3A3A3A) : T.text).setFill(); bounds.round(6).fill(); ink = T.paper; if keys { T.paper.setStroke(); let p = bounds.insetBy(dx: 3, dy: 3).round(4); p.lineWidth = 1.5; p.stroke() }
     case .plain, .row, .ghost: if keys || lit || on { (keys ? T.white(0.24) : down ? T.white(0.14) : look == .row && !on ? T.white(0.06) : T.white(0.09)).setFill(); bounds.round(6).fill() }; if look == .ghost, color == nil { ink = lit || keys ? T.text : T.dim } else if look == .row, lit { ink = T.text } }
     let s = T.str(title, font, ink, line: 18), tw = title.isEmpty ? 0 : min(s.size().width.rounded(.up), bounds.width - 12), pw = picture?.size.width ?? 0, gap: CGFloat = pw > 0 && tw > 0 ? 6 : 0; var x = max(6, (bounds.width - tw - pw - gap) / 2); if title.isEmpty { x = (bounds.width - pw) / 2 }; if look == .row { x = 10 }
     if let picture { picture.at(x, (bounds.height - picture.size.height) / 2); x += pw + gap }; if tw > 0 { T.draw(s, NSRect(x: x, y: (bounds.height - 18) / 2, width: bounds.width - x - 4, height: 18)) }

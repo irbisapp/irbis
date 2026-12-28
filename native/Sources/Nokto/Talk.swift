@@ -35,7 +35,7 @@ final class Talk: Pane {
     for (n, l) in chat.enumerated() {
       switch l.kind {
       case .you:
-        let wait = l.mail != .sent, t = T.str(l.text, T.ui(), wait ? T.text : .black, wrap: true), z = T.size(t, W * 0.78 - 24); y += 2; doc.boxes.append((NSRect(x: W - L - z.width - 25, y: y, width: z.width + 25, height: z.height + 14), wait ? T.rgb(0x333333) : T.rgb(0xEDEDED))); y += 7; put(t, x: W - L - z.width - 12, z); y += z.height + 15
+        let wait = l.mail != .sent, t = T.str(l.text, T.ui(), wait ? T.text : T.paper, wrap: true), z = T.size(t, W * 0.78 - 24); y += 2; doc.boxes.append((NSRect(x: W - L - z.width - 25, y: y, width: z.width + 25, height: z.height + 14), wait ? T.pair(0x333333, 0xDADADA) : T.pair(0xEDEDED, 0x1F1F1F))); y += 7; put(t, x: W - L - z.width - 12, z); y += z.height + 15
         if l.mail == .queued { mine(c.state == .queued ? "Queued, starts when there is a free place" : "Queued, goes out when this run ends") } else if n == last { mine("Sent") }
       case .agent: let t = Head.rich(l.text), z = T.size(t, W - 2 * L - 24); put(t, x: L, z); y += z.height + 10
       case .note, .bad: let t = T.str(l.text, T.ui(12), l.kind == .bad ? T.red : T.quiet, line: 17, wrap: true), z = T.size(t, W - 2 * L); put(t, x: L, z); y += z.height + 10 }
