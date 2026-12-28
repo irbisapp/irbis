@@ -18,6 +18,22 @@
 
 Settings, Browser, Set up. Drag the folder it shows onto `chrome://extensions` (with Developer mode on) and type the code. After that the Nokto button in Chrome, or ⇧⌘K, lets you point at something and send it here. It only works on pages on this Mac, unless you allow a site.
 
+## Old conversations
+
+Agents, Search Conversations (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>F</kbd>) looks through what you and your agents said in Claude Code, Codex, OpenCode and Copilot, in every project. All your words have to be in a conversation. The ones that have them close together come first.
+
+Return opens the conversation's folder and continues it in a new tab with the agent's own command, such as `claude --resume`. If it is already open in a terminal, Nokto goes there instead.
+
+Nokto reads the files these tools keep on your Mac, only when you open the search, and forgets them when you close it. It changes nothing, keeps no copy and sends nothing. What tools printed is left out, and likely secrets are hidden in the list. Agents cannot use this search. Cursor and Antigravity are not in it yet.
+
+## The look of your other terminal
+
+Settings, Appearance, Take over a look reads the settings of Ghostty or iTerm2 (its default profile) and uses the text colors, font, size, line height and cursor. The background stays Nokto's own see-through window. Nothing changes in the other terminal, and later changes there do not follow by themselves. Click again to take them over.
+
+## The terminal that drops down
+
+Choose a key for it in Settings, Shortcuts. It works in every app and needs no permission from macOS. The terminal has its own tabs and splits, and what runs in it keeps running while it is hidden. After you quit Nokto it starts empty.
+
 ## The `nokto` command
 
 `nokto folder` opens a folder. It works in Nokto's own terminals. For other terminals, link it once:
@@ -34,6 +50,7 @@ ln -s /Applications/Nokto.app/Contents/Resources/bin/nokto /usr/local/bin/nokto
 - Agents you add in Settings, Agents speak the Agent Client Protocol. They work in their own copy and Nokto runs the proof. A macOS sandbox keeps them from changing your projects. It also closes `.env` files, keychains, most of `~/Library` and the hidden folders of your home, except the agent's own login and the tools and caches a project needs. They can still read your other files and use the network, they load their own settings, and they decide themselves when to ask. They say "experimental" until one of their fixes is proven on your Mac.
 - Claude may run simple file commands inside its own copy (`touch`, `mkdir`) without asking.
 - The check runs the tests related to the change when the project uses plain `node --test`, Vitest or Jest. The card shows the exact command.
+- A picture you paste, or a screenshot you drop before macOS has saved it, is kept as a file in a temporary folder that only you can read. macOS empties it by itself.
 - When your session comes back, agents in terminals continue the same conversation: Claude Code, Codex, OpenCode and Copilot by its number, Cursor its newest one in that folder. Antigravity opens its own list, because it does not say which conversation was open. Commands that were running, such as a dev server, are not started again.
 - The panel at the top right shows only what a tool reports itself. Claude Code and Codex report limits, OpenCode what it used, Cursor your plan. Copilot and Antigravity report nothing.
 - macOS hides the environment of its own binaries, so a detached system process is tracked by its parent. If Nokto itself is force-killed, one could survive.

@@ -89,7 +89,11 @@ Start your web server and Nokto opens the page beside your terminal. **Compare**
 
 Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never call an agent, it is still a good place to work.
 
-- **Tabs, splits and search**, with your own font, colors and glass
+- **Tabs, splits and search**, with your own font, colors and glass. Or take over the look of Ghostty or iTerm2 with one click
+- **Search old conversations:** <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>F</kbd> finds what you and Claude Code, Codex, OpenCode or Copilot said before, and Return goes on with it
+- **One key from any app:** a terminal drops down over whatever you are doing. You choose the key in Settings, Shortcuts
+- **Drop in files and screenshots**, or paste a picture with <kbd>⌘</kbd> <kbd>V</kbd>, and your agent gets it
+- **Your tabs, your keys:** double-click a tab to name it, bring back a closed one with <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd>, and change any shortcut
 - **Agents you start by hand:** type `claude`, `codex` or another agent in a terminal, and the Agents list shows if it works or waits for you
 - **Projects side by side:** open as many as you like, their terminals keep running, and a dot shows which one waits for you
 - **Several windows:** close one and everything in it keeps running, click the Dock icon and it is back
@@ -163,6 +167,7 @@ cd nokto/native
 
 - **Your files:** starting an agent never touches your branch, index, stash or files.
 - **Secrets:** `.env` files, keys and credential files are left out of an agent's copy. If one was ever committed, an agent could still find it in git history.
+- **Old conversations:** Nokto reads them only while the search is open. It keeps no copy and sends nothing.
 - **Updates:** Nokto looks on GitHub every hour. When there is a new version, a white **Update** button appears in the bottom left. Nothing installs until you press it, and only a version signed with Nokto's own key does. You can turn the check off in Settings, Privacy and data.
 - **Your code still goes to the AI you choose.** Each agent talks to its own maker, under that maker's terms.
 - **It is early.** Expect rough edges, and please [report them](https://github.com/nokto-app/nokto/issues).
