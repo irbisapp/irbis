@@ -73,7 +73,7 @@ import NoktoCore
   /// Every setting goes through here, so what it changes is on screen at once.
   func change(_ f: (inout Settings) -> Void) {
     let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.light != was.light { Shell.wear(n.light) }; if n.see != was.see || n.light != was.light { shells.forEach { $0.glass() }; quick.glass() }; if n.updates != was.updates { updates?.auto(n.updates) }; if n.keys != was.keys { Shortcuts.apply(n.keys) }
-    let style = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if style(n) != style(was) { shells.forEach { $0.restyle() }; quick.restyle() }
+    let style = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, "\(s.looks)", s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if style(n) != style(was) { shells.forEach { $0.restyle() }; quick.restyle() }
     if n.quick != was.quick || n.quickCode != was.quickCode, !quick.listen() { front?.say("macOS does not allow these keys here. Try others.", bad: true) }
     if n.bars != was.bars { limits(); if n.bars { look("codex", after: 600) } }
   }

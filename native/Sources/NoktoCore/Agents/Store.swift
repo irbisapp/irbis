@@ -14,6 +14,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var theme = "Dark"; public var light: Bool { theme == "Light" }
   // The terminal. Flat, because a saved file is laid over these defaults one key at a time.
   public var font = Settings.ownFont, fontSize = 13.0, lineHeight = 1.08, colors = "Nokto", cursor = "Block", blink = false, scrollback = 10, shell = "", optionKey = "Alt", copyOnSelect = false, bell = "Off", pasteWarning = true, closeWarning = true, newTab = "Project folder"
+  /// Colors you took over from Ghostty or iTerm2. `colors` is the name of the one in use.
+  public var looks: [Look] = []
   /// Shortcuts of your own, by the name in the menu. An empty one is off.
   public var keys: [String: String] = [:]
   /// The key that drops a terminal down over any app, with its place on the keyboard. Off until you choose one. And whether a click elsewhere puts it away, and how large you made it.
@@ -42,12 +44,12 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
 public final class Store {
   public let home: String; private let disk = DispatchQueue(label: "nokto.store", qos: .utility)
   struct Saved: Codable { var card: Card, more: Private }
-  public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? []; limits = Self.load(home + "/limits.json"); reports = Self.load(home + "/reports.json") ?? [:]; Tools.use(settings.added) }
+  public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? []; limits = Self.load(home + "/limits.json"); reports = Self.load(home + "/reports.json") ?? [:]; Tools.use(settings.added); Theme.own = settings.looks }
   /// Saved values on top of the defaults, so a new setting never loses the old ones.
   private static func settings(_ f: String) -> Settings { var was = Disk.json(f) ?? [:]; if was["look"] == nil, let s = was["see"] as? Int, [65, 75, 85].contains(s) { was["see"] = nil }; let d = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings()))) as? [String: Any] ?? [:], all = d.merging(was) { $1 }; return (try? JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: all))) ?? Settings() }
   private static func load<T: Decodable>(_ f: String) -> T? { FileManager.default.contents(atPath: f).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
   private func write(_ v: some Encodable, _ f: String) { guard let d = try? JSONEncoder().encode(v) else { return }; disk.async { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f), options: .atomic) } }
-  public var settings: Settings { didSet { if settings.added != oldValue.added { Tools.use(settings.added) }; if settings != oldValue { write(settings, home + "/settings.json") } } }
+  public var settings: Settings { didSet { if settings.looks != oldValue.looks { Theme.own = settings.looks }; if settings.added != oldValue.added { Tools.use(settings.added) }; if settings != oldValue { write(settings, home + "/settings.json") } } }
   public var tools: [ToolStatus] { didSet { write(tools, home + "/tools.json") } }
   public var limits: Limits? { didSet { if let l = limits, l != oldValue { write(l, home + "/limits.json") } } }
   /// What the other agents said last about your plan, by tool.

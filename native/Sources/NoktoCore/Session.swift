@@ -30,7 +30,7 @@ public struct Theme { public var background = RGB(0x000000), foreground = RGB(0x
     ("Catppuccin", Theme(ansi: [0x45475A, 0xF38BA8, 0xA6E3A1, 0xF9E2AF, 0x89B4FA, 0xF5C2E7, 0x94E2D5, 0xBAC2DE, 0x6C7086, 0xF38BA8, 0xA6E3A1, 0xF9E2AF, 0x89B4FA, 0xF5C2E7, 0x94E2D5, 0xA6ADC8], text: 0xCDD6F4)),
     ("Tokyo Night", Theme(ansi: [0x15161E, 0xF7768E, 0x9ECE6A, 0xE0AF68, 0x7AA2F7, 0xBB9AF7, 0x7DCFFF, 0xA9B1D6, 0x565F89, 0xF7768E, 0x9ECE6A, 0xE0AF68, 0x7AA2F7, 0xBB9AF7, 0x7DCFFF, 0xC0CAF5], text: 0xC0CAF5)),
   ]
-  public static func named(_ n: String) -> Theme { all.first { $0.name == n }?.theme ?? nokto }
+  public static func named(_ n: String) -> Theme { all.first { $0.name == n }?.theme ?? own.first { $0.name == n && $0.sound }?.theme(light: false) ?? nokto }
   init(ansi: [UInt32], text: UInt32) { self.init(ansi: ansi); foreground = RGB(text); cursor = RGB(text) }
 }
 public struct Mods: OptionSet { public let rawValue: UInt16; public init(rawValue: UInt16) { self.rawValue = rawValue }; public static let shift = Mods(rawValue: 1), ctrl = Mods(rawValue: 2), alt = Mods(rawValue: 4), cmd = Mods(rawValue: 8), caps = Mods(rawValue: 16) }

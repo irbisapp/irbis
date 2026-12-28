@@ -37,5 +37,5 @@ extension Theme {
     "Tokyo Night": Theme(bright: [0x343B58, 0xF52A65, 0x587539, 0x8C6C3E, 0x2E7DE9, 0x9854F1, 0x007197, 0xD4D4D4, 0x848CB5, 0xF52A65, 0x587539, 0x8C6C3E, 0x2E7DE9, 0x9854F1, 0x007197, 0xFFFFFF], text: 0x3760BF),
   ]
   init(bright a: [UInt32], text: UInt32) { self.init(ansi: a, text: text); background = RGB(0xE6E6E8) }
-  public static func named(_ n: String, light: Bool) -> Theme { light ? bright[n] ?? bright["Nokto"]! : named(n) }
+  public static func named(_ n: String, light: Bool) -> Theme { light ? bright[n] ?? own.first { $0.name == n && $0.sound }?.theme(light: true) ?? bright["Nokto"]! : named(n) }
 }

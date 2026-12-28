@@ -60,4 +60,14 @@ extension AppTests {
     XCTAssertEqual((o[5]["tabs"] as! [String]).count, 2, "the shortcuts are for the terminal in front"); XCTAssertEqual(o[5]["panes"] as? Int, 2); XCTAssertEqual(o[5]["finding"] as? Bool, true); XCTAssertEqual((o[6]["titles"] as! [String]).count, 1, "and not for the window behind it"); XCTAssertEqual(o[7]["shown"] as? Bool, false)
     XCTAssertEqual((o[8]["tabs"] as! [String]).count, 1); XCTAssertEqual(o[9]["shown"] as? Bool, false, "the last terminal is only put away"); XCTAssertEqual((o[9]["tabs"] as! [String]).count, 1); XCTAssertEqual((o[10]["titles"] as! [String]).count, 1); XCTAssertEqual((o[11]["titles"] as! [String]).count, 2); XCTAssertEqual(o[13]["listens"] as? Bool, false)
   }
+
+  // ---- the look of another terminal ----
+
+  func testTheLookOfGhosttyIsTakenOver() throws {
+    let s = { (o: [String: Any]) in o["settings"] as! [String: Any] }
+    let o = try run([prompt, ["cmd", ","], ["wait", 100], ["press", "Appearance"], ["settings"], ["press", "Take over the look of Ghostty"], ["wait", 100], ["settings"], ["update-state"], ["choose", "Colors", "Nokto"], ["settings"], ["choose", "Colors", "Ghostty"], ["settings"], ["key", "escape"], ["type", "printf '\\e[31mred\\n'"], ["key", "return"], ["until", "\nred"]], setup: { h in
+      for (n, t) in [("config", "theme = Mine\nfont-family = Menlo\nfont-size = 15\ncursor-style = underline\n"), ("themes/Mine", "palette = 1=#ff0011\nforeground = #eeeeee\n")] { let f = h + "/.config/ghostty/" + n; try FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try t.write(toFile: f, atomically: true, encoding: .utf8) } })
+    XCTAssertEqual(s(o[0])["font"] as? String, "Geist Mono"); XCTAssertEqual(s(o[1])["font"] as? String, "Menlo"); XCTAssertEqual(s(o[1])["fontSize"] as? Double, 15); XCTAssertEqual(s(o[1])["cursor"] as? String, "Underline"); XCTAssertEqual(s(o[1])["colors"] as? String, "Ghostty"); XCTAssertEqual(o[1]["style"] as? Int, 2); XCTAssertEqual(o[2]["toast"] as? String, "Nokto has Ghostty's colors and font now")
+    XCTAssertEqual(s(o[3])["colors"] as? String, "Nokto"); XCTAssertEqual(s(o[4])["colors"] as? String, "Ghostty", "it stays in the list")
+  }
 }

@@ -62,7 +62,8 @@ extension Shell {
     for p in SettingsSheet.Page.allCases { out.append(.init(title: "Settings: \(p.rawValue)", icon: p.icon) { [unowned self] in settings(p) }) }
     out.append(.init(title: store.settings.saver ? "Turn off Saver mode" : "Turn on Saver mode", detail: "Fewer agents, smaller budgets", icon: "gauge") { [unowned self] in change { $0.saver.toggle() }; say(store.settings.saver ? "Saver mode is on" : "Saver mode is off") })
     out.append(.init(title: store.settings.light ? "Dark mode" : "Light mode", detail: "How Nokto looks", icon: store.settings.light ? "moon" : "sun") { [unowned self] in change { $0.theme = $0.light ? "Dark" : "Light" } })
-    for t in Theme.all { out.append(.init(title: "Colors: \(t.name)", detail: t.name == store.settings.colors ? "In use" : "", icon: "type") { [unowned self] in change { $0.colors = t.name } }) }
+    for n in Theme.names { out.append(.init(title: "Colors: \(n)", detail: n == store.settings.colors ? "In use" : "", icon: "type") { [unowned self] in change { $0.colors = n } }) }
+    for n in otherLooks { out.append(.init(title: "Take over the look of \(n)", detail: "Its colors and font", icon: "type") { [unowned self] in takeLook(n) }) }
     return out + late
   }
   /// macOS adds items of its own to the menus. Only Nokto's are listed.
