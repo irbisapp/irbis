@@ -90,6 +90,8 @@ Start your web server and Nokto opens the page beside your terminal. **Compare**
 Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never call an agent, it is still a good place to work.
 
 - **Tabs, splits and search**, with your own font, colors and glass
+- **Agents you start by hand:** type `claude`, `codex` or another agent in a terminal, and the Agents list shows if it works or waits for you
+- **Icons in your prompt** work without installing a font, with the Nerd Fonts symbols built in
 - **Everything in <kbd>⌘</kbd> <kbd>P</kbd>:** commands, files, agents and settings
 - **Budgets:** set how many tokens a task may use, and Nokto pauses there and asks
 - **Redirect:** change an agent's direction while it works, or after
@@ -148,4 +150,4 @@ cd nokto/native
 
 ## License
 
-The code is [MIT](LICENSE). The Nokto name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Nokto. Ghostty's terminal engine (MIT), Sparkle (MIT), the Geist and Saira fonts (OFL) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.
+The code is [MIT](LICENSE). The Nokto name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Nokto. Ghostty's terminal engine (MIT), Sparkle (MIT), the Geist and Saira fonts (OFL), the Nerd Fonts symbols (MIT, and the licenses of their icon sets) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.
