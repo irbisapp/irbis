@@ -4,7 +4,7 @@ import Foundation
 /// `nokto browser` talks to the app through a private socket file. Nothing listens on the network.
 public final class Hub {
   public let path: String; private let fd: Int32, source: DispatchSourceRead, q = DispatchQueue(label: "nokto.hub", attributes: .concurrent)
-  public struct Ask: Codable { public var key: String, args: [String] }; public struct Reply: Codable { public var ok: Bool, text: String; public init(_ ok: Bool, _ text: String) { self.ok = ok; self.text = text } }
+  public struct Ask: Codable { public var key: String, args: [String], cwd: String? = nil }; public struct Reply: Codable { public var ok: Bool, text: String; public init(_ ok: Bool, _ text: String) { self.ok = ok; self.text = text } }
   public convenience init?(_ answer: @escaping (Ask) async -> Reply) { self.init(at: nil, most: 200_000) { d in guard let a = try? JSONDecoder().decode(Ask.self, from: d) else { return nil }; return (try? JSONEncoder().encode(await answer(a))) ?? Data() } }
   private let own: Bool
   /// A socket path has room for 103 letters. Where the wanted place is too long, or none is given, it goes into a new private folder.
@@ -30,13 +30,13 @@ public final class Hub {
     let c = socket(AF_UNIX, SOCK_STREAM, 0); guard c >= 0 else { return nil }; defer { close(c) }; var on: Int32 = 1; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, 4)
     guard var a = name(p), withUnsafePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(c, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }) == 0 else { return nil }; send(c, d); return line(c, 4_000_000)
   }
-  /// The other end: what runs when an agent types `nokto browser …`. Returns the exit code.
-  public static func client(_ args: [String]) -> Int32 {
+  /// The other end: what runs when an agent types `nokto browser …`, or `nokto tab …` in a terminal. Returns the exit code.
+  public static func client(_ args: [String], terminal: Bool = false) -> Int32 {
     func say(_ s: String, _ h: FileHandle) { try? h.write(contentsOf: Data((s + "\n").utf8)) }
-    if args.isEmpty || ["help", "-h", "--help"].contains(args[0]) { say(Browse.help, .standardOutput); return 0 }
-    let e = ProcessInfo.processInfo.environment; guard let p = e["NOKTO_BROWSER"], let k = e["NOKTO_BROWSER_KEY"] else { say("nokto browser works for agents that run inside Nokto.", .standardError); return 2 }
+    if args.isEmpty || ["help", "-h", "--help"].contains(args[0]) || (terminal && args.contains { ["-h", "--help"].contains($0) }) { say(terminal ? Order.help : Browse.help, .standardOutput); return 0 }
+    let e = ProcessInfo.processInfo.environment; let v = terminal ? "NOKTO_TERMINAL" : "NOKTO_BROWSER"; guard let p = e[v], let k = e[v + "_KEY"] else { say(terminal ? "nokto \(args[0]) works in the terminals of Nokto." : "nokto browser works for agents that run inside Nokto.", .standardError); return 2 }
     let c = socket(AF_UNIX, SOCK_STREAM, 0); guard c >= 0, var a = name(p), withUnsafePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(c, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }) == 0 else { say("Nokto is not answering.", .standardError); return 2 }; defer { close(c) }
-    send(c, (try? JSONEncoder().encode(Ask(key: k, args: args))) ?? Data()); guard let d = line(c, 4_000_000), let r = try? JSONDecoder().decode(Reply.self, from: d) else { say("Nokto closed the connection.", .standardError); return 2 }
+    send(c, (try? JSONEncoder().encode(Ask(key: k, args: args, cwd: FileManager.default.currentDirectoryPath))) ?? Data()); guard let d = line(c, 4_000_000), let r = try? JSONDecoder().decode(Reply.self, from: d) else { say("Nokto closed the connection.", .standardError); return 2 }
     say(r.text, r.ok ? .standardOutput : .standardError); return r.ok ? 0 : 1
   }
 }

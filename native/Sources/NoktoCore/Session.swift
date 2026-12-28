@@ -131,13 +131,22 @@ public final class Session {
   private func mark(_ m: String) {
     if m.hasPrefix("633;E;") { typed = String(m.dropFirst(6)); for x in Self.hex.all(typed) { typed = typed.replacingOccurrences(of: x[0]!, with: String(UnicodeScalar(UInt8(x[1]!, radix: 16)!))) }; typed = typed.replacingOccurrences(of: "\\\\", with: "\\"); return }
     if m.hasPrefix("7;file://") { let r = m.dropFirst(9); if let i = r.firstIndex(of: "/") { let p = String(r[i...]); folder = p.removingPercentEncoding ?? p } }
-    else if m == "133;C" { let b = Block(typed, folder); b.start = here(); blocks.append(b); typed = ""; DispatchQueue.main.async { [weak self] in self?.commandStarted?(b.command, b.cwd, b.at) } }
+    else if m.hasPrefix("133;A") { ready = true; return }
+    else if m == "133;C" { started += 1; let b = Block(typed, folder); b.start = here(); blocks.append(b); typed = ""; DispatchQueue.main.async { [weak self] in self?.commandStarted?(b.command, b.cwd, b.at) } }
     else if m.hasPrefix("133;D"), let b = blocks.last, b.end == nil { b.end = here(); let c = Int32(m.dropFirst(6)) ?? 0; b.exit = c; DispatchQueue.main.async { [weak self] in self?.commandEnded?(c) } } else { return }
     // `clear` or very long output can remove a start. The end still matters, and so does a command that is running.
     let last = blocks.last; blocks = blocks.filter { b in let keep = row(b.start) != nil || (b.end != nil ? row(b.end) != nil : b === last); if !keep { drop(b) }; return keep }; while blocks.count > 300 { drop(blocks.removeFirst()) }
     DispatchQueue.main.async { [weak self] in self?.shellChanged?() }
   }
   private func row(_ r: GhosttyTrackedGridRef?) -> Int? { guard let r else { return nil }; var c = GhosttyPointCoordinate(); return ghostty_tracked_grid_ref_point(r, GHOSTTY_POINT_TAG_SCREEN, &c) == GHOSTTY_SUCCESS ? Int(c.y) : nil }
+  /// The shell showed its first prompt, and how many commands it has started since.
+  private var ready = false, started = 0; public var prompted: Bool { locked { ready } }; public var commands: Int { locked { started } }
+  /// Nothing runs: the shell itself has the terminal. A shell without Nokto's marks tells less, so there only that counts.
+  public var idle: Bool { guard let p = pty else { return false }; return p.front == p.pid && lastCommand.map { $0.exit != nil } ?? true }
+  /// The last lines, as a program printed them.
+  public func tail(_ n: Int) -> String { locked {
+    var b = GhosttyTerminalScrollbar(); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &b)); let all = Int(b.total), l = text(max(0, all - n - Int(rowCount)), all).text.map { s in String(s.reversed().drop { $0 == " " }.reversed()) }
+    return Array(l.reversed().drop { $0.isEmpty }.prefix(n).reversed()).joined(separator: "\n") } }
   /// The folder the shell is in.
   public var cwd: String? { locked { folder } }
   /// The last command: what was typed and how it ended. No exit code while it still runs.

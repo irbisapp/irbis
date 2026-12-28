@@ -32,6 +32,13 @@ public struct Tab: Codable, Equatable { public var id: String, title: String, ro
 public struct Tabs: Codable, Equatable {
   public var list: [Tab], active: String, pane: String
   public init(list: [Tab], active: String, pane: String) { self.list = list; self.active = active; self.pane = pane }
+  /// The tab a terminal is in.
+  public func at(_ id: String) -> Int? { list.firstIndex { $0.root.leaves.contains { $0.id == id } } }
+  /// Takes one terminal away. Its neighbor gets the space, and an empty tab goes. The last tab is replaced by a new one.
+  public mutating func remove(_ id: String, or fresh: () -> Tab) {
+    guard let i = at(id) else { return }; if let r = list[i].root.map(id, { _ in nil }) { list[i].root = r; if pane == id { pane = r.leaves[0].id }; return }
+    let t = list.remove(at: i); if list.isEmpty { list = [fresh()] }; if t.id == active { let n = list[min(max(0, i - 1), list.count - 1)]; active = n.id; pane = n.root.leaves[0].id }
+  }
   /// False for a file that was damaged or edited by hand.
   var sound: Bool { let ids = list.flatMap { $0.root.leaves.map(\.id) }; return !list.isEmpty && Set(ids).count == ids.count && Set(list.map(\.id)).count == list.count && list.first { $0.id == active }?.root.leaves.contains { $0.id == pane } == true }
 }

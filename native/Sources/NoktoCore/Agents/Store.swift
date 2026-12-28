@@ -22,6 +22,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var serves: [String: String] = [:], served: [String: [String]] = [:], pages: [String: String] = [:], browserWidth = 640.0
   /// Your phone: off until you turn it on. Up to 0.1.3 this was `phone`, a yes to Tailscale. That is no yes to the relay, so it is not read.
   public var phoneOn = false
+  /// Agents in your terminals may open tabs and projects. A command they want to run there is asked every time.
+  public var agentTabs = true
   /// Agents you added, and the tools whose real run here ended with a proven fix.
   public var added: [Added] = [], passed: [String] = [], removed: [String] = []; public func experimental(_ tool: String) -> Bool { !Tools.tested.contains(tool) && !passed.contains(tool) }
   public static let ownFont = "Geist Mono", sizes = 8.0...32.0, lines = 1.0...1.8, scrollbacks = [2, 10, 50, 200]

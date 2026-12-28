@@ -194,6 +194,30 @@ final class RulesTests: XCTestCase {
     let w = { Guest.topic($0, "Claude Code") }; XCTAssertEqual(w("✳ Fix the cart total"), "Fix the cart total"); XCTAssertEqual(w("⠐ Añadir pruebas"), "Añadir pruebas"); for s in ["", "✳", "✳ Claude Code", "~/shop", "/Users/x", "me@mac:~", "claude"] { XCTAssertNil(w(s), s) }
     XCTAssertTrue(Guest.args(getpid()).count > 0); XCTAssertNil(Guest.find(group: 0))
   }
+  /// What `nokto tab`, `nokto run` and the others accept.
+  func testOrders() throws {
+    let o = { (a: [String]) in try? Order(a) }
+    XCTAssertEqual(o(["list"]), .list); XCTAssertEqual(o(["tab"]), .tab(folder: nil, run: nil)); XCTAssertEqual(o(["tab", "web", "--run", "npm run dev"]), .tab(folder: "web", run: "npm run dev")); XCTAssertEqual(o(["split"]), .split(down: false, folder: nil, run: nil)); XCTAssertEqual(o(["split", "down", "web"]), .split(down: true, folder: "web", run: nil))
+    XCTAssertEqual(o(["project", "../api", "--run", "claude 'fix it'"]), .project(folder: "../api", run: "claude 'fix it'")); XCTAssertEqual(o(["run", "t2", "npm test"]), .run(tab: "t2", command: "npm test")); XCTAssertEqual(o(["read", "t2"]), .read(tab: "t2", lines: 60)); XCTAssertEqual(o(["read", "t2", "9999"]), .read(tab: "t2", lines: 500)); XCTAssertEqual(o(["wait", "t12", "5"]), .wait(tab: "t12", seconds: 5)); XCTAssertEqual(o(["stop", "t1"]), .stop(tab: "t1")); XCTAssertEqual(o(["close", "t1"]), .close(tab: "t1"))
+    for a in [[], ["dance"], ["list", "all"], ["tab", "a", "b"], ["tab", "--run"], ["tab", "--run", "a", "--run", "b"], ["tab", "--force"], ["project"], ["run", "t2"], ["run", "t2", "npm", "test"], ["run", "2", "ls"], ["run", "t2", "ls", "--run", "x"], ["read", "t2", "-5"], ["read", "t2", "x"], ["close"], ["close", "all"], ["close", "t1; rm"]] { XCTAssertNil(o(a), "\(a)") }
+  }
+  /// What you see is what runs.
+  func testACommandIsWhatItLooksLike() throws {
+    for c in ["npm test", "echo 'Hello!!' && ls", "[ ! -f x ] && echo no", "a=1; [ $a != 2 ]", "echo \\!x", "grep -r 'é' .", "echo \"it's fine\""] { XCTAssertEqual(try Order.clean(c), c) }; XCTAssertEqual(try Order.clean("  ls \n"), "ls")
+    for c in ["", "  ", "ls\nrm -rf x", "ls\rrm", "a\tb", "echo \u{1b}[2J", "echo \u{202E}cod.exe", "l\u{200B}s", "ls\u{00A0}x", "ls \u{2028}x", "ls \u{3164}x", "echo \u{E000}", "!!", "echo !$", "sudo !!", "echo \"hi!there\"", "^old^new", "echo it\\'s !x", String(repeating: "a", count: 1001)] { XCTAssertThrowsError(try Order.clean(c), c.debugDescription) }
+    let r = { Order.risk($0, in: "/Users/x/shop") }; XCTAssertNil(r("npm run dev")); XCTAssertEqual(r("rm -rf ~/Documents && git push"), "Pushes to a remote. Deletes or moves files outside this folder"); XCTAssertEqual(r("sudo rm -rf /x"), "Deletes or moves files outside this folder. Affects your whole Mac"); XCTAssertEqual(r("npm install left-pad"), "Network install"); XCTAssertEqual(r("git stash"), "Changes your repository")
+    let d = try tempFolder(["web/a.txt": "x"]), real = Disk.real(d)!; XCTAssertEqual(try Order.folder("web", from: d), real + "/web"); XCTAssertEqual(try Order.folder("..", from: d + "/web"), real); XCTAssertEqual(try Order.folder("~", from: d), Disk.real(NSHomeDirectory())); for f in ["nowhere", "web/a.txt", "", "/nowhere"] where f != "" { XCTAssertThrowsError(try Order.folder(f, from: d)) }
+  }
+  /// Taking terminals away keeps a tab in front.
+  func testTabsLoseATerminal() {
+    let t = { (i: String) in Tab(id: "T" + i, title: i, root: .term(id: i, folder: nil)) }; var x = Tabs(list: [t("a"), t("b"), t("c")], active: "Tb", pane: "b"); x.list[1].root = .split(row: true, ratio: 0.5, a: .term(id: "b", folder: nil), b: .term(id: "d", folder: nil)); XCTAssertEqual(x.at("d"), 1); XCTAssertNil(x.at("z"))
+    x.remove("b") { t("n") }; XCTAssertEqual(x.pane, "d"); XCTAssertEqual(x.active, "Tb"); x.remove("d") { t("n") }; XCTAssertEqual(x.active, "Ta"); x.remove("c") { t("n") }; XCTAssertEqual(x.pane, "a"); x.remove("a") { t("n") }; XCTAssertEqual(x.pane, "n"); XCTAssertTrue(x.sound); x.remove("z") { t("q") }; XCTAssertEqual(x.pane, "n")
+  }
+  func testTheGuideForAgents() throws {
+    let d = try tempFolder(["agents/skills/other/SKILL.md": "x"]), g = Guide(claude: d + "/claude", agents: d + "/agents"), f = [d + "/claude/skills/nokto/SKILL.md", d + "/agents/skills/nokto/SKILL.md"]; XCTAssertFalse(g.on); try g.add(); XCTAssertTrue(g.on); try g.add(); for x in f { XCTAssertTrue(Disk.read(x)!.hasPrefix("---\nname: nokto\ndescription: ")) }
+    for v in Order.verbs.subtracting(["list", "run", "stop"]) { XCTAssertTrue(Guide.text.contains("nokto \(v)"), v) }; try g.remove(); XCTAssertFalse(g.on); XCTAssertFalse(Disk.has(d + "/agents/skills/nokto")); XCTAssertTrue(Disk.has(d + "/agents/skills/other/SKILL.md"))
+    try FileManager.default.createDirectory(atPath: d + "/claude/skills/nokto", withIntermediateDirectories: true); try "mine".write(toFile: f[0], atomically: true, encoding: .utf8); XCTAssertThrowsError(try g.add()); try g.remove(); XCTAssertEqual(Disk.read(f[0]), "mine", "a skill of yours is never touched"); XCTAssertFalse(Disk.has(f[1]))
+  }
   func testPulse() {
     var p = Pulse(); XCTAssertTrue(p.beat(output: true, yours: false)); XCTAssertFalse(p.working, "one redraw is not work"); _ = p.beat(output: true, yours: false); XCTAssertTrue(p.working); _ = p.beat(output: false, yours: false); _ = p.beat(output: false, yours: false); XCTAssertTrue(p.working, "a short pause is still work"); XCTAssertFalse(p.beat(output: false, yours: false)); XCTAssertFalse(p.working)
     for _ in 0..<5 { XCTAssertTrue(p.beat(output: true, yours: true)) }; XCTAssertFalse(p.working, "typing is not the agent's work")
