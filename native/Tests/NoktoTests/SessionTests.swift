@@ -47,6 +47,12 @@ final class SessionTests: XCTestCase {
     let s = Session(cols: 60, rows: 30); s.feed(shell + crash); XCTAssertEqual(s.lastCommand?.command, "node app.js"); XCTAssertNil(s.lastCommand?.exit); s.feed("\u{1b}]133;D;1\u{7}$ "); XCTAssertEqual(s.lastCommand?.exit, 1); XCTAssertEqual(s.cwd, "/tmp/my app")
     let e = s.spots(); XCTAssertEqual(e.count, 1); let i = e[0].item; XCTAssertEqual(i.command, "node app.js"); XCTAssertEqual(i.exitCode, 1); XCTAssertEqual(i.cwd, "/tmp/my app"); XCTAssertEqual(i.line, 4); XCTAssertTrue(i.log!.contains("Node.js v24")); XCTAssertFalse(i.log!.contains("$ node")); XCTAssertTrue(e[0].rows.lowerBound >= 1)
   }
+  /// What an agent reads from a tab: not the shell's welcome text, and after waiting only the last command.
+  func testTheLastLinesLeaveOutTheWelcome() {
+    let s = Session(cols: 60, rows: 12), run = { (c: String, out: String) in "\u{1b}]133;A\u{7}$ \u{1b}]633;E;\(c)\u{7}\(c)\r\n\u{1b}]133;C\u{7}\(out)\r\n\u{1b}]133;D;0\u{7}" }
+    s.feed("WELCOME\r\n"); XCTAssertEqual(s.tail(20), "WELCOME", "nothing ran yet"); s.feed(run("one", "first")); XCTAssertFalse(s.tail(20).contains("WELCOME")); XCTAssertTrue(s.tail(20).contains("first")); s.feed(run("two", "second"))
+    XCTAssertTrue(s.tail(20).contains("first")); let l = s.tail(20, last: true); XCTAssertFalse(l.contains("first"), l); XCTAssertTrue(l.contains("second")); s.feed(run("many", (0..<200).map { "line \($0)" }.joined(separator: "\r\n"))); XCTAssertEqual(s.tail(3, last: true), "line 197\nline 198\nline 199")
+  }
   func testMarksSplitAtEveryByteStillCount() { let whole = Array((shell + "hi\r\n\u{1b}]133;D;3\u{1b}\\").utf8); for cut in 1..<whole.count { let s = Session(cols: 60, rows: 10); Array(whole[..<cut]).withUnsafeBytes { s.feed($0) }; Array(whole[cut...]).withUnsafeBytes { s.feed($0) }; XCTAssertEqual(s.lastCommand?.exit, 3, "\(cut)"); XCTAssertEqual(s.lastCommand?.command, "node app.js"); XCTAssertTrue(s.allText.contains("hi")) } }
   func testCommandsSurviveClearScrollAndResize() {
     var s = Session(cols: 60, rows: 12); s.feed(shell + "\u{1b}[H\u{1b}[2J\u{1b}[3J" + crash + "\u{1b}]133;D;1\u{7}$ "); XCTAssertEqual(s.spots().first?.item.command, "node app.js", "clear")

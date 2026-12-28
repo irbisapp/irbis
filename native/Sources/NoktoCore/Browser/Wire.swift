@@ -31,11 +31,13 @@ public final class Hub {
     guard var a = name(p), withUnsafePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(c, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }) == 0 else { return nil }; send(c, d); return line(c, 4_000_000)
   }
   /// The other end: what runs when an agent types `nokto browser …`, or `nokto tab …` in a terminal. Returns the exit code.
+  /// An agent in a sandbox, such as Codex, may not reach Nokto until you say so. Then it has to ask you, and not think that Nokto is broken.
+  static func unreachable(_ e: Int32) -> String { [EPERM, EACCES].contains(e) ? "Your sandbox does not let you reach Nokto. Ask the user to let this command run outside the sandbox." : "Nokto is not answering." }
   public static func client(_ args: [String], terminal: Bool = false) -> Int32 {
     func say(_ s: String, _ h: FileHandle) { try? h.write(contentsOf: Data((s + "\n").utf8)) }
     if args.isEmpty || ["help", "-h", "--help"].contains(args[0]) || (terminal && args.contains { ["-h", "--help"].contains($0) }) { say(terminal ? Order.help : Browse.help, .standardOutput); return 0 }
     let e = ProcessInfo.processInfo.environment; let v = terminal ? "NOKTO_TERMINAL" : "NOKTO_BROWSER"; guard let p = e[v], let k = e[v + "_KEY"] else { say(terminal ? "nokto \(args[0]) works in the terminals of Nokto." : "nokto browser works for agents that run inside Nokto.", .standardError); return 2 }
-    let c = socket(AF_UNIX, SOCK_STREAM, 0); guard c >= 0, var a = name(p), withUnsafePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(c, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }) == 0 else { say("Nokto is not answering.", .standardError); return 2 }; defer { close(c) }
+    let c = socket(AF_UNIX, SOCK_STREAM, 0); guard c >= 0, var a = name(p), withUnsafePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(c, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }) == 0 else { say(Self.unreachable(errno), .standardError); return 2 }; defer { close(c) }
     send(c, (try? JSONEncoder().encode(Ask(key: k, args: args, cwd: FileManager.default.currentDirectoryPath))) ?? Data()); guard let d = line(c, 4_000_000), let r = try? JSONDecoder().decode(Reply.self, from: d) else { say("Nokto closed the connection.", .standardError); return 2 }
     say(r.text, r.ok ? .standardOutput : .standardError); return r.ok ? 0 : 1
   }

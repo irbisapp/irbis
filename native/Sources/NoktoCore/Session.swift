@@ -143,9 +143,9 @@ public final class Session {
   private var ready = false, started = 0; public var prompted: Bool { locked { ready } }; public var commands: Int { locked { started } }
   /// Nothing runs: the shell itself has the terminal. A shell without Nokto's marks tells less, so there only that counts.
   public var idle: Bool { guard let p = pty else { return false }; return p.front == p.pid && lastCommand.map { $0.exit != nil } ?? true }
-  /// The last lines, as a program printed them.
-  public func tail(_ n: Int) -> String { locked {
-    var b = GhosttyTerminalScrollbar(); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &b)); let all = Int(b.total), l = text(max(0, all - n - Int(rowCount)), all).text.map { s in String(s.reversed().drop { $0 == " " }.reversed()) }
+  /// The last lines, as a program printed them. What the shell says when it opens is left out once something ran, and `last` begins at the last command.
+  public func tail(_ n: Int, last: Bool = false) -> String { locked {
+    var b = GhosttyTerminalScrollbar(); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &b)); let all = Int(b.total), l = text(max(0, all - n - Int(rowCount), (last ? blocks.last : blocks.first).flatMap { row($0.start) } ?? 0), all).text.map { s in String(s.reversed().drop { $0 == " " }.reversed()) }
     return Array(l.reversed().drop { $0.isEmpty }.prefix(n).reversed()).joined(separator: "\n") } }
   /// The folder the shell is in.
   public var cwd: String? { locked { folder } }

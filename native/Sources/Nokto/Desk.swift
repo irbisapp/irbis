@@ -100,9 +100,9 @@ import NoktoCore
   }
   private func wait(_ id: String, _ t: String, _ seconds: Int) async throws -> (Bool, String) {
     let end = Date().addingTimeInterval(Double(seconds)); while let s = deck.terms[id]?.session, !s.idle, Date() < end { try? await Task.sleep(nanoseconds: 100_000_000) }
-    guard let s = deck.terms[id]?.session else { return (false, "\(t) was closed.") }; guard s.idle else { return (false, "Still running after \(seconds) seconds.\n\(s.tail(20))") }
+    guard let s = deck.terms[id]?.session else { return (false, "\(t) was closed.") }; guard s.idle else { return (false, "Still running after \(seconds) seconds.\n\(s.tail(20, last: true))") }
     guard let c = s.lastCommand else { return (true, s.prompted ? "Nothing ran in \(t) yet." : "It ended. This shell does not tell Nokto the exit code.\n\(s.tail(20))") }
-    return (c.exit == 0, "Ended with exit code \(c.exit ?? 0).\n\(s.tail(20))")
+    return (c.exit == 0, "Ended with exit code \(c.exit ?? 0).\n\(s.tail(20, last: true))")
   }
 }
 
