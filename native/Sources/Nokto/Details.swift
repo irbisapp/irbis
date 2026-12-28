@@ -270,6 +270,7 @@ final class Details: Pane {
   private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page, head: Head; private let store: Store, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
   private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], steps: [LogStep] = [], folds: [String: Bool] = [:], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
   /// The note you are writing, and those on your own files. The agents in your terminals can get them, or a new one.
+  var ship: (String) -> Void = { _ in }, see: (String) -> Void = { _ in }
   private var writing: Remark?, loose: (project: String, list: [Remark])?; var visitors: () -> [AgentList.Visitor] = { [] }, hand: (String, String) -> Bool = { _, _ in false }, begin: (String) async -> Bool = { _ in false }
   var close: () -> Void = {}, toast: (String, Bool) -> Void = { _, _ in }, go: (What) -> Void = { _ in }, decided: (String) -> Void = { _ in }, tryIt: (String, Bool) -> Void = { _, _ in }, wide: () -> Void = {}
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close details") { [weak self] in self?.close() }
@@ -430,12 +431,14 @@ final class Details: Pane {
     case .done:
       if c.kind == .explain { return [Button("Done", .main) { [unowned self] in act { [unowned self] in try await m.toss(id); decided(id) } }, again] }
       if c.conflicts != nil { return [Button("Resolve with an agent", .main) { [unowned self] in act { [unowned self] in let n = try await m.resolve(id); go(.agent(n.id)) } }, again, toss] }
-      return (c.files.isEmpty ? [] : [Button("Keep", .main) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty ? [] : seeing(c)) + [again, toss]
+      return (c.files.isEmpty ? [] : [Button("Keep", .main) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty || project?.hosted != true ? [] : [out(c)]) + (c.files.isEmpty ? [] : seeing(c)) + [again, toss]
     case .failed: let retry = { (l: Button.Look) in Button("Retry", l) { [unowned self] in act { try await m.retry(id) } } }; let back = (c.failure?.kind == .interrupted || c.failure?.kind == .limit) && c.session != nil
       return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + other(c, c.failure?.kind == .limit) + [again, toss]
-    case .kept: return [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]
-    case .tossed: return c.files.isEmpty && c.kind != .explain ? [] : [Button("Bring back") { [unowned self] in act { try await m.bringBack(id) } }] }
+    case .kept: return (c.pull != nil ? [out(c)] : c.commit == nil ? [Button("Commit", .main) { [unowned self] in ship(id) }] : []) + [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]
+    case .tossed: return (c.pull != nil ? [out(c)] : []) + (c.files.isEmpty && c.kind != .explain ? [] : [Button("Bring back") { [unowned self] in act { try await m.bringBack(id) } }]) }
   }
+  /// The pull request it is in, or a new one.
+  private func out(_ c: Card) -> Button { let b = Button(c.pull == nil ? "Pull request" : "See pull request") { [unowned self] in if let u = c.pull { see(u) } else { ship(c.id) } }; b.toolTip = c.pull ?? "Pushes this change by itself. Your folder stays as it is."; return b }
   /// Other models that a Claude limit does not stop. None are offered when none are set up.
   private func others(_ c: Card) -> [Model] { store.tools.filter(\.signedIn).flatMap(\.models).filter { $0.maker != c.model.maker || $0.via != c.model.via } }
   private func other(_ c: Card, _ on: Bool) -> [Button] { on && !others(c).isEmpty ? [Button("Other model") { [unowned self] in let m = NSMenu(); for (n, x) in others(c).enumerated() { let i = NSMenuItem(title: x.name, action: #selector(moved(_:)), keyEquivalent: ""); i.target = self; i.tag = n; i.image = T.logo(x); m.addItem(i) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }] : [] }

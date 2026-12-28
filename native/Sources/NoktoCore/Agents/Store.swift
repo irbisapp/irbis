@@ -22,6 +22,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var quick = "", quickCode: Int? = nil, quickHides = true, quickSize: [Double]? = nil
   /// What Nokto opens with, and when you were last in each project.
   public var opens = "Home", visited: [String: Double] = [:]
+  /// What the Commit panel did last after the commit, and offers first the next time.
+  public var after = Ship.Goal.commit.rawValue
   /// A fixed model instead of the last one you used, your own check command per project, and whether finished commands are remembered.
   public var defaultModel: String? = nil, checks: [String: String] = [:], history = true
     /// How each project's web server is started, when Nokto cannot tell, the ones you said yes to, and the page you looked at last.

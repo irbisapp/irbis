@@ -481,3 +481,10 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     _ = g.wait(timeout: .now() + 6); store.flush() }
 }
 enum LoginHome { static let path = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory() }
+
+extension Manager {
+  /// What you made of a change. One that went out without your folder is settled, and can come back like any other.
+  public func shipped(_ id: String, commit: String?, pull: String?) async { guard let a = agents[id] else { return }; set(a) { $0.commit = commit ?? $0.commit; $0.pull = pull ?? $0.pull }; if a.card.state == .done { try? await toss(id) } }
+  /// The change of a finished agent as it is on disk, and where a copy for its commit may stand. Nil while it still works.
+  public func parcel(_ id: String) -> (patch: String, dir: String, home: String)? { guard let a = agents[id], a.card.state == .done, !a.busy, !a.card.files.isEmpty else { return nil }; return (store.folder(id) + "/change.patch", store.worktrees + "/" + id + "-ship", store.worktrees) }
+}

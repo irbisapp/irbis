@@ -48,7 +48,7 @@ final class Palette: Pane {
 }
 extension Shell {
   func togglePalette() {
-    if palette != nil { return closePalette() }; closeTalks(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = project?.path
+    if palette != nil { return closePalette() }; closeShip(); closeTalks(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = project?.path
     let p = Palette(entries(), load: { dir.map { Project.files($0) } ?? [] }, last: { [unowned self] q in .init(title: "Search conversations for \(q)", icon: "search") { [unowned self] in toggleTalks(q) } }) { [unowned self] f in open(.file(f)) }; p.frame = bounds; p.close = { [unowned self] in closePalette() }; palette = p; addSubview(p); p.appear(); p.begin()
   }
   /// The agents that wait for you, everything in the menu bar, then places and settings.
@@ -57,7 +57,7 @@ extension Shell {
     for id in agents.listed { if let c = agents.cards[id] { let e = Palette.Entry(title: c.request, detail: c.look.1, picture: T.logo(c.model)) { [unowned self] in if side.isHidden { toggleSide() }; side.show(.agents); open(.agent(id)) }; if c.state == .needsMe || c.state == .done { out.append(e) } else { late.append(e) } } }
     let delegate = NSApp.delegate as? App; let first = ["Agents", "Terminal", "View", "File", "Nokto", "Edit"], place = { (m: NSMenuItem) in first.firstIndex(of: m.submenu?.title ?? "") ?? 9 }
     for m in (NSApp.mainMenu?.items ?? []).sorted(by: { place($0) < place($1) }) { for i in m.submenu?.items ?? [] { guard let a = i.action, !i.isHidden, ![#selector(App.jump(_:)), #selector(App.palette(_:)), #selector(NSApplication.orderFrontCharacterPalette(_:))].contains(a), Self.ours.contains(i.title), delegate?.validateMenuItem(i) != false else { continue }
-      out.append(.init(title: i.title.replacingOccurrences(of: "…", with: ""), detail: m.submenu!.title == "Nokto" ? "" : m.submenu!.title, keys: Shortcuts.combo(i)?.caps ?? [], icon: ["Agents": "bot", "Terminal": "square-terminal", "View": "panel-left", "File": "folder"][m.submenu!.title] ?? "command") { [weak i] in guard let i else { return }; NSApp.sendAction(a, to: i.target, from: i) }) } }
+      out.append(.init(title: i.title.replacingOccurrences(of: "…", with: ""), detail: m.submenu!.title == "Nokto" ? "" : m.submenu!.title, keys: Shortcuts.combo(i)?.caps ?? [], icon: ["Agents": "bot", "Terminal": "square-terminal", "View": "panel-left", "File": i.title == "Commit…" ? "git-commit-horizontal" : "folder"][m.submenu!.title] ?? "command") { [weak i] in guard let i else { return }; NSApp.sendAction(a, to: i.target, from: i) }) } }
     for p in deck.rooms where p != deck.front { out.append(.init(title: "Go to \(Self.called(p))", detail: (p as NSString).abbreviatingWithTildeInPath, icon: "folder-open") { [unowned self] in turn(to: p) }) }
     for p in store.settings.projects where p != project?.path && !deck.rooms.contains(p) { out.append(.init(title: "Open \((p as NSString).lastPathComponent)", detail: (p as NSString).abbreviatingWithTildeInPath, icon: "folder") { [unowned self] in open(p) }) }
     for p in SettingsSheet.Page.allCases { out.append(.init(title: "Settings: \(p.rawValue)", icon: p.icon) { [unowned self] in settings(p) }) }

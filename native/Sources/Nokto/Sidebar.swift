@@ -47,8 +47,9 @@ final class Side: Pane {
   let tree = Tree(), agents: AgentList; private var project: Project?; var toast: (String, Bool) -> Void = { _, _ in }
   private(set) var view = View.files; private lazy var a = Button("Agents", .ghost) { [weak self] in self?.show(.agents) }; private lazy var f = Button("Files", .ghost) { [weak self] in self?.show(.files) }
   private lazy var setUp = Button("Set up git here") { [weak self] in self?.askGit() }
+  private lazy var commit = Button("Commit", .ghost, picture: T.icon("git-commit-horizontal", T.dim)) { [weak self] in self?.ship() }; var ship: () -> Void = {}
   private static let why = T.str("Agents need a git repository, so your files stay safe while they work.", T.ui(), T.dim, wrap: true)
-  init(_ m: Manager) { agents = AgentList(m); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [a, f, tree, agents, setUp].forEach(addSubview); setUp.isHidden = true; tree.clipsToBounds = true; agents.clipsToBounds = true; tree.bottom = 8; agents.bottom = 8; setAccessibilityElement(true); setAccessibilityRole(.group); show(.files) }
+  init(_ m: Manager) { agents = AgentList(m); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [a, f, tree, agents, setUp, commit].forEach(addSubview); setUp.isHidden = true; commit.isHidden = true; tree.clipsToBounds = true; agents.clipsToBounds = true; tree.bottom = 8; agents.bottom = 8; setAccessibilityElement(true); setAccessibilityRole(.group); show(.files) }
   required init?(coder: NSCoder) { fatalError() }
   var list: Rows { view == .files ? tree : agents }
   func show(_ v: View) {
@@ -66,7 +67,7 @@ final class Side: Pane {
   var foot: CGFloat = 0 { didSet { if foot != oldValue { place(); needsDisplay = true } } }
   private var noGit: Bool { project.map { $0.ready && $0.git == nil } ?? false }
   private func place() {
-    let w = bounds.width, H = bounds.height - foot, ask = noGit && view == .files; a.frame = NSRect(x: 8, y: 8, width: a.wanted.width, height: 24); f.frame = NSRect(x: a.frame.maxX + 2, y: 8, width: f.wanted.width, height: 24); setUp.isHidden = !ask
+    let w = bounds.width, H = bounds.height - foot, ask = noGit && view == .files; a.frame = NSRect(x: 8, y: 8, width: a.wanted.width, height: 24); f.frame = NSRect(x: a.frame.maxX + 2, y: 8, width: f.wanted.width, height: 24); setUp.isHidden = !ask; let c = commit.wanted; commit.isHidden = view != .files || project?.git == nil || project?.status.isEmpty != false || w - 8 - c.width < f.frame.maxX + 4; commit.frame = NSRect(x: w - 8 - c.width, y: 8, width: c.width, height: 24)
     let r = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40)); agents.frame = r; tree.frame = NSRect(x: 0, y: 40, width: w, height: max(0, r.height - (ask ? 124 : 0))); let s = setUp.wanted; setUp.frame = NSRect(x: 6, y: H - 40, width: s.width, height: s.height)
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place(); needsDisplay = true }

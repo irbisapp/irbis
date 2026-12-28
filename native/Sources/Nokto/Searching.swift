@@ -48,7 +48,7 @@ final class TalkSearch: Pane {
 }
 extension Shell {
   func toggleTalks(_ q: String = "") {
-    if talks != nil { return closeTalks() }; closePalette(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let t = Talks(base.homes, skip: store.home), v = TalkSearch(t)
+    if talks != nil { return closeTalks() }; closeShip(); closePalette(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let t = Talks(base.homes, skip: store.home), v = TalkSearch(t)
     v.frame = bounds; v.close = { [unowned self] in closeTalks() }; v.go = { [unowned self] in goOn($0) }; talks = v; search = t; addSubview(v); v.appear(); v.begin(q)
   }
   /// What was read is forgotten with it.
