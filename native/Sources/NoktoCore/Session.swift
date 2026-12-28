@@ -63,6 +63,9 @@ public final class Session {
       guard let me else { return }; let s = Unmanaged<Session>.fromOpaque(me).takeUnretainedValue(); var g = GhosttyString(); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_TITLE, &g))
       let v = g.ptr.map { String(decoding: UnsafeBufferPointer(start: $0, count: g.len), as: UTF8.self) } ?? ""; DispatchQueue.main.async { s.titleChanged?(v) }
     }
+    // A program asks if the terminal is light or dark. One that wants to hear of a change is told in `apply`.
+    let scheme: GhosttyTerminalColorSchemeFn = { _, me, out in guard let me, let out else { return false }; out.pointee = Unmanaged<Session>.fromOpaque(me).takeUnretainedValue().light ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK; return true }
+    check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, unsafeBitCast(scheme, to: UnsafeRawPointer.self)))
     let ring: GhosttyTerminalBellFn = { _, me in if let me { Unmanaged<Session>.fromOpaque(me).takeUnretainedValue().ring() } }
     check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_BELL, unsafeBitCast(ring, to: UnsafeRawPointer.self)))
     check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(reply, to: UnsafeRawPointer.self))); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(hold, to: UnsafeRawPointer.self))); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, unsafeBitCast(title, to: UnsafeRawPointer.self)))
@@ -74,11 +77,11 @@ public final class Session {
     var pal = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256); pal.withUnsafeMutableBytes { check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, $0.baseAddress!)) }
     for (i, c) in theme.ansi.enumerated() { pal[i] = c.c }; pal.withUnsafeBytes { check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, $0.baseAddress!)) }
   }
-  private var shape = ""
+  private var shape = "", light = false
   /// Your settings, also for a terminal that is already open. A program that chose its own cursor keeps it.
   public func apply(_ s: Settings) {
     locked {
-      paint(Theme.named(s.colors), s.scrollbackBytes); optionIsAlt = s.optionKey != "Characters"; let k = "\(s.cursor) \(s.blink)"; guard k != shape else { return }; shape = k
+      paint(Theme.named(s.colors, light: s.light), s.scrollbackBytes); if s.light != light { light = s.light; if modeNow(2031) { pty?.write(Data("\u{1b}[?997;\(light ? 2 : 1)n".utf8)) } }; optionIsAlt = s.optionKey != "Characters"; let k = "\(s.cursor) \(s.blink)"; guard k != shape else { return }; shape = k
       var style = s.cursor == "Bar" ? GHOSTTY_CURSOR_STYLE_BAR : s.cursor == "Underline" ? GHOSTTY_CURSOR_STYLE_UNDERLINE : GHOSTTY_CURSOR_STYLE_BLOCK, blink = s.blink
       check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &style)); check(ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink))
       var screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY; check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen)); if screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY { let b = Array("\u{1b}[0 q".utf8); b.withUnsafeBytes { ghostty_terminal_vt_write(t, $0.baseAddress!.assumingMemoryBound(to: UInt8.self), b.count) } }

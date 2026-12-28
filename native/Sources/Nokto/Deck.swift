@@ -37,7 +37,7 @@ import NoktoCore
 
   /// Restored tabs start their shell when they are first shown.
   private func make(_ id: String, _ folder: String?, _ r: NSRect) {
-    let set = store.settings, s = Session(cols: 80, rows: 24, theme: .named(set.colors), scrollbackBytes: set.scrollbackBytes); s.apply(set); let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
+    let set = store.settings, s = Session(cols: 80, rows: 24, theme: .named(set.colors, light: set.light), scrollbackBytes: set.scrollbackBytes); s.apply(set); let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
     let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
     v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } }
     v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }

@@ -10,6 +10,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var updates = true
   /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.
   public var budget = 2_000_000, saver = false, notify = true, muted: [String] = [], windows: [String: Int] = [:]; public init() {}
+  /// Dark, as Nokto always was, or Light.
+  public var theme = "Dark"; public var light: Bool { theme == "Light" }
   // The terminal. Flat, because a saved file is laid over these defaults one key at a time.
   public var font = Settings.ownFont, fontSize = 13.0, lineHeight = 1.08, colors = "Nokto", cursor = "Block", blink = false, scrollback = 10, shell = "", optionKey = "Alt", copyOnSelect = false, bell = "Off", pasteWarning = true, closeWarning = true, newTab = "Project folder"
   /// What Nokto opens with, and when you were last in each project.
