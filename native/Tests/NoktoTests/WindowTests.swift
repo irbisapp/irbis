@@ -59,5 +59,12 @@ extension AppTests {
       let b = try run([prompt, ["wait", 1500], ["state"]], agent: true, env: env.merging(["NOKTO_PROJECT": end == "quit" ? shop : ""]) { $1 }), l = b.last!["cards"] as! [[String: Any]]; XCTAssertTrue(l.contains { $0["state"] as? String == state }, "\(end): \(l)"); try? FileManager.default.removeItem(atPath: house + "/data")
     }
   }
+  /// The very first time the request may be written before Nokto has found an agent. It starts as soon as there is one.
+  func testARequestWaitsForTheFirstModels() throws {
+    let gate = NSTemporaryDirectory() + "nokto-gate-" + UUID().uuidString; addTeardownBlock { try? FileManager.default.removeItem(atPath: gate) }
+    let o = try run([prompt, ["cmd", "k"], ["file-row", "notes.txt"], ["type", "Go [write a.txt a]"], ["menu"], ["key", "return"], ["wait", 300], ["state"], ["write", gate, ""], ["card", "Done, not verified"], ["state"]], agent: true, env: ["NOKTO_FAKE_GATE": gate], setup: shop)
+    XCTAssertEqual(o[0]["text"] as? [String], [], "no model is known yet"); XCTAssertEqual(o[1]["point"] as? Bool, true); XCTAssertEqual((o[1]["cards"] as! [Any]).count, 0)
+    let c = o[2]["cards"] as! [[String: Any]]; XCTAssertEqual(c.count, 1, "sent once"); XCTAssertEqual(o[2]["point"] as? Bool, false); XCTAssertTrue("\(c)".contains("Go [write a.txt a]"), "\(c)")
+  }
   func testEveryLogoIsOneInk() throws { for look in ["Dark", "Light"] { let o = try run([prompt, ["inks"]], look: look); XCTAssertGreaterThan(o[0]["seen"] as! Int, 170); XCTAssertEqual(o[0]["bad"] as? [String], []) } }
 }

@@ -18,7 +18,9 @@ final class Point: Pane {
   private func track(_ p: NSPoint) { next = p; guard !probing else { return }; probing = true; Task { while let q = next { next = nil; if let i = await aim(q), picks.isEmpty || say != nil { hot = i; mark() } }; probing = false } }
   private var targets: [Target]; private(set) var hot = -1, picks: [Int] = []; private let shade = CAShapeLayer(), marked = CAShapeLayer(), brackets = CAShapeLayer(), hint = Hint(); private var say: Say?
   var sayFrame: NSRect? { say?.frame }
-  var close: () -> Void = {}, start: (String, [Item], Model, NSRect) -> Void = { _, _, _, _ in }; private let models: [Model], recents: [String], wanted: String?, none: String?
+  var close: () -> Void = {}, start: (String, [Item], Model, NSRect) -> Void = { _, _, _, _ in }; private var models: [Model], none: String?; private let recents: [String], wanted: String?
+  /// The first time, the box may be open before your agents are found.
+  func know(_ m: [Model], none x: String?) { guard models.isEmpty else { return }; models = m; none = x; say?.know(m, wanted: wanted, none: x) }
   static func path(_ r: NSRect) -> CGPath {
     let p = CGMutablePath(), k = min(10, r.height * 0.4), q = r.insetBy(dx: 0.75, dy: 0.75)
     for (x, y, dx, dy) in [(q.minX, q.minY, k, k), (q.maxX, q.minY, -k, k), (q.minX, q.maxY, k, -k), (q.maxX, q.maxY, -k, -k)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] { p.move(to: CGPoint(x: x, y: y + dy)); p.addLine(to: CGPoint(x: x, y: y)); p.addLine(to: CGPoint(x: x + dx, y: y)) }; return p
@@ -96,12 +98,12 @@ final class Hint: Pane {
 }
 /// The request box: what you picked, what should happen, who does it, and three quick ideas.
 final class Say: Pane {
-  private let input = Field("What should happen?", size: 15, label: "Request"), models: [Model], recents: [String], none: String?; private var ideas: [Button] = [], names: [String] = [], n = 0, idea = 0, recent = -1, context = ""
+  private let input = Field("What should happen?", size: 15, label: "Request"), recents: [String]; private var models: [Model], none: String?, eager = false; private var ideas: [Button] = [], names: [String] = [], n = 0, idea = 0, recent = -1, context = ""
   private lazy var who = Button("", .ghost) { [weak self] in self?.menuUp() }; private lazy var enter = Button("", .ghost, picture: T.icon("corner-down-left", T.dim), label: "Start") { [weak self] in self?.send() }
   var experimental: (String) -> Bool = { _ in false }, go: (String, Model) -> Void = { _, _ in }, leave: () -> Void = {}, move: (UInt16) -> Void = { _ in }, add: () -> Void = {}
   init(models m: [Model], recents r: [String], wanted: String?, none x: String?) {
     models = m; recents = r; none = x; super.init(); fill = T.float; layer?.cornerRadius = 10; layer?.shadowOpacity = 0.5; layer?.shadowRadius = 18; layer?.shadowOffset = CGSize(width: 0, height: 6); n = m.firstIndex { $0.key == wanted } ?? 0; [input, who, enter].forEach(addSubview); who.isHidden = m.isEmpty; model()
-    input.typed = { [unowned self] in recent = -1; light(typing ? -1 : 0) }
+    input.typed = { [unowned self] in recent = -1; eager = false; light(typing ? -1 : 0) }
     input.key = { [unowned self] s, f in
       let shift = f.contains(.shift)
       switch s { case #selector(insertNewline(_:)): if shift { add() } else { send() }; return true
@@ -120,8 +122,10 @@ final class Say: Pane {
   private func put(_ s: String) { input.stringValue = s; input.currentEditor()?.selectedRange = NSRange(location: s.utf16.count, length: 0) }
   private func model() { guard models.indices.contains(n) else { return }; who.picture = T.logo(models[n]); who.toolTip = "Tab picks the next model"; who.setAccessibilityLabel("Model: \(models[n].name)"); place() }
   /// The highlighted idea, or else what you typed.
-  private func send() { let t = names.indices.contains(idea) ? names[idea] : words; if !models.isEmpty, !t.isEmpty, enter.enabled { enter.enabled = false; go(t, models[n]) } }
+  private func send() { let t = names.indices.contains(idea) ? names[idea] : words; if models.isEmpty { eager = none == nil && !t.isEmpty; return }; if !t.isEmpty, enter.enabled { enter.enabled = false; go(t, models[n]) } }
   func choose(_ name: String) -> Bool { guard let i = models.firstIndex(where: { $0.name == name }) else { return false }; n = i; model(); return true }
+  /// Return before the models were there counts as soon as they are.
+  func know(_ m: [Model], wanted: String?, none x: String?) { models = m; none = x; n = m.firstIndex { $0.key == wanted } ?? 0; who.isHidden = m.isEmpty; model(); place(); if eager { eager = false; send() } }
   /// The menu in words, for the driver.
   func lines(_ m: NSMenu? = nil, _ d: String = "") -> [String] {
     var out: [String] = []; for i in (m ?? menu()).items where !i.isSeparatorItem { var t = d + i.title; if i.image != nil { t += " [logo]" }; if i.state == .on { t += " [on]" }; out.append(t); if let s = i.submenu { out += lines(s, d + "  ") } }; return out

@@ -70,6 +70,8 @@ func json(_ o: Any) -> Data { ((try? JSONSerialization.data(withJSONObject: o)) 
 final class Fake: AgentTool {
   let id = "fake", name = "Fake agent", script: String; init(script: String) { self.script = script }
   func detect() -> ToolStatus {
+    // Holds the answer back until a test lets it go, like tools that take their time.
+    if let f = ProcessInfo.processInfo.environment["NOKTO_FAKE_GATE"] { let end = Date().addingTimeInterval(25); while !FileManager.default.fileExists(atPath: f), Date() < end { usleep(20_000) } }
     let m = [("claude-test-1", "Claude Test 1", nil), ("gpt-test-2", "GPT Test 2", nil), ("deepseek/deepseek-test", "DeepSeek Test", "OpenCode"), ("mystery-9", "Mystery 9", nil)] as [(String, String, String?)]
     return ToolStatus(id: id, name: name, signedIn: true, models: m.map { Model(tool: id, id: $0.0, name: $0.1, via: $0.2) }, at: Date().timeIntervalSince1970)
   }
