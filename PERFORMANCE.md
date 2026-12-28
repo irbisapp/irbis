@@ -33,6 +33,27 @@ Measured on a MacBook with an Apple M3 Pro and 18 GB, macOS 27.3, on battery, 20
 - Typing delay, from key to screen, was not compared.
 - "Answer to a program" is the time until a cursor position question comes back. It does not include drawing.
 
+## Nokto 0.3.0, 2026-12-28
+
+Only Nokto was measured again, with the same script and on the same Mac, on battery. Medians of 4 rounds. A fifth round ran during a macOS storage scan and does not count.
+
+| | Nokto 0.3.0 | Nokto 0.1.6, the day before |
+| --- | --- | --- |
+| Window, s | 0.27 | 0.18 |
+| Prompt ready, s | 0.22 | 0.14 |
+| Memory idle, MB | 39 | 38 |
+| Memory peak while printing, MB | 81 | 76 |
+| Idle CPU, % | 0.1 | 0.1 |
+| Full-screen color, MB/s | 94 | 95 |
+| Plain text, MB/s | 125 | 124 |
+| Colored text, MB/s | 142 | 147 |
+| Other languages, MB/s | 148 | 146 |
+| Answer to a program, ms | 0.23 | 0.25 |
+| App size on disk, MB | 13 | not measured, 13 with 0.2.0 |
+
+- Opening took longer that day, so both versions were started in turns, 10 times each: prompt ready in 0.234 s with 0.3.0 and 0.229 s with 0.1.6, window in 0.285 and 0.279 s. So the Mac was slower, not the new version. Why it was slower was not looked into.
+- The other terminals were not started that day. For opening, compare them only with the 0.14 s of 0.1.6, which was measured beside them. The website and the README do the same.
+
 ## Electron prototype, packaged
 
 | | Prototype | Native target |
@@ -193,9 +214,7 @@ Printing speed. Ghostty prints about 1.6 times as fast. What was learned:
 
 ## Not measured
 
-- Warp and Rex are not installed.
-- cmux was running and in use, so it was left alone.
 - A long battery run. Only short energy readings exist, see step 3.
 - A true cold start, right after a reboot.
 
-Nokto may not be called the lightest anywhere until these are measured and show it.
+Nokto may only be called the fastest to open or the lightest of the terminals in the table above, not of all terminals.
