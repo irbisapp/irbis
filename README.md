@@ -91,6 +91,8 @@ Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never
 
 - **Tabs, splits and search**, with your own font, colors and glass
 - **Agents you start by hand:** type `claude`, `codex` or another agent in a terminal, and the Agents list shows if it works or waits for you
+- **Projects side by side:** open as many as you like, their terminals keep running, and a dot shows which one waits for you
+- **Agents that open their own tabs:** with the `nokto` command an agent can start a dev server in a new tab, split its terminal or open another project. You see each command first, and nothing runs without your yes
 - **Icons in your prompt** work without installing a font, with the Nerd Fonts symbols built in
 - **Everything in <kbd>⌘</kbd> <kbd>P</kbd>:** commands, files, agents and settings
 - **Budgets:** set how many tokens a task may use, and Nokto pauses there and asks
