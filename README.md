@@ -150,4 +150,4 @@ cd nokto/native
 
 ## License
 
-The code is [MIT](LICENSE). The Nokto name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Nokto. Ghostty's terminal engine (MIT), Sparkle (MIT), the Geist and Saira fonts (OFL), the Nerd Fonts symbols (MIT, and the licenses of their icon sets) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.
+The code is [MIT](LICENSE). The Nokto name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Nokto. Ghostty's terminal engine (MIT), Sparkle (MIT), the Geist and Saira fonts (OFL), the Nerd Fonts symbols (MIT, and the licenses of their icon sets), the file logos from Devicon (MIT) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.

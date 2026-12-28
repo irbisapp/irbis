@@ -1,21 +1,33 @@
 import Foundation
 
-/// Which icon a file gets. Everything not named here gets a plain page.
+/// Which icon a file gets. A language or a tool gets its own logo: "mark-python" is Resources/logos/files/python.svg. Kinds of files that belong to nobody get an outline, and the rest a plain page.
 public enum FileIcon {
-  private static let ends: [String: String] = { var m: [String: String] = [:]
-    for (i, e) in ["worm": "py pyi pyw", "js": "js mjs cjs jsx", "ts": "ts tsx mts cts", "bird": "swift", "braces": "json jsonc json5 yaml yml toml ini cfg conf env plist xml lock properties xcconfig", "markdown": "md markdown mdx", "notebook-text": "ipynb", "image": "png jpg jpeg gif svg webp avif heic ico icns bmp tif tiff",
-      "database": "csv tsv parquet sql sqlite sqlite3 db xls xlsx jsonl ndjson arrow feather npy npz h5 pkl", "square-terminal": "sh bash zsh fish command ps1 bat"] { for x in e.split(separator: " ") { m[String(x)] = i } }; return m }()
-  private static let code: Set<String> = ["worm", "js", "ts", "bird"]
+  private static func table(_ m: [String: String]) -> [String: String] { var o: [String: String] = [:]; for (i, e) in m { for x in e.split(separator: " ") { o[String(x)] = i } }; return o }
+  private static let ends = table([
+    "mark-python": "py pyi pyw", "mark-jupyter": "ipynb", "mark-swift": "swift", "mark-javascript": "js mjs cjs", "mark-typescript": "ts mts cts", "mark-react": "jsx tsx", "mark-rust": "rs", "mark-go": "go", "mark-java": "java jar", "mark-kotlin": "kt kts", "mark-c": "c h", "mark-cplusplus": "cpp cc cxx hpp hh hxx inl",
+    "mark-csharp": "cs csx", "mark-fsharp": "fs fsx fsi", "mark-visualbasic": "vb", "mark-visualstudio": "sln csproj fsproj vbproj vcxproj", "mark-ruby": "rb erb gemspec rake", "mark-php": "php", "mark-html5": "html htm xhtml", "mark-css3": "css", "mark-sass": "scss sass", "mark-stylus": "styl", "mark-pug": "pug", "mark-handlebars": "hbs handlebars",
+    "mark-vuejs": "vue", "mark-svelte": "svelte", "mark-astro": "astro", "mark-json": "json jsonc json5 jsonl ndjson", "mark-yaml": "yaml yml", "mark-toml": "toml", "mark-xml": "xml xsl xsd", "mark-markdown": "md markdown mdx", "mark-latex": "tex sty cls", "mark-graphql": "graphql gql", "mark-prisma": "prisma", "mark-sqlite": "sqlite sqlite3 db",
+    "mark-lua": "lua", "mark-perl": "pl pm", "mark-r": "r rmd", "mark-julia": "jl", "mark-matlab": "mat mlx", "mark-dart": "dart", "mark-elixir": "ex exs heex", "mark-erlang": "erl hrl", "mark-gleam": "gleam", "mark-haskell": "hs lhs", "mark-purescript": "purs", "mark-elm": "elm", "mark-ocaml": "ml mli", "mark-scala": "scala sc sbt", "mark-clojure": "clj cljs cljc edn", "mark-racket": "rkt",
+    "mark-zig": "zig zon", "mark-odin": "odin", "mark-nim": "nim nimble", "mark-crystal": "cr", "mark-vala": "vala", "mark-haxe": "hx", "mark-fortran": "f f90 f95 f03 f08", "mark-groovy": "groovy", "mark-coffeescript": "coffee", "mark-solidity": "sol", "mark-wasm": "wasm wat", "mark-awk": "awk", "mark-arduino": "ino", "mark-processing": "pde",
+    "mark-bash": "sh bash", "mark-zsh": "zsh", "mark-fish": "fish", "mark-powershell": "ps1 psm1 psd1", "mark-vim": "vim", "mark-emacs": "el", "mark-nixos": "nix", "mark-terraform": "tf tfvars", "mark-cmake": "cmake", "mark-gradle": "gradle", "mark-bazel": "bzl bazel",
+    "mark-xcode": "xcconfig storyboard xib entitlements pbxproj", "mark-godot": "gd tscn tres godot", "mark-unity": "unity prefab", "mark-unrealengine": "uproject uasset", "mark-blender": "blend", "mark-figma": "fig", "mark-photoshop": "psd", "mark-illustrator": "ai",
+    "braces": "ini cfg conf env plist lock properties", "image": "png jpg jpeg gif svg webp avif heic ico icns bmp tif tiff", "database": "csv tsv parquet sql xls xlsx arrow feather npy npz h5 pkl", "square-terminal": "command bat cmd"])
+  /// Files a tool knows by their name.
+  private static let names = table([
+    "logo-claude": "claude.md claude.local.md", "logo-gemini": "gemini.md", "bot": "agents.md agents.override.md", "mark-git": ".gitignore .gitattributes .gitmodules .gitkeep .mailmap .gitconfig", "mark-npm": "package.json package-lock.json npm-shrinkwrap.json .npmrc .npmignore", "mark-yarn": "yarn.lock .yarnrc .yarnrc.yml", "mark-pnpm": "pnpm-lock.yaml pnpm-workspace.yaml",
+    "mark-bun": "bun.lock bun.lockb bunfig.toml", "mark-denojs": "deno.json deno.jsonc deno.lock", "mark-nodejs": ".nvmrc .node-version", "mark-python": "requirements.txt pyproject.toml pipfile pipfile.lock setup.cfg .python-version", "mark-uv": "uv.lock uv.toml", "mark-poetry": "poetry.lock", "mark-pytest": "pytest.ini", "mark-rust": "cargo.toml cargo.lock rust-toolchain rust-toolchain.toml rustfmt.toml",
+    "mark-go": "go.mod go.sum go.work", "mark-swift": "package.resolved .swift-version .swiftformat", "mark-ruby": "gemfile gemfile.lock rakefile .ruby-version", "mark-composer": "composer.json composer.lock", "mark-maven": "pom.xml", "mark-gradle": "gradlew gradlew.bat gradle.properties build.gradle.kts settings.gradle.kts", "mark-cmake": "cmakelists.txt", "mark-bazel": "build.bazel workspace.bazel",
+    "mark-vercel": "vercel.json .vercelignore", "mark-netlify": "netlify.toml", "mark-cloudflare": "wrangler.toml wrangler.json wrangler.jsonc", "mark-firebase": "firebase.json .firebaserc", "mark-heroku": "procfile", "mark-nginx": "nginx.conf", "mark-homebrew": "brewfile brewfile.lock.json", "mark-jenkins": "jenkinsfile", "mark-gitlab": ".gitlab-ci.yml", "mark-vagrant": "vagrantfile", "mark-tauri": "tauri.conf.json",
+    "mark-angular": "angular.json", "mark-biome": "biome.json biome.jsonc", "mark-babel": ".babelrc", "mark-zsh": ".zshrc .zprofile .zshenv .zlogin", "mark-bash": ".bashrc .bash_profile .profile", "mark-vim": ".vimrc", "braces": ".editorconfig"])
+  /// Settings files that come with several endings: vite.config.ts, .eslintrc.json.
+  private static let starts: [(String, String)] = [("dockerfile", "docker"), (".dockerignore", "docker"), ("docker-compose", "docker"), ("tsconfig.", "typescript"), ("vite.config.", "vitejs"), ("vitest.config.", "vitest"), ("next.config.", "nextjs"), ("nuxt.config.", "nuxtjs"), ("svelte.config.", "svelte"), ("astro.config.", "astro"), ("tailwind.config.", "tailwindcss"), ("postcss.config.", "postcss"),
+    ("eslint.config.", "eslint"), (".eslintrc", "eslint"), (".eslintignore", "eslint"), ("webpack.config.", "webpack"), ("rollup.config.", "rollup"), ("babel.config.", "babel"), ("jest.config.", "jest"), ("playwright.config.", "playwright"), ("cypress.config.", "cypressio"), ("gulpfile.", "gulp"), ("gruntfile.", "grunt")]
+  /// Every logo a file can get.
+  static let marks = Set((Array(ends.values) + names.values + starts.map { "mark-" + $0.1 }).filter { $0.hasPrefix("mark-") })
   public static func name(_ file: String, dir: Bool = false, open: Bool = false) -> String {
-    if dir { return open ? "folder-open" : "folder" }; let whole = (file as NSString).lastPathComponent, n = whole.lowercased(), stem = (n as NSString).deletingPathExtension, i = ends[(n as NSString).pathExtension]
-    // Instructions for agents. A company's own file gets its logo, AGENTS.md belongs to all of them.
-    if let l = ["claude.md": "logo-claude", "claude.local.md": "logo-claude", "gemini.md": "logo-gemini", "agents.md": "bot", "agents.override.md": "bot"][n] { return l }
-    if n.hasPrefix("dockerfile") || n == ".dockerignore" || stem.hasPrefix("docker-compose") || (stem == "compose" && i == "braces") { return "container" }
-    if [".gitignore", ".gitattributes", ".gitmodules", ".gitkeep", ".mailmap"].contains(n) { return "git-branch" }
+    if dir { return open ? "folder-open" : "folder" }; let n = (file as NSString).lastPathComponent.lowercased(), stem = (n as NSString).deletingPathExtension, end = (n as NSString).pathExtension
+    if let i = names[n] { return i }; if let s = starts.first(where: { n.hasPrefix($0.0) }) { return "mark-" + s.1 }; if stem == "compose", end == "yml" || end == "yaml" { return "mark-docker" }
     if ["license", "licence", "copying", "notice"].contains(where: { stem == $0 || stem.hasPrefix($0 + "-") || stem.hasSuffix("-" + $0) }) { return "scale" }
-    if stem.hasSuffix(".test") || stem.hasSuffix(".spec") || (i.map(code.contains) == true && (stem == "test" || stem == "tests" || stem.hasPrefix("test_") || stem.hasSuffix("_test") || (whole as NSString).deletingPathExtension.hasSuffix("Tests"))) { return "flask-conical" }
-    if [".zshrc", ".bashrc", ".zprofile", ".bash_profile", ".profile", ".zshenv"].contains(n) { return "square-terminal" }
-    if n == ".env" || n.hasPrefix(".env.") || n == ".editorconfig" || (n.hasPrefix(".") && n.hasSuffix("rc")) { return "braces" }
-    return i ?? "file"
+    if let i = ends[end] { return i }; return n == ".env" || n.hasPrefix(".env.") || (n.hasPrefix(".") && n.hasSuffix("rc")) ? "braces" : "file"
   }
 }

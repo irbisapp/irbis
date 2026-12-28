@@ -1,15 +1,23 @@
+import AppKit
 import XCTest
 @testable import NoktoCore
 
 final class LayoutTests: XCTestCase {
   func testIcons() {
-    for (f, i) in ["a.py": "worm", "a.js": "js", "b.tsx": "ts", "A.swift": "bird", "package.json": "braces", ".env.local": "braces", "x.yml": "braces", "README.md": "markdown", "CLAUDE.md": "logo-claude", "docs/claude.local.md": "logo-claude", "GEMINI.md": "logo-gemini", "AGENTS.md": "bot", "my-agents.md": "markdown", "n.ipynb": "notebook-text", "p.PNG": "image", "d.csv": "database", "run.sh": "square-terminal", ".zshrc": "square-terminal", "cart.test.js": "flask-conical", "test_cart.py": "flask-conical", "AppTests.swift": "flask-conical", "contests.swift": "bird", "Dockerfile": "container", "docker-compose.yml": "container", ".gitignore": "git-branch", "LICENSE": "scale", "Geist-LICENSE.txt": "scale", "what.xyz": "file", "Makefile": "file", "src/deep/a.py": "worm"] { XCTAssertEqual(FileIcon.name(f), i, f) }
+    for (f, i) in ["a.py": "mark-python", "a.js": "mark-javascript", "b.ts": "mark-typescript", "b.tsx": "mark-react", "A.swift": "mark-swift", "a.json": "mark-json", "package.json": "mark-npm", "Cargo.lock": "mark-rust", "vite.config.ts": "mark-vitejs", ".eslintrc.json": "mark-eslint", "tsconfig.json": "mark-typescript", "tsconfig.app.json": "mark-typescript", ".env": "braces", ".env.local": "braces", ".whateverrc": "braces", "x.yml": "mark-yaml", "README.md": "mark-markdown", "CLAUDE.md": "logo-claude", "docs/claude.local.md": "logo-claude", "GEMINI.md": "logo-gemini", "AGENTS.md": "bot", "my-agents.md": "mark-markdown", "n.ipynb": "mark-jupyter", "p.PNG": "image", "d.csv": "database", "run.sh": "mark-bash", ".zshrc": "mark-zsh", "cart.test.js": "mark-javascript", "test_cart.py": "mark-python", "Dockerfile": "mark-docker", "Dockerfile.dev": "mark-docker", "docker-compose.yml": "mark-docker", "compose.yaml": "mark-docker", ".gitignore": "mark-git", "LICENSE": "scale", "Geist-LICENSE.txt": "scale", "what.xyz": "file", "Makefile": "file", "src/deep/a.py": "mark-python"] { XCTAssertEqual(FileIcon.name(f), i, f) }
     XCTAssertEqual(FileIcon.name("src", dir: true), "folder"); XCTAssertEqual(FileIcon.name("src", dir: true, open: true), "folder-open")
   }
   func testEveryIconIsDrawnAndNoneComesFromApple() throws {
     let dir = AppTests.root + "/Sources/", names = try FileManager.default.subpathsOfDirectory(atPath: dir).filter { $0.hasSuffix(".swift") }, code = names.compactMap { Disk.read(dir + $0) }.joined(), set = Disk.read(dir + "Nokto/Icons.swift")!
-    XCTAssertFalse(code.contains("systemSymbolName")); let used = Set(Rx(#"T\.icon\("([a-z0-9-]+)""#).all(code).compactMap { $0[1] } + ["worm", "js", "ts", "bird", "braces", "markdown", "notebook-text", "image", "database", "square-terminal", "flask-conical", "container", "git-branch", "scale", "file", "folder", "folder-open", "wrench", "hammer", "circle-question-mark"])
+    XCTAssertFalse(code.contains("systemSymbolName")); let used = Set(Rx(#"T\.icon\("([a-z0-9-]+)""#).all(code).compactMap { $0[1] } + ["braces", "image", "database", "square-terminal", "flask-conical", "git-branch", "scale", "bot", "file", "folder", "folder-open", "wrench", "hammer", "circle-question-mark"])
     for i in used { XCTAssertTrue(set.contains("\"\(i)\": #"), i) }; XCTAssertTrue(Disk.read(AppTests.root + "/build/Nokto.app/Contents/Resources/icons/LUCIDE-LICENSE.txt")?.contains("ISC License") == true)
+  }
+  /// Every logo a file can get is there and can be drawn, nothing else is, and no ending has two of them.
+  func testLogosOfFiles() throws {
+    let dir = AppTests.root + "/Resources/logos/files/", have = Set(try FileManager.default.contentsOfDirectory(atPath: dir).filter { $0.hasSuffix(".svg") }.map { "mark-" + $0.dropLast(4) }); XCTAssertEqual(FileIcon.marks.subtracting(have), []); XCTAssertEqual(have.subtracting(FileIcon.marks), [])
+    for m in have { let t = Disk.read(dir + m.dropFirst(5) + ".svg")!; XCTAssertLessThan(t.count, 200_000); XCTAssertGreaterThan(NSImage(data: Data(t.utf8))?.size.width ?? 0, 0, m); XCTAssertNil(t.range(of: "<script|<image|<foreignObject| on[a-z]+=", options: .regularExpression), m) }
+    let said = Rx(#""[a-z0-9-]+": "([^"]+)""#).all(Disk.read(AppTests.root + "/Sources/NoktoCore/FileIcon.swift")!).compactMap { $0[1] }.flatMap { $0.split(separator: " ") }; XCTAssertGreaterThan(said.count, 200); XCTAssertEqual(Dictionary(grouping: said) { $0 }.filter { $1.count > 1 }.keys.sorted(), [])
+    XCTAssertTrue(Disk.read(AppTests.root + "/build/Nokto.app/Contents/Resources/logos/files/DEVICON-LICENSE.txt")?.contains("MIT License") == true)
   }
   /// "Set up git here" in a folder with files: none of them is listed twice.
   func testBeforeTheFirstCommitNoFileIsListedTwice() throws {

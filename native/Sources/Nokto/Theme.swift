@@ -45,23 +45,26 @@ enum T {
   }
   /// The same shape in one color.
   private static func tint(_ i: NSImage, _ c: NSColor) -> NSImage { NSImage(size: i.size, flipped: false) { r in i.draw(in: r); c.setFill(); r.fill(using: .sourceAtop); return true } }
-  static func icon(_ n: String, _ c: NSColor = text, _ w: CGFloat = 16) -> NSImage? { live(w) { shape(n, c, w) } }
+  static func icon(_ n: String, _ c: NSColor = text, _ w: CGFloat = 16) -> NSImage? {
+    // Files show the logo of their language, tool or company as it is.
+    if n.hasPrefix("mark-") { return Bundle.main.resourceURL.flatMap { mark($0.path + "/logos/files/\(n.dropFirst(5)).svg", w) } ?? icon("file", c, w) }
+    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return logo(m, w) }
+    return live(w) { shape(n, c, w) }
+  }
   private static func shape(_ n: String, _ c: NSColor, _ w: CGFloat) -> NSImage? {
     let p = c.usingColorSpace(.sRGB)!, hex = String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255))
-    // CLAUDE.md and GEMINI.md: the shape of the logo in the color of the icons around it.
-    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return bake("\(n) \(hex)", w) { logo(m, w).map { tint($0, p) } } }
     return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="\#(hex)" stroke-width="\#(1.5 * Icons.box / w)" stroke-linecap="round" stroke-linejoin="round">\#(Icons.shapes[n]!)</svg>"#.utf8)) }
   }
   /// "NOKTO", w points wide, in the middle of a square w points high. The drawing is one file: Resources/brand/wordmark.svg.
   static func wordmark(_ w: CGFloat) -> NSImage? { live(w) { bake("wordmark \(light)", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) }.map { light ? tint($0, text) : $0 } } } }
-  /// Company logos as they come, next to a model's name. Only file icons are tinted.
+  /// Company logos as they come, next to a model's name.
   /// Where the logos of agents you added are.
   static var logos = ""
   /// An added agent shows its own logo. The others show who made the model.
   static func logo(_ m: Model, _ w: CGFloat = 16) -> NSImage? { m.tool.hasPrefix(Added.mark) ? agent(String(m.tool.dropFirst(Added.mark.count)), w) ?? logo(m.maker, w) : logo(m.maker, w) }
   /// The official logo of an agent: the one that comes with Nokto, or a newer agent's from the list.
   static func agent(_ id: String, _ w: CGFloat = 16) -> NSImage? { (Bundle.main.resourceURL.flatMap { mark($0.path + "/logos/agents/\(id).svg", w) }) ?? mark("\(logos)/\(id).svg", w) ?? mark("\(logos)/list/\(id).svg", w) }
-  /// The registry's logos have one color, which is left open.
+  /// The registry's logos have one color, which is left open. In the logos of files only the black parts are.
   static func mark(_ f: String, _ w: CGFloat = 16) -> NSImage? { live(w) { bake("mark \(f) \(light)", w) { (try? String(contentsOfFile: f, encoding: .utf8)).flatMap { $0.count < 200_000 ? NSImage(data: Data($0.replacingOccurrences(of: "currentColor", with: light ? "#1A1A1A" : "#EDEDED").utf8)) : nil } } } }
   static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? { m == .other ? icon("bot", dim, w) : m == .openai ? live(w) { drawn(m, w) } : drawn(m, w) }
   private static func drawn(_ m: Maker, _ w: CGFloat) -> NSImage? {
