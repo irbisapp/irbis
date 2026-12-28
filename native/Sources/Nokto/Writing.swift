@@ -7,7 +7,7 @@ final class Area: Pane, NSTextViewDelegate {
   /// Keys it does not use itself go here first, as in `Field`.
   var key: ((Selector, NSEvent.ModifierFlags) -> Bool)?, typed: () -> Void = {}
   init(_ h: String, label: String) {
-    hint = h; view = NSTextView(usingTextLayoutManager: false); super.init(); scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = view; addSubview(scroll)
+    hint = h; view = NSTextView(usingTextLayoutManager: false); super.init(); scroll.drawsBackground = false;  scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = view; addSubview(scroll)
     view.delegate = self; view.drawsBackground = false; view.isRichText = false; view.importsGraphics = false; view.allowsUndo = true; view.isAutomaticQuoteSubstitutionEnabled = false; view.isAutomaticDashSubstitutionEnabled = false; view.isAutomaticTextReplacementEnabled = false; view.textContainerInset = .zero; view.textContainer?.lineFragmentPadding = 0; view.textContainer?.widthTracksTextView = true; view.isVerticallyResizable = true; view.isHorizontallyResizable = false; view.autoresizingMask = [.width]; view.maxSize = NSSize(width: 1e6, height: 1e6); view.setAccessibilityLabel(label)
     let p = NSMutableParagraphStyle(); p.minimumLineHeight = 20; p.maximumLineHeight = 20; view.defaultParagraphStyle = p; view.font = T.ui(); view.textColor = T.text; view.insertionPointColor = T.text; view.typingAttributes = [.font: T.ui(), .foregroundColor: T.text, .paragraphStyle: p, .baselineOffset: 2]
   }
@@ -18,9 +18,11 @@ final class Area: Pane, NSTextViewDelegate {
   var focused: Bool { window?.firstResponder === view }
   /// How high all of the text is at this width.
   func tall(_ w: CGFloat) -> CGFloat { max(20, T.size(T.str(text.isEmpty || text.hasSuffix("\n") ? text + " " : text, T.ui(), T.text, wrap: true), w).height) }
-  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); scroll.frame = bounds; view.minSize = NSSize(width: 0, height: n.height); view.setFrameSize(NSSize(width: n.width, height: max(n.height, view.frame.height))) }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); scroll.frame = bounds; bar(); view.minSize = NSSize(width: 0, height: n.height); view.setFrameSize(NSSize(width: n.width, height: max(n.height, view.frame.height))) }
+  /// Only when there is more than fits.
+  private func bar() { let on = bounds.width > 0 && tall(bounds.width) > bounds.height; if scroll.hasVerticalScroller != on { scroll.hasVerticalScroller = on } }
   override func draw(_ d: NSRect) { if text.isEmpty { T.draw(T.str(hint, T.ui(), T.dim), NSRect(x: 0, y: 0, width: bounds.width, height: 20)) } }
-  func textDidChange(_ n: Notification) { needsDisplay = true; typed() }
+  func textDidChange(_ n: Notification) { needsDisplay = true; typed(); bar() }
   func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool { key?(s, NSApp.currentEvent?.modifierFlags ?? []) ?? false }
 }
 

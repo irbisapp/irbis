@@ -87,6 +87,8 @@ final class ShipTests: XCTestCase {
   func testAChangeOnTopOfEditsCannotGoAlone() throws {
     try open(); let on = { (a: String) in Data("diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-\(a)\n+two\n".utf8) }; XCTAssertNil(Ship.ground(try Ship.look(dir), patch: on("edited"))); _ = try sh("echo edited > app.js && git commit -qam e"); XCTAssertEqual(Ship.ground(try Ship.look(dir), patch: on("edited"))?.main, false, "it needs your commit"); XCTAssertEqual(Ship.ground(try Ship.look(dir), patch: on("one"))?.main, true)
     try hook("pre-commit", "exit 1"); let hold = try tempFolder(); XCTAssertThrowsError(try go(.init(title: "x", goal: .push, branch: "x", patch: (on("edited"), "HEAD", hold + "/c-ship", hold)))); XCTAssertEqual(try sh("git branch"), "* main"); XCTAssertFalse(Disk.exists(hold + "/c-ship"))
+    // A branch of yours that came in between is never removed.
+    let t = Trip(try Ship.look(dir)); _ = try sh("git branch x"); XCTAssertThrowsError(try go(.init(title: "x", goal: .push, branch: "x", patch: (on("edited"), "HEAD", hold + "/c-ship", hold)), t)); XCTAssertTrue(try sh("git branch").contains("x"))
   }
 
   // ---- words and keys ----

@@ -180,10 +180,10 @@ public final class Trip {
     branch = p.branch ?? place.branch ?? ""
   }
   private func apart(_ p: Plan) throws {
-    let x = p.patch!, b = p.branch!; do {
-      try git(["worktree", "add", "-q", "-b", b, x.dir, x.on]); _ = try? Clone.modules(from: root, to: x.dir); try Git.text(x.dir, ["apply", "--index", "--whitespace=nowarn"], input: x.data)
+    let x = p.patch!, b = p.branch!; var made = false; if Disk.exists(x.dir) { try Worktree.remove(root, dir: x.dir, home: x.home) }; do {
+      try git(["worktree", "add", "-q", "-b", b, x.dir, x.on]); made = true; _ = try? Clone.modules(from: root, to: x.dir); try Git.text(x.dir, ["apply", "--index", "--whitespace=nowarn"], input: x.data)
       let r = try Ship.run(x.dir, ["commit", "-q", "--cleanup=whitespace", "-F", "-"], input: Data(Self.message(p).utf8)); if r.code != 0 { throw Ship.stuck(r, "commit", place, b) }; commit = try Git.text(x.dir, ["rev-parse", "HEAD"])
-    } catch { try? Worktree.remove(root, dir: x.dir, home: x.home); if !place.taken.contains(b) { _ = try? Git.raw(root, ["branch", "-D", b]) }; throw error }
+    } catch { try? Worktree.remove(root, dir: x.dir, home: x.home); if made { _ = try? Git.raw(root, ["branch", "-D", b]) }; throw error }
     try? Worktree.remove(root, dir: x.dir, home: x.home); branch = b
   }
   private static func message(_ p: Plan) -> String { p.title.trimmingCharacters(in: .whitespacesAndNewlines) + (p.body.isEmpty ? "" : "\n\n" + p.body.trimmingCharacters(in: .whitespacesAndNewlines)) + "\n" }
