@@ -74,8 +74,8 @@ final class AppTests: XCTestCase {
     XCTAssertEqual(o[0]["viewing"] as? Bool, false, "a click in point mode must not open the file"); XCTAssertEqual(words(o[1]), ["Done, not verified"], "one click never tosses"); XCTAssertEqual(words(o[2]), ["Tossed"]); XCTAssertEqual(o[2]["viewing"] as? Bool, false, "nothing is left to review")
   }
   func testViewerLogAndStop() throws {
-    let o = try run([prompt, ["wait", 300], ["file-row", "notes.txt"], ["wait", 200], ["state"], ["key", "escape"], ["cmd", "k"], ["file-row", "app.js"], ["type", "Go [say talking] [sleep 60000]"], ["key", "return"], ["card", "Working"], ["wait", 2500], ["agent", "Go"], ["wait", 400], ["state"], ["press", "Stop"], ["card", "Stopped"], ["cmd", "w"], ["state"]], agent: true, setup: shop)
-    XCTAssertEqual(o[0]["viewer"] as? String, "hello"); XCTAssertTrue((o[1]["viewer"] as! String).contains("talking"), "\(o[1])"); XCTAssertEqual(o[2]["viewing"] as? Bool, false)
+    let o = try run([prompt, ["wait", 300], ["file-row", "notes.txt"], ["wait", 200], ["state"], ["key", "escape"], ["cmd", "k"], ["file-row", "app.js"], ["type", "Go [say talking] [sleep 60000]"], ["key", "return"], ["card", "Working"], ["agent", "Go"], ["log", "talking"], ["state"], ["press", "Stop"], ["card", "Stopped"], ["cmd", "w"], ["state"]], agent: true, setup: shop)
+    XCTAssertEqual(o[0]["viewer"] as? String, "hello"); XCTAssertTrue((o[2]["viewer"] as! String).contains("talking"), "\(o[2])"); XCTAssertEqual(o[3]["viewing"] as? Bool, false)
   }
   func testEscapeLeavesPointModeAndTypingGoesOn() throws { let o = try run([prompt, ["wait", 200], ["cmd", "k"], ["state"], ["key", "escape"], ["state"], ["type", "echo ok"], ["key", "return"], ["until", "\nok\n"]], agent: true, setup: shop); XCTAssertEqual(o[0]["point"] as? Bool, true); XCTAssertEqual(o[1]["point"] as? Bool, false); XCTAssertEqual(o[1]["terminal_focus"] as? Bool, true) }
 
