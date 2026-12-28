@@ -28,15 +28,15 @@ final class Browser: Pane {
   var close: () -> Void = {}, point: (Item?) -> Void = { _ in }, visited: (URL) -> Void = { _ in }, ended: (Sight) -> Void = { _ in }, outside: (URL) -> Void = { _ in }
   private let field = Field("Address, or a port such as 5173", label: "Address"), lines = Lines(), drawer = Words(), stage = Words(); private var size: Int?, open = false, memory = "", tick: Timer?, asked: (URL, CheckedContinuation<Bool, Never>)?, asks: [Button] = [], retrying = false, seen = 0
   private lazy var back = Button("", .ghost, picture: T.icon("chevron-left", T.dim), label: "Back") { [weak self] in self?.sight?.site.view.goBack() }
-  private lazy var again = Button("", .ghost, picture: T.icon("rotate-cw", T.dim), label: "Reload  ⌘R") { [weak self] in self?.reload() }
+  private lazy var again = Button("", .ghost, picture: T.icon("rotate-cw", T.dim), label: "Reload") { [weak self] in self?.reload() }
   private lazy var fit = Button("", .ghost, picture: T.icon("maximize", T.dim), label: "Page size: fits the panel") { [weak self] in self?.sizes() }
   private lazy var log = Button("", .ghost, picture: T.icon("terminal", T.dim), label: "Console") { [weak self] in self?.toggleConsole() }
-  private lazy var aim = Button("", .ghost, picture: T.icon("square-dashed-mouse-pointer", T.dim), label: "Point at the page  ⌘K") { [weak self] in self?.point(nil) }
+  private lazy var aim = Button("", .ghost, picture: T.icon("square-dashed-mouse-pointer", T.dim), label: "Point at the page") { [weak self] in self?.point(nil) }
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close browser") { [weak self] in self?.close() }
   private lazy var wipe = Button("Clear", .ghost, label: "Clear the console") { [weak self] in self?.sight?.site.clearConsole() }
   private lazy var retry = Button("Try again") { [weak self] in self?.reload() }
   override init() {
-    super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; stage.fill = T.sunk; stage.layer?.masksToBounds = true; drawer.fill = T.panel; [stage, back, again, field, fit, log, aim, x, drawer, retry].forEach(addSubview); drawer.addSubview(lines); drawer.addSubview(wipe); drawer.isHidden = true; retry.isHidden = true; lines.clipsToBounds = true
+    super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; stage.fill = T.sunk; stage.layer?.masksToBounds = true; drawer.fill = T.panel; [stage, back, again, field, fit, log, aim, x, drawer, retry].forEach(addSubview); Shortcuts.tip(again, "Reload", "Reload Page"); Shortcuts.tip(aim, "Point at the page", "Point"); drawer.addSubview(lines); drawer.addSubview(wipe); drawer.isHidden = true; retry.isHidden = true; lines.clipsToBounds = true
     lines.pick = { [weak self] i in guard let self, let s = self.sight, self.lines.lines.indices.contains(i) else { return }; self.point(s.site.item(self.lines.lines[i])) }; lines.leave = { [weak self] in self?.focusPage() }
     field.key = { [weak self] s, _ in switch s { case #selector(NSResponder.insertNewline(_:)): self?.enter(); return true; case #selector(NSResponder.cancelOperation(_:)): self?.show(); self?.focusPage(); return true; default: return false } }
     setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Browser")

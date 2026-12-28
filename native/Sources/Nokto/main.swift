@@ -13,7 +13,7 @@ import NoktoCore
     Glyphs.register(); let env = ProcessInfo.processInfo.environment, file = Self.driven, home = env["HOME"] ?? NSHomeDirectory()
     let data = home + "/Library/Application Support/dev.rithik.nokto.native"; if env["NOKTO_DATA"] == nil { bring(home + "/Library/Application Support/" + Move.oldApp, data) }
     // Scripted runs use their own clipboard, so yours is never touched.
-    let store = Store(env["NOKTO_DATA"] ?? data); Shell.wear(store.settings.light); T.logos = store.home + "/logos"; base = Base(store, clip: file == nil ? .general : NSPasteboard(name: .init("nokto-script-\(getpid())")), always: file != nil)
+    let store = Store(env["NOKTO_DATA"] ?? data); Shell.wear(store.settings.light); Shortcuts.apply(store.settings.keys); T.logos = store.home + "/logos"; base = Base(store, clip: file == nil ? .general : NSPasteboard(name: .init("nokto-script-\(getpid())")), always: file != nil)
     base.make = { [unowned self] in make($0) }; base.gone = { [unowned self] s in windows.removeAll { $0.contentView === s } }; let one = make(store.settings.frame), path = env["NOKTO_PROJECT"].flatMap { $0.isEmpty ? nil : $0 } ?? asked, back = base.start(path)
     one.boot(path ?? (!back && store.settings.opens == "Last project" ? store.settings.projects.first : nil)); if !back { base.show(one) }; if file == nil { NSApp.activate() }; base.boot()
     #if NOKTO_DRIVER
@@ -91,7 +91,7 @@ import NoktoCore
   func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
 }
 @MainActor func menu() -> NSMenu {
-  func item(_ t: String, _ a: Selector?, _ k: String, tag: Int = 0, also: NSEvent.ModifierFlags = []) -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.tag = tag; i.keyEquivalentModifierMask.formUnion(also); return i }
+  func item(_ t: String, _ a: Selector?, _ k: String, tag: Int = 0, also: NSEvent.ModifierFlags = []) -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.tag = tag; i.identifier = .init(Shortcuts.mark + t.replacingOccurrences(of: "…", with: "")); i.keyEquivalentModifierMask.formUnion(also); return i }
   let bar = NSMenu(); for (t, items) in [
     ("Nokto", [item("About Nokto", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), item("Check for Updates…", #selector(App.update(_:)), ""), item("Settings…", #selector(App.settings(_:)), ","), item("Hide Nokto", #selector(NSApplication.hide(_:)), "h"), item("Quit Nokto", #selector(App.quit(_:)), "q")]),
     ("File", [item("New Window", #selector(App.newWindow(_:)), "n"), item("Open a Project…", #selector(App.openProject(_:)), "o"), item("Next Project", #selector(App.nextProject(_:)), "]", also: .control), item("Previous Project", #selector(App.previousProject(_:)), "[", also: .control), item("Close Project", #selector(App.closeProject(_:)), "W"), item("Close", #selector(App.close(_:)), "w")]),
@@ -101,7 +101,7 @@ import NoktoCore
     ("View", [item("Home", #selector(App.home(_:)), "H"), item("Agents and Files", #selector(App.side(_:)), "b"), item("Go to the List", #selector(App.agents(_:)), "j"), item("Agent Details", #selector(App.details(_:)), "i"), item("Browser", #selector(App.browser(_:)), "l"), item("Reload Page", #selector(App.reloadPage(_:)), "r"), item("Usage", #selector(App.usage(_:)), "u"), item("Command Palette", #selector(App.palette(_:)), "p"), item("Shortcuts", #selector(App.shortcuts(_:)), "/"), item("Larger Text", #selector(App.larger(_:)), "+"), item("Smaller Text", #selector(App.smaller(_:)), "-"), item("Normal Text Size", #selector(App.normal(_:)), "0")]),
     ("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "F")])] { let m = NSMenu(title: t); items.forEach(m.addItem); let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }
   // Command and = is the same key as Command and + without Shift.
-  let same = item("Larger Text", #selector(App.larger(_:)), "="); same.isHidden = true; same.allowsKeyEquivalentWhenHidden = true; bar.items.first { $0.submenu?.title == "View" }?.submenu?.addItem(same)
+  let same = item("Larger Text", #selector(App.larger(_:)), "="); same.identifier = Shortcuts.same; same.isHidden = true; same.allowsKeyEquivalentWhenHidden = true; bar.items.first { $0.submenu?.title == "View" }?.submenu?.addItem(same)
   return bar
 }
 // Chrome starts this for the Nokto extension, and names the extension that asks.

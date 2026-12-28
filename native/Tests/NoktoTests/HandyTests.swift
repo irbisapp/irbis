@@ -26,4 +26,23 @@ extension AppTests {
     XCTAssertEqual(t(1)[1], "mine"); XCTAssertEqual(n(1), 2); XCTAssertEqual(t(2).count, 1); XCTAssertEqual(t(3)[1], "mine"); XCTAssertEqual(n(3), 2, "with its splits"); XCTAssertEqual(o[3]["active"] as? Int, 1); XCTAssertEqual(n(4), 1); XCTAssertEqual(n(5), 2)
     XCTAssertEqual(t(6).count, 1); XCTAssertEqual(t(7).count, 1, "the empty terminal makes room"); XCTAssertEqual(t(7), ["bin"])
   }
+
+  // ---- shortcuts ----
+
+  func testShortcutsYouChange() throws {
+    let keys = { (o: [String: Any]) in (o["settings"] as! [String: Any])["keys"] as! [String: String] }, words = { (o: [String: Any]) in o["words"] as! [String] }
+    let o = try run([prompt, ["cmd", ","], ["wait", 100], ["press", "Shortcuts"], ["settings"],
+      ["press", "Shortcut for New Tab"], ["chord", "ctrl+tab"], ["settings"],
+      ["press", "Shortcut for Split Right"], ["chord", "ctrl+a"], ["settings"], ["chord", "cmd+f"], ["settings"], ["press", "Use it for Split Right"], ["settings"],
+      ["press", "Shortcut for Split Down"], ["key", "escape"], ["press", "Shortcut for Home"], ["key", "delete"], ["settings"], ["key", "escape"], ["wait", 100],
+      ["chord", "cmd+t"], ["chord", "ctrl+tab"], prompt, ["chord", "cmd+f"], prompt, ["tabs"], ["chord", "cmd+shift+h"], ["voice-home"],
+      ["cmd", ","], ["press", "Reset all shortcuts"], ["settings"], ["key", "escape"], ["chord", "cmd+t"], prompt, ["tabs"]])
+    XCTAssertEqual(keys(o[0]), [:]); XCTAssertTrue(words(o[0]).contains("Reopen Closed Tab")); XCTAssertEqual(keys(o[1]), ["New Tab": "ctrl+tab"]); XCTAssertTrue(words(o[2]).contains { $0.contains("⌃A belongs to the programs") }, "\(words(o[2]))"); XCTAssertTrue(words(o[3]).contains("⌘F already belongs to Search."))
+    XCTAssertEqual(keys(o[4]), ["New Tab": "ctrl+tab", "Split Right": "cmd+f"]); XCTAssertEqual(keys(o[5]), ["New Tab": "ctrl+tab", "Split Right": "cmd+f", "Home": ""])
+    XCTAssertEqual((o[6]["titles"] as! [String]).count, 2, "only the new keys open a tab"); XCTAssertEqual(o[6]["panes"] as? Int, 2); XCTAssertEqual(o[6]["found"] as? String, ""); XCTAssertEqual(o[7]["home"] as? Bool, false, "turned off"); XCTAssertEqual(keys(o[8]), [:]); XCTAssertEqual((o[9]["titles"] as! [String]).count, 3)
+  }
+  func testYourShortcutsAreThereAtTheNextStart() throws {
+    let o = try run([prompt, ["chord", "cmd+e"], prompt, ["chord", "cmd+k"], ["state"], ["tabs"], ["palette"], ["chord", "cmd+p"], ["wait", 100], ["palette"]], setup: { h in let d = h + "/Library/Application Support/dev.rithik.nokto.native"; try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); try #"{"keys":{"New Tab":"cmd+e","Point":"nonsense","Search":"cmd+p"}}"#.write(toFile: d + "/settings.json", atomically: true, encoding: .utf8) })
+    XCTAssertEqual(o[0]["point"] as? Bool, false, "what cannot be read is off"); XCTAssertEqual((o[1]["titles"] as! [String]).count, 2); XCTAssertEqual(o.last?["open"] as? Bool, false, "yours win over what Nokto came with")
+  }
 }

@@ -16,7 +16,7 @@ final class Welcome: Pane {
   /// This screen has no dark ground of its own, so what is quiet elsewhere is a little brighter here.
   static let soft = T.white(0.74), wide: CGFloat = 560; var titles: [String] { rows.compactMap { $0.accessibilityLabel() } }
   override init() {
-    super.init(); tiles = [Choice("New terminal", "In your home folder", icon: "square-terminal", keys: ["\u{2318}", "T"], tile: true) { [weak self] in self?.terminal() }, Choice("Open a project", "Any folder on this Mac", icon: "folder-open", keys: ["\u{2318}", "O"], tile: true) { [weak self] in self?.open(nil) }]
+    super.init(); tiles = [Choice("New terminal", "In your home folder", icon: "square-terminal", short: "New Tab", tile: true) { [weak self] in self?.terminal() }, Choice("Open a project", "Any folder on this Mac", icon: "folder-open", short: "Open a Project", tile: true) { [weak self] in self?.open(nil) }]
     tiles.forEach(addSubview); registerForDraggedTypes([.fileURL])
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -67,9 +67,9 @@ final class Welcome: Pane {
 }
 /// One thing to open: a tile, or a row in the list. The mouse and the arrow keys move the same mark.
 private final class Choice: Button {
-  static let soft = Welcome.soft; private let note: String, icon: String, keys: [String], tile: Bool, news: String, calls: Bool
-  init(_ t: String, _ n: String, icon i: String, keys k: [String] = [], tile big: Bool = false, news w: String = "", calls c: Bool = false, go g: @escaping () -> Void) {
-    note = n; icon = i; keys = k; tile = big; news = w; calls = c; super.init(t, .row, go: g); setAccessibilityLabel([t, w.isEmpty ? n : w].joined(separator: ", ")); hover = { [unowned self] in window?.makeFirstResponder(self) }
+  static let soft = Welcome.soft; private let note: String, icon: String, short: String, tile: Bool, news: String, calls: Bool
+  init(_ t: String, _ n: String, icon i: String, short k: String = "", tile big: Bool = false, news w: String = "", calls c: Bool = false, go g: @escaping () -> Void) {
+    note = n; icon = i; short = k; tile = big; news = w; calls = c; super.init(t, .row, go: g); setAccessibilityLabel([t, w.isEmpty ? n : w].joined(separator: ", ")); hover = { [unowned self] in window?.makeFirstResponder(self) }
   }
   required init?(coder: NSCoder) { fatalError() }
   var lit: Bool { window?.firstResponder === self }
@@ -77,7 +77,7 @@ private final class Choice: Button {
     let on = lit; if tile { (down ? T.white(0.12) : on ? T.hover : T.card).setFill(); bounds.insetBy(dx: 4, dy: 4).round(10).fill(); if on { corners(bounds.insetBy(dx: 1, dy: 1), 12, 20) } } else if on || down { (down ? T.white(0.12) : T.hover).setFill(); bounds.insetBy(dx: 0, dy: 1).round(8).fill() }
     let ink = on ? T.text : Self.soft
     if tile {
-      T.icon(icon, ink, 18)?.at(20, 20); var x = bounds.width - 20; for k in keys.reversed() { let w = Keys.width(k); x -= w; Keys.cap(k, NSRect(x: x, y: 18, width: w, height: 22)); x -= 4 }
+      T.icon(icon, ink, 18)?.at(20, 20); var x = bounds.width - 20; for k in Shortcuts.caps(short).reversed() { let w = Keys.width(k); x -= w; Keys.cap(k, NSRect(x: x, y: 18, width: w, height: 22)); x -= 4 }
       T.draw(T.str(title, T.ui(14, medium: true), T.text), NSRect(x: 20, y: 46, width: bounds.width - 40, height: 20)); return T.draw(T.str(note, T.ui(12), Self.soft), NSRect(x: 20, y: 66, width: bounds.width - 40, height: 20))
     }
     T.icon(icon, ink)?.at(12, 12); let t = T.str(title, T.ui(), T.text), n = T.str(news, T.ui(12), calls ? T.yellow : Self.soft), nw = n.size().width.rounded(.up), tw = min(t.size().width.rounded(.up) + 2, bounds.width - 72 - nw); T.draw(t, NSRect(x: 38, y: 10, width: tw, height: 20))

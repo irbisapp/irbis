@@ -111,7 +111,7 @@ final class SettingsSheet: Pane {
   override var acceptsFirstResponder: Bool { true }
   override func accessibilityChildren() -> [Any]? { nav + [scroll] }
   private var box: NSRect { let w = min(860, bounds.width - 48), h = min(620, bounds.height - 80); return NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(48, ((bounds.height - h) / 2).rounded()), width: w, height: h) }
-  func open(_ p: Page) { page = p; adding = false; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
+  func open(_ p: Page) { page = p; adding = false; changing = nil; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
   /// The driver reads these.
   var words: [String] { body.lines.map(\.0.string) }
 
@@ -128,20 +128,20 @@ final class SettingsSheet: Pane {
     case .look:
       let slide = NSSlider(value: Double(s.see), minValue: 0, maxValue: 90, target: self, action: #selector(slid(_:))); slide.trackFillColor = T.text; slide.isEnabled = !T.opaque; slide.setAccessibilityLabel("See-through"); slide.cell?.setAccessibilityLabel("See-through"); slide.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
       return [Row(name: "", below: Looks(s.theme) { [weak self] v in self?.put { $0.theme = v } }), Row(name: "", below: Sample(s)), Row(name: "Font", note: "Every font on this Mac with letters of one width.", views: [Pick("Font", s.font, Glyphs.families) { [weak self] v in self?.put { $0.font = v } }]),
-        steps("Text size", "Also Command + and Command −. Command 0 goes back to 13.", "\(Int(s.safeSize.rounded()))", "Smaller text", "Larger text", less: s.safeSize > 8, more: s.safeSize < 32) { $0.fontSize = min(32, max(8, $0.safeSize.rounded() + Double($1))) },
+        steps("Text size", [Shortcuts.text("Larger Text"), Shortcuts.text("Smaller Text")].filter { !$0.isEmpty }.joined(separator: " and ") + " work anywhere. The normal size is 13.", "\(Int(s.safeSize.rounded()))", "Smaller text", "Larger text", less: s.safeSize > 8, more: s.safeSize < 32) { $0.fontSize = min(32, max(8, $0.safeSize.rounded() + Double($1))) },
         steps("Line height", "", String(format: "%.2f", s.safeLine), "Tighter lines", "Looser lines", less: s.safeLine > 1.001, more: s.safeLine < 1.799) { $0.lineHeight = min(1.8, max(1, (($0.safeLine + Double($1) * 0.04) * 100).rounded() / 100)) },
         pick("Colors", "For the text. The background is the see-through window.", \.colors, Theme.all.map(\.name)), pick("Cursor", "Programs such as vim can still choose their own.", \.cursor, ["Block", "Bar", "Underline"]), flip("Blinking cursor", "", \.blink),
         Row(name: "See-through", note: T.opaque ? "Solid, because Reduce Transparency is on in macOS." : "\(s.see)%. Text always stays solid.", views: [slide])]
     case .terminal:
       let shells = [""] + ((try? String(contentsOfFile: "/etc/shells", encoding: .utf8)) ?? "").split(separator: "\n").map(String.init).filter { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) }, own = ((ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh") as NSString).lastPathComponent
       return [Row(name: "Shell", note: s.shell.isEmpty || s.shell.hasSuffix("/zsh") ? "For new terminals." : "For new terminals. Run dots, error marks and reruns need zsh.", views: [Pick("Shell", s.shell, { shells }, shown: { $0.isEmpty ? "Your login shell (\(own))" : $0 }) { [weak self] v in self?.put { $0.shell = v } }]),
-        pick("Nokto opens with", "Home lists your projects. ⇧⌘H goes there at any time.", \.opens, ["Home", "Last project", "Last session"]),
+        pick("Nokto opens with", "Home lists your projects." + (Shortcuts.text("Home").isEmpty ? "" : " \(Shortcuts.text("Home")) goes there at any time."), \.opens, ["Home", "Last project", "Last session"]),
         pick("New tabs open in", "Splits always open in the folder you are in.", \.newTab, ["Project folder", "Same folder"]),
         Row(name: "Scrollback", note: "How much output each terminal remembers.", views: [Pick("Scrollback", "\(s.scrollback)", { Settings.scrollbacks.map { "\($0)" } }, shown: { "\($0) MB" }) { [weak self] v in self?.put { $0.scrollback = Int(v) ?? 10 } }]),
         Row(name: "Option key", note: s.optionKey == "Alt" ? "Works as Alt, for shortcuts in the shell and in programs." : "Types the symbols of your keyboard, such as @ or {.", views: [Pick("Option key", s.optionKey, { ["Alt", "Characters"] }, shown: { $0 == "Alt" ? "Alt" : "Symbols" }) { [weak self] v in self?.put { $0.optionKey = v } }]),
         flip("Copy when you select", "Selected text goes straight to the clipboard.", \.copyOnSelect), pick("Bell", "When a program rings it.", \.bell, ["Off", "Sound", "Dock"]),
         flip("Ask before pasting several lines", "A shell may run them right away.", \.pasteWarning), flip("Ask before closing a running command", "", \.closeWarning)]
-    case .keys: return Self.shortcuts().flatMap { t, l in [Row(name: t, head: true)] + l.map { Row(name: $0.0, views: [Keys($0.1)]) } }
+    case .keys: return keyRows()
     case .agents:
       if adding { return addPage() }
       let at = Budget.sizes.firstIndex(of: s.budget) ?? 3, models = shell.store.tools.filter(\.signedIn).flatMap(\.models), name = { (k: String) in k.isEmpty ? "The last one you used" : models.first { $0.key == k }?.name ?? "Not available now" }
@@ -223,24 +223,15 @@ final class SettingsSheet: Pane {
   private func look(_ more: Int = 0) { shell.newsBlocked { [weak self] no in guard let self else { return }; if no != blocked { blocked = no; if page == .news { build() } }; if more > 0, superview != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.look(more - 1) } } } }
   override func viewDidMoveToSuperview() { if superview != nil { build(); look(); seen = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.look() } } } else if let s = seen { NotificationCenter.default.removeObserver(s); seen = nil } }
 
-  static func caps(_ i: NSMenuItem) -> [String] {
-    let k = i.keyEquivalent, f = i.keyEquivalentModifierMask, up = k != k.lowercased() || "{}+".contains(k); guard !k.isEmpty else { return [] }
-    return (f.contains(.control) ? ["⌃"] : []) + (f.contains(.option) ? ["⌥"] : []) + (f.contains(.shift) || (up && k != "+") ? ["⇧"] : []) + ["⌘", ["{": "[", "}": "]", "\u{1b}": "Esc", "\r": "Return", " ": "Space", "-": "−"][k] ?? k.uppercased()]
-  }
-  /// Read from the menu bar, so this page can never be out of date. Below it, keys that work without a menu item.
-  static func shortcuts() -> [(String, [(String, [String])])] {
-    var out = (NSApp.mainMenu?.items ?? []).compactMap { m -> (String, [(String, [String])])? in guard let s = m.submenu else { return nil }
-      let l = s.items.filter { !$0.keyEquivalent.isEmpty && !$0.isHidden && $0.action != #selector(App.jump(_:)) && $0.action != #selector(NSApplication.orderFrontCharacterPalette(_:)) }.map { ($0.title.replacingOccurrences(of: "…", with: ""), caps($0)) }
-      return l.isEmpty ? nil : (s.title, l) }
-    if let i = out.firstIndex(where: { $0.0 == "Agents" }) { out[i].1.append(("Jump to an agent", ["⌘", "1 to 9"])) }
-    return out + [("While you point", [("Pick more than one", ["⇧", "Click"]), ("Next model", ["Tab"]), ("Earlier requests", ["↑"]), ("Start", ["Return"]), ("Leave", ["Esc"])]), ("In a list", [("Up and down", ["K", "J"]), ("Open", ["Return"]), ("Back to the terminal", ["Esc"])]), ("In the terminal", [("Open a link", ["⌘", "Click"]), ("Select a block", ["⌥", "Drag"])])]
-  }
+  var changing: Changing?
+  /// Keys that work without a menu item.
+  static let fixed: [(String, [(String, [String])])] = [("While you point", [("Pick more than one", ["⇧", "Click"]), ("Next model", ["Tab"]), ("Earlier requests", ["↑"]), ("Start", ["Return"]), ("Leave", ["Esc"])]), ("In a list", [("Up and down", ["K", "J"]), ("Open", ["Return"]), ("Back to the terminal", ["Esc"])]), ("In the terminal", [("Open a link", ["⌘", "Click"]), ("Select a block", ["⌥", "Drag"]), ("Name a tab", ["Double-click"])])]
 
   // ---- layout ----
 
   func build() {
     // The control you just used keeps the keyboard, though it is a new one.
-    let held = (window?.firstResponder as? NSView).flatMap { v in v.isDescendant(of: body) ? v.accessibilityLabel() : nil }; body.subviews.forEach { $0.removeFromSuperview() }; body.lines = []; body.rules = []; body.pics = []
+    let held = (window?.firstResponder as? NSView).flatMap { v in v.isDescendant(of: body) ? v.accessibilityLabel()?.replacingOccurrences(of: "New shortcut", with: "Shortcut") : nil }; body.subviews.forEach { $0.removeFromSuperview() }; body.lines = []; body.rules = []; body.pics = []
     for (b, p) in zip(nav, Page.allCases) { b.on = p == page }; let w = max(100, box.width - 200 - 48); var y: CGFloat = 4
     for (n, r) in content().enumerated() {
       if r.head { y += n == 0 ? 0 : 20; body.lines.append((T.str(r.name, T.ui(12), T.dim), NSRect(x: 0, y: y, width: w, height: 20))); y += 26; continue }
@@ -251,7 +242,8 @@ final class SettingsSheet: Pane {
       for v in r.views { v.setFrameOrigin(NSPoint(x: v.frame.minX, y: (y + (h - v.frame.height) / 2).rounded())); body.addSubview(v) }; y += h; body.rules.append(y - 1)
     }
     if !body.rules.isEmpty { body.rules.removeLast() }; body.frame = NSRect(x: 0, y: 0, width: w, height: y + 24); body.needsDisplay = true; needsDisplay = true
-    if let held, let v = all(body).first(where: { $0.accessibilityLabel() == held && $0.acceptsFirstResponder }) { window?.makeFirstResponder(v) }
+    if let k = all(body).first(where: { $0 is Recorder }) { window?.makeFirstResponder(k); k.scrollToVisible(k.bounds.insetBy(dx: 0, dy: -20)) } else if let held, let v = all(body).first(where: { $0.accessibilityLabel() == held && $0.acceptsFirstResponder }) { window?.makeFirstResponder(v) }
+    if window?.firstResponder === window { window?.makeFirstResponder(self) } // So that Escape still closes the settings.
   }
   private func all(_ v: NSView) -> [NSView] { v.subviews.flatMap { [$0] + all($0) } }
   private func place() { let b = box; scroll.frame = NSRect(x: b.minX + 224, y: b.minY + 60, width: b.width - 224, height: b.height - 61); var y = b.minY + 60; for (n, v) in nav.enumerated() { if n == 3 { y += 40 }; v.frame = NSRect(x: b.minX + 12, y: y + 24, width: 176, height: 30); y += 32 } }

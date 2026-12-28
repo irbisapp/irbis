@@ -37,7 +37,7 @@ private final class Mark: Button {
   let agent: Meter.Agent?; private let bars: [Limits.Row]; let wide: CGFloat
   init(_ a: Meter.Agent?, bars on: Bool) {
     agent = a; let l = a?.rows ?? []; bars = on && l.contains { !$0.over } ? l : []; wide = bars.isEmpty ? 28 : 24 + bars.reduce(0) { $0 + Self.wide($1.name) + 48 + Self.wide(Self.words($1)) }
-    super.init("", .ghost) {}; let n = a.map { "\($0.name) usage" } ?? "Usage"; toolTip = n + "  ⌘U"; setAccessibilityLabel(n + (l.isEmpty ? "" : ". " + l.map { "\($0.long) \($0.words)" }.joined(separator: ", ")))
+    super.init("", .ghost) {}; let n = a.map { "\($0.name) usage" } ?? "Usage"; Shortcuts.tip(self, n, "Usage"); setAccessibilityLabel(n + (l.isEmpty ? "" : ". " + l.map { "\($0.long) \($0.words)" }.joined(separator: ", ")))
   }
   required init?(coder: NSCoder) { fatalError() }
   private static func words(_ r: Limits.Row) -> String { r.over ? "–" : percent(r.used) ?? "Full" }

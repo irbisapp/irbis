@@ -39,7 +39,7 @@ final class RunStrip: Pane {
   override func draw(_ d: NSRect) {
     let s = Array(seen); for (k, r) in s.enumerated() { let q = rect(k), n: CGFloat = k == over ? 8 : 5; (r.exit == 0 ? T.green : T.red).withAlphaComponent(over < 0 || k == over ? 0.9 : 0.5).setFill(); NSBezierPath(ovalIn: NSRect(x: q.midX - n / 2, y: q.midY - n / 2, width: n, height: n)).fill() }
     let x = rect(s.count).minX + 8; var used: CGFloat = 0; if s.indices.contains(over) { let t = T.str(gone == over ? "That output is gone" : words(s[over]), T.ui(11), T.dim, line: 16); used = t.size().width; T.draw(t, NSRect(x: x, y: 2, width: max(0, bounds.width - x - 12), height: 16)) }
-    if hint { let t = NSMutableAttributedString(); for (w, c) in [("Press ", T.quiet), ("⌘K", T.text), (" to point at anything", T.quiet)] { t.append(T.str(w, T.ui(12), c, line: 16)) }; let w = t.size().width.rounded(.up) + 1; if bounds.width - w - 14 > x + used { T.draw(t, NSRect(x: bounds.width - w - 14, y: 2, width: w, height: 16)) } }
+    if hint { let t = NSMutableAttributedString(); for (w, c) in Shortcuts.text("Point").isEmpty ? [] : [("Press ", T.quiet), (Shortcuts.text("Point"), T.text), (" to point at anything", T.quiet)] { t.append(T.str(w, T.ui(12), c, line: 16)) }; let w = t.size().width.rounded(.up) + 1; if bounds.width - w - 14 > x + used { T.draw(t, NSRect(x: bounds.width - w - 14, y: 2, width: w, height: 16)) } }
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); needsDisplay = true }
   private func at(_ e: NSEvent) -> Int { let p = convert(e.locationInWindow, from: nil); return seen.indices.isEmpty ? -1 : (0..<seen.count).first { rect($0).contains(p) } ?? -1 }

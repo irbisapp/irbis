@@ -94,7 +94,7 @@ final class TopBar: Pane {
   }
   private lazy var l = Button("", .ghost, picture: T.icon("panel-left", T.dim), label: "Agents and files") { [weak self] in self?.left() }
   private lazy var r = Button("", .ghost, picture: T.icon("panel-right", T.dim), label: "Agent details") { [weak self] in self?.right() }
-  override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; name.toolTip = "Home  ⇧⌘H"; l.toolTip = "Agents and files  ⌘B"; r.toolTip = "Agent details  ⌘I"; [name, l, r, meter].forEach { addSubview($0); $0.isHidden = true } }
+  override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; Shortcuts.tip(name, "Home", "Home"); Shortcuts.tip(l, "Agents and files", "Agents and Files"); Shortcuts.tip(r, "Agent details", "Agent Details"); [name, l, r, meter].forEach { addSubview($0); $0.isHidden = true } }
   required init?(coder: NSCoder) { fatalError() }
   func panels(_ a: Bool, _ b: Bool, any: Bool) { if l.on != a { l.on = a; needsDisplay = true }; if r.on != b { r.on = b }; if r.enabled != (any || b) { r.enabled = any || b } }
   func show(_ p: Project?, _ cards: [Card], loose: Bool = false, full: Bool) {

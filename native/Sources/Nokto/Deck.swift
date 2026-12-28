@@ -232,7 +232,7 @@ final class Strip: Pane {
   private var editor: (id: String, box: NameBox, done: (String?, Bool) -> Void)?
   private var items: [(tab: Button, close: Button)] = [], now = Tabs(list: [], active: "", pane: ""), over = -1
   private lazy var plus = Button("", .ghost, label: "New tab") { [weak self] in self?.add() }
-  override init() { super.init(); plus.picture = T.icon("plus", T.dim); plus.toolTip = "New tab  ⌘T"; addSubview(plus); setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityLabel("Terminal tabs") }
+  override init() { super.init(); plus.picture = T.icon("plus", T.dim); Shortcuts.tip(plus, "New tab", "New Tab"); addSubview(plus); setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityLabel("Terminal tabs") }
   required init?(coder: NSCoder) { fatalError() }
   func show(_ t: Tabs) {
     now = t; while items.count > t.list.count { let i = items.removeLast(); i.tab.removeFromSuperview(); i.close.removeFromSuperview() }

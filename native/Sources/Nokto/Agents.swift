@@ -118,7 +118,7 @@ final class AgentList: Rows {
     case .nothing: T.draw(T.str("Nothing found", T.ui(12), T.dim), NSRect(x: 16, y: r.minY + 5, width: w - 32, height: 20))
     case .card(let id):
       guard let c = cards[id], id != arriving else { return }; let set = c.group == .settled, y = r.minY + 6; if c.state != .working { c.look.0.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
-      let hint = (i == over || i == cursor && window?.firstResponder === self) ? listed.firstIndex(of: id).flatMap { $0 < 9 ? "⌘\($0 + 1)" : nil } : nil; T.draw(T.str(c.name, T.ui(), set && id != chosen && i != over ? T.dim : T.text), NSRect(x: 34, y: y, width: w - 34 - (hint == nil ? 16 : 44), height: 20)); if let hint { T.draw(T.str(hint, T.ui(12), T.dim), NSRect(x: w - 38, y: y, width: 26, height: 20)) }
+      let hint = (i == over || i == cursor && window?.firstResponder === self) ? listed.firstIndex(of: id).flatMap { $0 < 9 ? Shortcuts.text("Jump to Agent \($0 + 1)") : nil } : nil; T.draw(T.str(c.name, T.ui(), set && id != chosen && i != over ? T.dim : T.text), NSRect(x: 34, y: y, width: w - 34 - (hint == nil ? 16 : 44), height: 20)); if let hint { T.draw(T.str(hint, T.ui(12), T.dim), NSRect(x: w - 38, y: y, width: 26, height: 20)) }
       T.logo(c.model, 14)?.at(34, y + 22); var x: CGFloat = 56; func word(_ s: String, _ col: NSColor = T.dim) { let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; if x < w - 20 { T.draw(t, NSRect(x: x, y: y + 19, width: min(tw, w - x - 12), height: 20)) }; x += tw + 10 }
       word(c.state == .queued ? c.hold?.reached == true ? "Waits for the limit" : c.position.map { "Number \($0) in line" } ?? "Queued" : c.time); if !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }
     }
@@ -126,6 +126,6 @@ final class AgentList: Rows {
   override func draw(_ d: NSRect) {
     super.draw(d); guard cells.isEmpty else { return }; let y = bounds.height * 0.3, w = bounds.width - 32
     if let m = missing { T.draw(T.str(m.hint ?? "No agent is ready", T.ui(), T.text, wrap: true, center: true), NSRect(x: 16, y: y, width: w, height: 60)); if let f = m.fix { T.draw(T.str(f, T.mono(), T.dim, center: true), NSRect(x: 16, y: y + 66, width: w, height: 20)) } }
-    else { T.draw(T.str("No agents yet", T.ui(), T.text, center: true), NSRect(x: 16, y: y, width: w, height: 20)); T.draw(T.str("Press ⌘K, pick something, say what you want.", T.ui(), T.dim, wrap: true, center: true), NSRect(x: 16, y: y + 28, width: w, height: 44)) }
+    else { T.draw(T.str("No agents yet", T.ui(), T.text, center: true), NSRect(x: 16, y: y, width: w, height: 20)); T.draw(T.str((Shortcuts.text("Point").isEmpty ? "Choose Point in the menu" : "Press \(Shortcuts.text("Point"))") + ", pick something, say what you want.", T.ui(), T.dim, wrap: true, center: true), NSRect(x: 16, y: y + 28, width: w, height: 44)) }
   }
 }

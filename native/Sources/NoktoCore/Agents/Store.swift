@@ -14,6 +14,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var theme = "Dark"; public var light: Bool { theme == "Light" }
   // The terminal. Flat, because a saved file is laid over these defaults one key at a time.
   public var font = Settings.ownFont, fontSize = 13.0, lineHeight = 1.08, colors = "Nokto", cursor = "Block", blink = false, scrollback = 10, shell = "", optionKey = "Alt", copyOnSelect = false, bell = "Off", pasteWarning = true, closeWarning = true, newTab = "Project folder"
+  /// Shortcuts of your own, by the name in the menu. An empty one is off.
+  public var keys: [String: String] = [:]
   /// What Nokto opens with, and when you were last in each project.
   public var opens = "Home", visited: [String: Double] = [:]
   /// A fixed model instead of the last one you used, your own check command per project, and whether finished commands are remembered.
