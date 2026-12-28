@@ -224,6 +224,8 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "red": app.window.performClose(nil); after(150)
     case "dock-click": _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: app.base.shells.contains { !$0.closed }); after(150)
     case "dock-menu": if let i = app.applicationDockMenu(NSApp)?.items.first(where: { $0.title == str }), let a = i.action { NSApp.sendAction(a, to: i.target, from: i); after(200) } else { say(["failed": "no \(str) in the menu of the Dock icon"]); app.quit(nil) }
+    // Old conversations: waits until all are read, then says what is listed.
+    case "talks": let end = Date().addingTimeInterval(10); func look() { if let t = app.shell.talks, t.done { say(["talks": t.found.map { [$0.title, $0.text] }]); after(0) } else if Date() > end { say(["failed": "no conversations"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { look() } } }; look()
     // The terminal that drops down: what the key does, and what is in it.
     case "quick": app.base.quick.toggle(); after(400)
     case "quick-until": let end = Date().addingTimeInterval(8); func look() { if app.base.quick.deck?.term?.session.allText.range(of: str, options: .regularExpression) != nil { after(60) } else if Date() > end { say(["failed": "quick-until \(str)", "text": app.base.quick.deck?.term?.session.allText ?? "none"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { look() } } }; look()

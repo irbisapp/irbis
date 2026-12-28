@@ -16,10 +16,11 @@ final class Palette: Pane {
       let t = T.str(e.title, T.ui(), T.text), w = min(t.size().width.rounded(.up) + 2, x - 56); T.draw(t, NSRect(x: 46, y: r.minY + 8, width: w, height: 20)); if !e.detail.isEmpty, x - 58 - w > 30 { T.draw(T.str(e.detail, T.ui(12), T.dim), NSRect(x: 54 + w, y: r.minY + 8, width: x - 62 - w, height: 20)) }
     }
   }
-  private let input = Field("Search commands, agents, files and settings", size: 15, label: "Search everything"), list = List(), fixed: [Entry]; private var files: [String] = [], openFile: (String) -> Void; var close: () -> Void = {}
+  private let input = Field("Search commands, agents, files and settings", size: 15, label: "Search everything"), list = List(), fixed: [Entry]; private var files: [String] = [], openFile: (String) -> Void; /// Below everything else: the same words in your old conversations.
+    private let last: (String) -> Entry; var close: () -> Void = {}
   /// `load` runs away from the main thread. The file names live only as long as the palette.
-  init(_ e: [Entry], load: @escaping () -> [String], open o: @escaping (String) -> Void) {
-    fixed = e; openFile = o; super.init(); [input, list].forEach(addSubview); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Command palette"); input.typed = { [weak self] in self?.find() }; list.pick = { [weak self] in self?.run($0) }
+  init(_ e: [Entry], load: @escaping () -> [String], last l: @escaping (String) -> Entry, open o: @escaping (String) -> Void) {
+    last = l; fixed = e; openFile = o; super.init(); [input, list].forEach(addSubview); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Command palette"); input.typed = { [weak self] in self?.find() }; list.pick = { [weak self] in self?.run($0) }
     input.key = { [unowned self] s, _ in switch s { case #selector(moveDown(_:)): list.step(1); case #selector(moveUp(_:)): list.step(-1); case #selector(insertNewline(_:)): run(list.cursor); case #selector(cancelOperation(_:)): close(); default: return false }; return true }
     DispatchQueue.global(qos: .userInitiated).async { let f = load(); DispatchQueue.main.async { [weak self] in guard let self else { return }; self.files = f; if !self.input.stringValue.isEmpty { self.find() } } }
   }
@@ -31,7 +32,7 @@ final class Palette: Pane {
       // Only the best names become rows, however many files there are.
       var names: [(Int, Int)] = []; for (i, f) in files.enumerated() { if let s = q.score(f) { names.append((s, i)) } }; names.sort { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
       for (s, i) in names.prefix(50) { let f = files[i], dir = (f as NSString).deletingLastPathComponent; hits.append((s, fixed.count + i, Entry(title: (f as NSString).lastPathComponent, detail: dir, icon: FileIcon.name(f), file: true) { [openFile] in openFile(f) })) }
-      list.all = hits.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.map(\.2) }
+      list.all = hits.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.map(\.2) + [last(input.stringValue)] }
     list.scroll(to: 0); list.count = list.all.count; list.cursor = list.all.isEmpty ? -1 : 0; place(); list.needsDisplay = true; needsDisplay = true
   }
   var titles: [String] { list.all.map(\.title) }
@@ -47,8 +48,8 @@ final class Palette: Pane {
 }
 extension Shell {
   func togglePalette() {
-    if palette != nil { return closePalette() }; closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = project?.path
-    let p = Palette(entries(), load: { dir.map { Project.files($0) } ?? [] }) { [unowned self] f in open(.file(f)) }; p.frame = bounds; p.close = { [unowned self] in closePalette() }; palette = p; addSubview(p); p.appear(); p.begin()
+    if palette != nil { return closePalette() }; closeTalks(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = project?.path
+    let p = Palette(entries(), load: { dir.map { Project.files($0) } ?? [] }, last: { [unowned self] q in .init(title: "Search conversations for \(q)", icon: "search") { [unowned self] in toggleTalks(q) } }) { [unowned self] f in open(.file(f)) }; p.frame = bounds; p.close = { [unowned self] in closePalette() }; palette = p; addSubview(p); p.appear(); p.begin()
   }
   /// The agents that wait for you, everything in the menu bar, then places and settings.
   private func entries() -> [Palette.Entry] {

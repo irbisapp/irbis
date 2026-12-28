@@ -77,6 +77,14 @@ import NoktoCore
   }
   private func drop(_ id: String) { guard let v = terms.removeValue(forKey: id) else { return }; history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); v.session.hangUp(); v.removeFromSuperview(); margins.removeValue(forKey: id)?.removeFromSuperview(); dropped(id); if v.guest != nil { guested() } }
 
+  /// The terminal in which this conversation goes on right now.
+  func holds(_ talk: String) -> String? { let h = homes(); return terms.first { $0.value.guest?.talk(claude: h.claude, copilot: h.copilot).id == talk }?.key }
+  /// Types a command into a new tab, or into the only one while nothing has happened there.
+  func begin(_ command: String, in folder: String) {
+    if tabs.list.count == 1, let v = term, visible.count == 1, v.session.commands == 0, v.session.idle, v.guest == nil {} else { let t = fresh(folder); tabs.list.append(t); tabs.active = t.id; tabs.pane = t.root.leaves[0].id; show() }
+    let id = tabs.pane; Task { [weak self] in _ = await self?.enter(command, in: id, if: {}) }
+  }
+
   // ---- shells ----
 
   /// Restored tabs start their shell when they are first shown.

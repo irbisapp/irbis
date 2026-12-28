@@ -70,4 +70,15 @@ extension AppTests {
     XCTAssertEqual(s(o[0])["font"] as? String, "Geist Mono"); XCTAssertEqual(s(o[1])["font"] as? String, "Menlo"); XCTAssertEqual(s(o[1])["fontSize"] as? Double, 15); XCTAssertEqual(s(o[1])["cursor"] as? String, "Underline"); XCTAssertEqual(s(o[1])["colors"] as? String, "Ghostty"); XCTAssertEqual(o[1]["style"] as? Int, 2); XCTAssertEqual(o[2]["toast"] as? String, "Nokto has Ghostty's colors and font now")
     XCTAssertEqual(s(o[3])["colors"] as? String, "Nokto"); XCTAssertEqual(s(o[4])["colors"] as? String, "Ghostty", "it stays in the list")
   }
+
+  // ---- old conversations ----
+
+  func testAnOldConversationIsFoundAndGoesOn() throws {
+    let base = NSTemporaryDirectory() + "nokto-app-" + UUID().uuidString, shop = base + "/shop", data = base + "/data", fm = FileManager.default, id = "55555555-aaaa-4000-8000-000000000006", gone = "55555555-aaaa-4000-8000-000000000007"; defer { try? fm.removeItem(atPath: base) }
+    let talk = { (dir: String, said: String) in ["user", "assistant"].map { r in String(decoding: try! JSONSerialization.data(withJSONObject: ["type": r, "cwd": dir, "message": ["role": r, "content": [["type": "text", "text": said + " " + r]]]] as [String: Any]), as: UTF8.self) }.joined(separator: "\n") + "\n" }
+    for (n, t) in [("bin/claude", "#!/bin/sh\necho \"claude started [$*] in $(basename $PWD)\"\ncat\n"), (".zshrc", "PROMPT='%% '\npath=($HOME/bin $path)\n"), ("shop/a.txt", ""), ("blog/b.txt", ""), ("data/claude/projects/p/\(id).jsonl", talk(base + "/blog", "purple parrots")), ("data/claude/projects/p/\(gone).jsonl", talk(base + "/away", "green geese"))] { let f = base + "/" + n; try fm.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try t.write(toFile: f, atomically: true, encoding: .utf8) }
+    chmod(base + "/bin/claude", 0o755)
+    let o = try run([prompt, ["chord", "opt+cmd+f"], ["talks"], ["type", "geese"], ["talks"], ["key", "return"], ["wait", 100], ["update-state"], ["cmd", "p"], ["type", "purple parrots"], ["wait", 200], ["key", "return"], ["talks"], ["key", "return"], ["until", "claude started \\[--resume \(id)\\] in blog"], ["state"]], env: ["HOME": base, "NOKTO_DATA": data, "NOKTO_PROJECT": shop])
+    let t = { (i: Int) in o[i]["talks"] as! [[String]] }; XCTAssertEqual(t(0).count, 2); XCTAssertEqual(t(1).map { $0[0] }, ["green geese user"]); XCTAssertTrue((o[2]["toast"] as? String ?? "").hasPrefix("Its folder is gone"), "\(o[2])"); XCTAssertEqual(t(3).map { $0[1] }, ["purple parrots user"]); XCTAssertEqual(o[4]["project"] as? String, "blog")
+  }
 }

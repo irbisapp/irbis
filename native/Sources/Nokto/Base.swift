@@ -133,6 +133,14 @@ import NoktoCore
     NSHomeDirectory() + "/.copilot"
     #endif
   }
+  /// Where the agents' own tools keep your conversations with them.
+  var homes: Talks.Homes {
+    #if NOKTO_DRIVER
+    .init(claude: claudeHome, codex: store.home + "/codex", copilot: copilotHome, opencode: store.home + "/opencode.db")
+    #else
+    let e = ProcessInfo.processInfo.environment, h = NSHomeDirectory(); return .init(claude: claudeHome, codex: e["CODEX_HOME"] ?? h + "/.codex", copilot: copilotHome, opencode: (e["XDG_DATA_HOME"] ?? h + "/.local/share") + "/opencode/opencode.db")
+    #endif
+  }
   private(set) lazy var line = StatusLine(claude: claudeHome, data: store.home)
   /// The skill about the `nokto` command.
   private(set) lazy var guide: Guide = {
