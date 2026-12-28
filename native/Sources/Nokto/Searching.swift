@@ -56,6 +56,7 @@ extension Shell {
   /// Goes on with a conversation in its folder. One that is open in a terminal already comes to the front instead.
   func goOn(_ t: Talks.Talk) {
     for s in base.shells { if let id = s.deck.holds(t.id) { if s !== self { base.show(s) }; if let p = s.deck.room(id) { if s.home || p != s.deck.front { s.turn(to: p) }; s.deck.visit(id) }; return } }
+    if let q = base.quick.deck, let id = q.holds(t.id) { base.quick.show(); q.visit(id); return }
     var d: ObjCBool = false; guard FileManager.default.fileExists(atPath: t.folder, isDirectory: &d), d.boolValue else { return say("Its folder is gone: \((t.folder as NSString).abbreviatingWithTildeInPath)", bad: true) }; guard let c = t.command else { return }
     if t.folder == Self.den { if home || deck.front != Self.den { terminal() } } else { open(t.folder) }
     // Another window may have that project, and is in front now.
