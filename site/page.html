@@ -31,6 +31,7 @@
   <div class="lead">
     <p>Nokto is a Mac terminal. Point at an error, a file or a button on your page, say what you want, and it becomes its own agent.</p>
     <p class="go"><a class="button" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download for Mac</a><a class="button quiet" href="https://github.com/nokto-app/nokto">{{github}}View on GitHub</a></p>
+    {{brew}}
     <a class="watch" href="films/nokto.mp4" data-point><img src="films/nokto-small.jpg" alt="" width="320" height="180"><span>Watch the film</span><span><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2l10 6-10 6z"/></svg>1:07</span></a>
   </div>
   <figure class="film wide" data-point>{{film hero "A test fails in the terminal. The error is picked with Command K, an agent is asked to fix it, asks before it runs a command, and the test passes."}}</figure>
@@ -106,13 +107,13 @@
   <ul class="big">
     <li><b>0.14<i>s</i></b><span>until you can type. Over 2 times faster than Rex, 3 times faster than Warp and 6 times faster than cmux.</span></li>
     <li><b>38<i>MB</i></b><span>of memory while it waits. Rex takes 6 times as much, and Warp 10 times.</span></li>
-    <li><b>4<i>MB</i></b><span>to download. Rex is 85, and Warp is 343.</span></li>
+    <li><b>6<i>MB</i></b><span>to download. Rex is 85, and Warp is 343.</span></li>
   </ul>
   <table>
     <caption class="hide">Nokto next to six other apps</caption>
     <thead><tr><td></td><th scope="col">Ready to type</th><th scope="col">Memory, idle</th><th scope="col">Memory, busy</th><th scope="col">App size</th></tr></thead>
     <tbody>
-      <tr class="us"><th scope="row"><span>{{mark}}Nokto</span></th><td>0.14<small> s</small></td><td>38<small> MB</small></td><td>76<small> MB</small></td><td>9<small> MB</small></td></tr>
+      <tr class="us"><th scope="row"><span>{{mark}}Nokto</span></th><td>0.14<small> s</small></td><td>38<small> MB</small></td><td>76<small> MB</small></td><td>13<small> MB</small></td></tr>
       <tr><th scope="row"><span><img src="vs/ghostty.webp" alt="" width="32" height="32" loading="lazy">Ghostty</span></th><td>0.19<small> s</small></td><td>190<small> MB</small></td><td>245<small> MB</small></td><td>67<small> MB</small></td></tr>
       <tr><th scope="row"><span><img src="vs/rex.webp" alt="" width="32" height="32" loading="lazy">Rex</span></th><td>0.32<small> s</small></td><td>230<small> MB</small></td><td>396<small> MB</small></td><td>209<small> MB</small></td></tr>
       <tr><th scope="row"><span><img src="vs/iterm2.webp" alt="" width="32" height="32" loading="lazy">iTerm2</span></th><td>0.48<small> s</small></td><td>268<small> MB</small></td><td>389<small> MB</small></td><td>283<small> MB</small></td></tr>
@@ -121,7 +122,7 @@
       <tr><th scope="row"><span><img src="vs/orca.webp" alt="" width="32" height="32" loading="lazy">Orca app</span></th><td>1.78<small> s</small></td><td>964<small> MB</small></td><td>1,727<small> MB</small></td><td>824<small> MB</small></td></tr>
     </tbody>
   </table>
-  <p class="note">Measured with Nokto 0.1.6, Ghostty 1.4.0, Rex 1.0.2, iTerm2 3.7.10, Warp 0.2026.12.16, cmux 0.65.2 and Orca 1.4.324, which is a whole workspace for agents. The middle of three rounds, one for Warp. Nokto, Rex, Warp and Orca had fresh settings, the others the ones already on the Mac we used. Memory includes what Rex and Orca keep running in the background, and both were timed with that already running. Busy is the most memory used while printing a lot of text, which Ghostty, cmux and Rex do faster than Nokto. <a href="https://github.com/nokto-app/nokto/blob/main/PERFORMANCE.md">All results and the script</a></p>
+  <p class="note">Measured with Nokto 0.1.6 (its sizes with 0.2.0), Ghostty 1.4.0, Rex 1.0.2, iTerm2 3.7.10, Warp 0.2026.12.16, cmux 0.65.2 and Orca 1.4.324, which is a whole workspace for agents. The middle of three rounds, one for Warp. Nokto, Rex, Warp and Orca had fresh settings, the others the ones already on the Mac we used. Memory includes what Rex and Orca keep running in the background, and both were timed with that already running. Busy is the most memory used while printing a lot of text, which Ghostty, cmux and Rex do faster than Nokto. <a href="https://github.com/nokto-app/nokto/blob/main/PERFORMANCE.md">All results and the script</a></p>
 </section>
 
 <section id="terminal" class="grid">
@@ -158,6 +159,7 @@
 <section class="get">
   <h2>Point at something.</h2>
   <p class="go"><a class="button" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download for Mac</a></p>
+  {{brew}}
   <p class="note">Free. Apple Silicon, macOS 14 or later. Nokto is not signed with an Apple Developer account yet, so macOS blocks it the first time: go to System Settings, Privacy &amp; Security, and press Open Anyway.</p>
 </section>
 </main>

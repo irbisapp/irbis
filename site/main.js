@@ -70,6 +70,12 @@ const jump = t => { movie.currentTime = Math.min(long - .05, Math.max(0, t)); wa
 const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (screen_.requestFullscreen) screen_.requestFullscreen().catch(() => {}); else movie.webkitEnterFullscreen?.() }
 // In full screen the controls leave after a moment, and come back when you move.
 let sleep = 0; const wake = () => { cinema.classList.remove('idle'); clearTimeout(sleep); sleep = setTimeout(() => { if (document.fullscreenElement && !movie.paused && !held) cinema.classList.add('idle') }, 2200) }
+// A click copies the command. Where the browser does not allow it, the command is selected instead.
+for (const b of $('[data-copy]')) b.onclick = async () => {
+  try { await navigator.clipboard.writeText(b.dataset.copy) } catch { getSelection().selectAllChildren(b.querySelector('code')); return }
+  b.classList.add('done'); b.lastElementChild.textContent = 'Copied'; clearTimeout(b.wait); b.wait = setTimeout(() => { b.classList.remove('done'); b.lastElementChild.textContent = '' }, 1800)
+}
+
 // The line: hold and move to look for a place, and a picture shows what is there.
 let held = false, went = false
 const look = x => { const w = parts.offsetWidth, t = moment(Math.min(w, Math.max(0, x))), n = Math.floor(t), half = peek.offsetWidth / 2, l = range.getBoundingClientRect(), s = screen_.getBoundingClientRect(); peek.style.setProperty('--x', Math.min(s.right - l.left - half - 10, Math.max(s.left - l.left + half + 10, x)) + 'px'); peek.children[0].style.backgroundPosition = `${n % 10 / 9 * 100}% ${Math.floor(n / 10) / 6 * 100}%`; peek.children[1].textContent = scenes[scene(t)][1]; peek.children[2].textContent = clock(t); [...parts.children].forEach((p, i) => p.classList.toggle('on', i === scene(t))); return t }
