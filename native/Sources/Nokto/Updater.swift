@@ -49,9 +49,34 @@ import Sparkle
   func dismissUpdateInstallation() { if go { go = false; state = .ready(version) } }
 }
 
+/// The pop-up that says a new Nokto is there. The white button in it is the shell's own, so it goes on as a small button when you press Later.
+final class News: Pane {
+  static let high: CGFloat = 104
+  /// The version you do not want to hear about again until Nokto is opened anew.
+  private(set) var later = "", version = ""; private var title = ""
+  private lazy var wait = Button("Later", .ghost) { [unowned self] in later = version; moved() }
+  private lazy var new = Button("What’s new", .ghost) { [unowned self] in if let u = URL(string: "https://github.com/nokto-app/nokto/releases/tag/v\(version)") { NSWorkspace.shared.open(u) } }
+  var moved: () -> Void = {}; var words: String { isHidden ? "" : title }
+  override init() { super.init(); fill = T.float; layer?.cornerRadius = 10; layer?.shadowOpacity = 0.35; layer?.shadowRadius = 14; layer?.shadowOffset = CGSize(width: 0, height: 4); isHidden = true; addSubview(new); addSubview(wait); setAccessibilityElement(true); setAccessibilityRole(.group) }
+  required init?(coder: NSCoder) { fatalError() }
+  func show(_ s: Updater.State) {
+    let was = isHidden, old = title; switch s {
+    case .none: title = ""
+    case .ready(let v): version = v; title = "Nokto \(v) is ready"; wait.isHidden = false
+    case .loading(let v, _), .opening(let v): version = v; title = "Updating to Nokto \(v)"; wait.isHidden = true }
+    isHidden = title.isEmpty || later == version; setAccessibilityLabel(title); needsDisplay = true
+    if !isHidden, was || title != old { if was { appear(scale: true) }; NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: title, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
+  }
+  /// Where the white button goes, in this pop-up.
+  func seat(_ b: NSSize) -> NSRect { NSRect(x: 14, y: bounds.height - 14 - b.height, width: b.width, height: b.height) }
+  func lay(_ b: NSSize) { let r = seat(b), n = new.wanted, w = wait.wanted; new.frame = NSRect(x: 6, y: 32, width: n.width, height: n.height); wait.frame = NSRect(x: r.maxX + 6, y: r.midY - w.height / 2, width: w.width, height: w.height) }
+  override func draw(_ d: NSRect) { T.draw(T.str(title, T.ui(13, medium: true), T.text), NSRect(x: 14, y: 12, width: bounds.width - 28, height: 20)); Head.mark(bounds) }
+  override func mouseDown(with e: NSEvent) {}
+}
+
 extension Shell {
   func startUpdates(_ u: Updater) {
-    updates = u; u.changed = { [weak self] in self?.showUpdate($0) }; u.say = { [weak self] in self?.say($0, bad: $1) }
+    updates = u; news.moved = { [weak self] in if let self, let u = updates { showUpdate(u.state) } }; u.changed = { [weak self] in self?.showUpdate($0) }; u.say = { [weak self] in self?.say($0, bad: $1) }
     u.leaving = { [weak self] in if let w = self?.window, let q = w.attachedSheet { w.endSheet(q, returnCode: .cancel) } }; u.start(store.settings.updates)
   }
   private func showUpdate(_ s: Updater.State) {
@@ -60,7 +85,7 @@ extension Shell {
     case .ready(let v): b.title = "Update"; b.enabled = true; b.toolTip = "Nokto \(v) is ready. It downloads and opens again."; b.setAccessibilityLabel("Update to Nokto \(v)")
     case .loading(_, let n): b.title = "Downloading \(n)%"; b.enabled = false
     case .opening: b.title = "Opening the new Nokto"; b.enabled = false }
-    b.isHidden = s == .none; place()
+    b.isHidden = s == .none; news.show(s); place()
   }
   /// Updating closes Nokto for a moment. What still runs would stop, so that is your choice.
   func update() {
