@@ -179,9 +179,22 @@
   <form method="dialog"><button class="button">Got it</button></form>
 </dialog>
 <dialog class="cinema" aria-label="The Nokto film">
-  <video controls playsinline preload="none" width="1920" height="1080" aria-label="A 67 second film with music and words on screen, no voice. From the telegraph to the cursor, then Nokto: point at an error, an agent fixes it, asks first, and shows the proof."></video>
-  <div><p class="note">iPhone model: <a href="https://sketchfab.com/3d-models/apple-iphone-15-pro-max-black-df17520841214c1792fb8a44c6783ee7">Apple iPhone 15 Pro Max Black</a> by polyman, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, recolored. Music: Let’s Move by Michael Ramir C., Mixkit.</p>
-  <form method="dialog"><button class="button small quiet">Close</button></form></div>
+  <div class="screen">
+    <div class="sheet">
+      <video playsinline preload="none" width="1920" height="1080" aria-label="A 67 second film with music and words on screen, no voice. From the telegraph to the cursor, then Nokto: point at an error, an agent fixes it, asks first, and shows the proof."></video>
+      <span class="start" aria-hidden="true"><svg class="a" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg></span>
+    </div>
+    <div class="tools">
+      <button type="button" data-do="play" aria-label="Pause"><svg class="a" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><svg class="b" viewBox="0 0 24 24" aria-hidden="true"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></button>
+      <span class="now">0:00</span>
+      <div class="line"><div class="parts"></div><i class="caret"></i><input type="range" min="0" max="67.5" step="0.01" value="0" aria-label="Place in the film"><div class="peek" aria-hidden="true"><i></i><b></b><span></span></div></div>
+      <span class="all">1:07</span>
+      <button type="button" data-do="sound" aria-label="Sound off"><svg class="a" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg><svg class="b" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"/><path d="m16.5 14.5 5-5"/><path d="m16.5 9.5 5 5"/></svg></button>
+      <button type="button" data-do="full" aria-label="Full screen"><svg class="a" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg><svg class="b" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button>
+      <button type="button" data-do="close" aria-label="Close the film"><svg class="a" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+  </div>
+  <p class="note">iPhone model: <a href="https://sketchfab.com/3d-models/apple-iphone-15-pro-max-black-df17520841214c1792fb8a44c6783ee7">Apple iPhone 15 Pro Max Black</a> by polyman, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, recolored. Music: Let’s Move by Michael Ramir C., Mixkit.</p>
 </dialog>
 <div class="brackets" aria-hidden="true"></div>
 <script src="main.js" defer></script>
