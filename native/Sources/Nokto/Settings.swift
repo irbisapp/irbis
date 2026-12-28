@@ -135,7 +135,7 @@ final class SettingsSheet: Pane {
     case .terminal:
       let shells = [""] + ((try? String(contentsOfFile: "/etc/shells", encoding: .utf8)) ?? "").split(separator: "\n").map(String.init).filter { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) }, own = ((ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh") as NSString).lastPathComponent
       return [Row(name: "Shell", note: s.shell.isEmpty || s.shell.hasSuffix("/zsh") ? "For new terminals." : "For new terminals. Run dots, error marks and reruns need zsh.", views: [Pick("Shell", s.shell, { shells }, shown: { $0.isEmpty ? "Your login shell (\(own))" : $0 }) { [weak self] v in self?.put { $0.shell = v } }]),
-        pick("Nokto opens with", "Home lists your projects. ⇧⌘H goes there at any time.", \.opens, ["Home", "Last project"]),
+        pick("Nokto opens with", "Home lists your projects. ⇧⌘H goes there at any time.", \.opens, ["Home", "Last project", "Last session"]),
         pick("New tabs open in", "Splits always open in the folder you are in.", \.newTab, ["Project folder", "Same folder"]),
         Row(name: "Scrollback", note: "How much output each terminal remembers.", views: [Pick("Scrollback", "\(s.scrollback)", { Settings.scrollbacks.map { "\($0)" } }, shown: { "\($0) MB" }) { [weak self] v in self?.put { $0.scrollback = Int(v) ?? 10 } }]),
         Row(name: "Option key", note: s.optionKey == "Alt" ? "Works as Alt, for shortcuts in the shell and in programs." : "Types the symbols of your keyboard, such as @ or {.", views: [Pick("Option key", s.optionKey, { ["Alt", "Characters"] }, shown: { $0 == "Alt" ? "Alt" : "Symbols" }) { [weak self] v in self?.put { $0.optionKey = v } }]),
@@ -171,7 +171,7 @@ final class SettingsSheet: Pane {
     case .phone: return phoneRows(0)
     case .usage:
       return [Row(name: "Limits from your terminals", note: "Reads Claude's limits from its status line in any terminal. The line looks the same.", views: [Switch("Limits from your terminals", shell.line.on) { [weak self] v in _ = self?.shell.join(v); self?.build() }]),
-        flip("Saver mode", "2 agents at once, smaller budgets, and a lighter model for simple tasks.", \.saver), Row(name: "Now", note: shell.bar.meter.accessibilityLabel() ?? "", views: [act("Open usage") { [weak self] in guard let sh = self?.shell else { return }; sh.settings(); sh.usage() }])]
+        flip("Saver mode", "2 agents at once, smaller budgets, and a lighter model for simple tasks.", \.saver), Row(name: "Now", note: shell.bar.meter.words.replacingOccurrences(of: "\n", with: ". "), views: [act("Open usage") { [weak self] in guard let sh = self?.shell else { return }; sh.settings(); sh.usage() }])]
     case .news:
       return [flip("Notifications", blocked ? "macOS is blocking them. Allow Nokto in System Settings." : "Only while Nokto is in the background.", \.notify), Row(name: "Try it", note: "", views: [act(blocked ? "Open System Settings" : "Send a test", s.notify) { [weak self] in guard let self else { return }; if blocked { Banner.settings() } else { shell.testNews(); look(4) } }]), Row(name: "Tell me when", head: true)]
         + Note.Kind.allCases.map { k in let w = Switch(k.long, !s.muted.contains(k.rawValue)) { [weak self] on in self?.put { x in x.muted.removeAll { $0 == k.rawValue }; if !on { x.muted.append(k.rawValue) } } }; w.enabled = s.notify; return Row(name: k.long, views: [w]) }

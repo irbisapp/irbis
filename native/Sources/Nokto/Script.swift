@@ -22,7 +22,7 @@ import NoktoCore
   private var hold = 0.0, spot = NSPoint(x: 720, y: 300), glide: Timer?
   private lazy var arrow: CALayer = { let l = CALayer(), c = NSCursor.arrow, i = c.image; l.contents = i.layerContents(forContentsScale: 2); l.contentsScale = 2; l.bounds = CGRect(origin: .zero, size: i.size); l.anchorPoint = CGPoint(x: c.hotSpot.x / i.size.width, y: c.hotSpot.y / i.size.height); l.zPosition = 10_000; app.shell.layer?.addSublayer(l); return l }()
   /// macOS puts a badge over the window buttons while a window is filmed. In a film they look the way they always do.
-  private func lamps() { app.shell.manager.limitsChanged = {}; app.shell.bar.meter.limits = nil; for (b, c) in [(NSWindow.ButtonType.closeButton, 0xFF5F57), (.miniaturizeButton, 0xFEBC2E), (.zoomButton, 0x28C840)] as [(NSWindow.ButtonType, UInt32)] { guard let v = app.window.standardWindowButton(b) else { continue }; let r = app.shell.convert(v.convert(v.bounds, to: nil), from: nil), l = CALayer(); l.frame = CGRect(x: r.midX - 6, y: r.midY - 6, width: 12, height: 12); l.cornerRadius = 6; l.backgroundColor = T.rgb(c).cgColor; l.zPosition = 9_000; app.shell.layer?.addSublayer(l) }; app.window.standardWindowButton(.closeButton)?.superview?.superview?.alphaValue = 0 }
+  private func lamps() { for (b, c) in [(NSWindow.ButtonType.closeButton, 0xFF5F57), (.miniaturizeButton, 0xFEBC2E), (.zoomButton, 0x28C840)] as [(NSWindow.ButtonType, UInt32)] { guard let v = app.window.standardWindowButton(b) else { continue }; let r = app.shell.convert(v.convert(v.bounds, to: nil), from: nil), l = CALayer(); l.frame = CGRect(x: r.midX - 6, y: r.midY - 6, width: 12, height: 12); l.cornerRadius = 6; l.backgroundColor = T.rgb(c).cgColor; l.zPosition = 9_000; app.shell.layer?.addSublayer(l) }; app.window.standardWindowButton(.closeButton)?.superview?.superview?.alphaValue = 0 }
   static func harmless(_ c: String) -> Bool {
     // A whole file written in one go counts as an edit of that one file.
     let c = c.replacingOccurrences(of: "(?s)cat > ((src|test|public)/[A-Za-z.-]+|server\\.js|README\\.md) <<\\s*'(\\w+)'\\n.*?\\n\\3(\\n|$)", with: "cat\n", options: .regularExpression)
@@ -182,8 +182,8 @@ import NoktoCore
     case "model": if app.shell.point?.choose(str) != true { say(["failed": "no model \(str)"]); return app.quit(nil) }; after(30)
     case "shell": DispatchQueue.global().async { let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", str]; p.standardOutput = o; try? p.run(); let d = o.fileHandleForReading.readDataToEndOfFile(); DispatchQueue.main.async { self.say(["shell": String(decoding: d, as: UTF8.self)]); self.after(0) } }
     case "write": try? s[2].self is String ? (s[2] as! String).write(toFile: str, atomically: true, encoding: .utf8) : (); after(0)
-    case "away": app.shell.away = n[0] > 0; after(0)
-    case "usage": let sh = app.shell!; say(["panel": sh.panel?.text ?? "", "meter": sh.bar.meter.accessibilityLabel() ?? "", "told": sh.told.map { [$0.kind.rawValue, $0.title, $0.body] }, "saver": sh.store.settings.saver, "budget": sh.store.settings.budget, "muted": sh.store.settings.muted, "ask": sh.details.c?.ask?.kind.rawValue ?? ""]); after(0)
+    case "away": app.base.away = n[0] > 0; after(0)
+    case "usage": let sh = app.shell!; say(["panel": sh.panel?.text ?? "", "meter": sh.bar.meter.words, "logos": sh.bar.meter.ids, "chosen": sh.panel?.chosen ?? "", "told": sh.base.told.map { [$0.kind.rawValue, $0.title, $0.body] }, "saver": sh.store.settings.saver, "budget": sh.store.settings.budget, "muted": sh.store.settings.muted, "ask": sh.details.c?.ask?.kind.rawValue ?? ""]); after(0)
     case "listen": // Goes on with lines that are added to the file later.
       let f = ProcessInfo.processInfo.environment["NOKTO_SCRIPT"] ?? "", had = heard > 0 ? heard : Int(n.first ?? 0); func look() { let l = ((try? String(contentsOfFile: f, encoding: .utf8)) ?? "").components(separatedBy: "\n").dropLast(); if l.count > had { let new = l[had...].compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] }; heard = l.count; steps.append(contentsOf: new + [["listen"]]); after(0) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look) } }; look()
     case "phone-link": let end = Date().addingTimeInterval(20); func look() { let p = app.shell.phone; if p.phase == .on, p.pairing == nil { p.newCode() }; if let l = p.pairAddress { say(["link": l]); after(0) } else if Date() > end { say(["failed": "no link, \(p.phase)"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
@@ -195,6 +195,23 @@ import NoktoCore
     case "phone-state": say(["phase": "\(app.shell.phone.phase)", "phones": app.shell.phone.devices.count, "watching": app.shell.phone.watching]); after(0)
     case "knock": say(["numbers": app.shell.asking?.numbers.map(\.title) ?? []]); after(0)
     case "chat": say(["chat": app.shell.details.chatWords]); after(0)
+    // Every logo in both looks: colored pixels, and logos that came out empty.
+    case "inks":
+      var seen = 0, bad: [String] = []; let r = Bundle.main.resourceURL!.path + "/logos"
+      for d in ["", "agents/", "files/"] { for f in ((try? FileManager.default.contentsOfDirectory(atPath: r + "/" + d)) ?? []).sorted() where f.hasSuffix(".svg") || f.hasSuffix(".png") {
+        guard let i = T.mark(r + "/" + d + f, 16), let p = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 128, bitsPerPixel: 32), let b = p.bitmapData else { bad.append(f + " missing"); continue }; seen += 1
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: p); i.draw(in: NSRect(x: 0, y: 0, width: 32, height: 32)); NSGraphicsContext.restoreGraphicsState()
+        var ink = 0, tint = 0; for k in 0..<1024 { let c = (0..<3).map { Int(b[k * 4 + $0]) }; if b[k * 4 + 3] > 60 { ink += 1 }; if c.max()! - c.min()! > 12 { tint += 1 } }; if tint > 0 { bad.append(f + " colored") }; if ink < 40 { bad.append(f + " empty") } } }
+      say(["seen": seen, "bad": bad]); after(0)
+    // Windows: how many there are, what is in them, and what the menu of the Dock icon says.
+    case "windows": say(["windows": app.base.shells.map { x in ["closed": x.closed, "seen": x.window?.isVisible ?? false, "home": x.home, "rooms": x.deck.rooms.map(Shell.called), "front": Shell.called(x.deck.front), "shells": x.deck.terms.count, "tabs": x.deck.tabs.list.map(\.title), "frame": [x.window?.frame.width ?? 0, x.window?.frame.height ?? 0]] as [String: Any] }, "front": app.base.shells.firstIndex { $0 === app.base.front } ?? -1, "dock": app.applicationDockMenu(NSApp)?.items.map(\.title) ?? [], "again": app.shell.welcome.past ?? "", "file": app.shell.window?.title ?? ""]); after(0)
+    case "red": app.window.performClose(nil); after(150)
+    case "dock-click": _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: app.base.shells.contains { !$0.closed }); after(150)
+    case "dock-menu": if let i = app.applicationDockMenu(NSApp)?.items.first(where: { $0.title == str }), let a = i.action { NSApp.sendAction(a, to: i.target, from: i); after(200) } else { say(["failed": "no \(str) in the menu of the Dock icon"]); app.quit(nil) }
+    case "window": app.base.show(app.base.shells[Int(n[0])]); after(150)
+    // As if the power went. Nothing is said goodbye to.
+    case "crash": app.base.store.flush(); _exit(0)
+    case "ending": app.base.ending = Past.End(rawValue: str) ?? .quit; after(0)
     case "quit": app.quit(nil)
     default: say(["failed": "unknown step \(a)"]); app.quit(nil)
     }

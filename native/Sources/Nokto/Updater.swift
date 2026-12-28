@@ -53,7 +53,7 @@ import Sparkle
 final class News: Pane {
   static let high: CGFloat = 104
   /// The version you do not want to hear about again until Nokto is opened anew.
-  private(set) var later = "", version = ""; private var title = ""
+  var later = ""; private(set) var version = ""; private var title = ""
   private lazy var wait = Button("Later", .ghost) { [unowned self] in later = version; moved() }
   private lazy var new = Button("What’s new", .ghost) { [unowned self] in if let u = URL(string: "https://github.com/nokto-app/nokto/releases/tag/v\(version)") { NSWorkspace.shared.open(u) } }
   var moved: () -> Void = {}; var words: String { isHidden ? "" : title }
@@ -75,23 +75,19 @@ final class News: Pane {
 }
 
 extension Shell {
-  func startUpdates(_ u: Updater) {
-    updates = u; news.moved = { [weak self] in if let self, let u = updates { showUpdate(u.state) } }; u.changed = { [weak self] in self?.showUpdate($0) }; u.say = { [weak self] in self?.say($0, bad: $1) }
-    u.leaving = { [weak self] in if let w = self?.window, let q = w.attachedSheet { w.endSheet(q, returnCode: .cancel) } }; u.start(store.settings.updates)
-  }
-  private func showUpdate(_ s: Updater.State) {
+  func showUpdate(_ s: Updater.State) {
     let b = updateButton; switch s {
     case .none: b.title = ""
     case .ready(let v): b.title = "Update"; b.enabled = true; b.toolTip = "Nokto \(v) is ready. It downloads and opens again."; b.setAccessibilityLabel("Update to Nokto \(v)")
     case .loading(_, let n): b.title = "Downloading \(n)%"; b.enabled = false
     case .opening: b.title = "Opening the new Nokto"; b.enabled = false }
-    b.isHidden = s == .none; news.show(s); place()
+    b.isHidden = s == .none; news.later = base.later; news.show(s); place()
   }
-  /// Updating closes Nokto for a moment. What still runs would stop, so that is your choice.
+  /// Updating closes Nokto for a moment. Windows, tabs and conversations come back by themselves. What does not is your choice.
   func update() {
-    let n = store.settings.projects.reduce(0) { $0 + manager.cards($1).filter { [.working, .needsMe, .queued].contains($0.state) }.count }
-    let go = { [weak self] in guard let self else { return }; deck.sure { [weak self] in self?.updates?.install() } }; guard n > 0, let w = window else { return go() }
-    let a = NSAlert(); a.messageText = n == 1 ? "An agent is not done yet" : "\(n) agents are not done yet"; a.informativeText = "Updating closes Nokto for a moment and stops them."; a.addButton(withTitle: "Update Anyway"); a.addButton(withTitle: "Later")
-    a.beginSheetModal(for: w) { if $0 == .alertFirstButtonReturn { DispatchQueue.main.async(execute: go) } }
+    let ends = base.shells.flatMap(\.deck.lost), busy = base.shells.flatMap { s in s.deck.rooms.flatMap { s.deck.guests($0) } }.filter(\.working).count, own = manager.every.filter { [.working, .needsMe, .queued].contains($0.state) }.count, go = { [weak self] in self?.updates?.install(); return }
+    guard store.settings.closeWarning, !ends.isEmpty || busy + own > 0, let w = window else { return go() }; let a = NSAlert(); a.messageText = "Update now?"
+    a.informativeText = ["Nokto closes for a moment, then your windows, tabs and conversations come back.", own == 0 ? nil : own == 1 ? "An agent in the list is not done yet. It stops, and goes on by itself afterwards." : "\(own) agents in the list are not done yet. They stop, and go on by themselves afterwards.", busy == 0 ? nil : busy == 1 ? "An agent in a terminal is in the middle of something. It stops, and you tell it to go on." : "\(busy) agents in terminals are in the middle of something. They stop, and you tell them to go on.", ends.isEmpty ? nil : (ends.count == 1 ? "This command ends: " : "These commands end: ") + ends.prefix(4).map { String($0.prefix(40)) }.joined(separator: ", ") + (ends.count > 4 ? " and \(ends.count - 4) more" : "")].compactMap { $0 }.joined(separator: "\n\n")
+    a.addButton(withTitle: "Update Now"); a.addButton(withTitle: "Later"); a.beginSheetModal(for: w) { if $0 == .alertFirstButtonReturn { DispatchQueue.main.async(execute: go) } }
   }
 }

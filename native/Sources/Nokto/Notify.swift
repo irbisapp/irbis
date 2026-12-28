@@ -4,7 +4,7 @@ import UserNotifications
 
 /// Hands grouped news to macOS. macOS asks you for permission when you start an agent or send a test.
 final class Banner: NSObject, UNUserNotificationCenterDelegate {
-  private let open: (String) -> Void; init(open f: @escaping (String) -> Void) { open = f; super.init(); UNUserNotificationCenter.current().delegate = self }
+  private let open: (String?) -> Void; init(open f: @escaping (String?) -> Void) { open = f; super.init(); UNUserNotificationCenter.current().delegate = self }
   func ask(_ then: @escaping (Bool) -> Void = { _ in }) { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { ok, _ in DispatchQueue.main.async { then(ok) } } }
   /// You said no, or macOS did.
   func blocked(_ then: @escaping (Bool) -> Void) { UNUserNotificationCenter.current().getNotificationSettings { s in let no = s.authorizationStatus == .denied || (s.authorizationStatus == .authorized && s.alertSetting == .disabled); DispatchQueue.main.async { then(no) } } }
@@ -15,7 +15,7 @@ final class Banner: NSObject, UNUserNotificationCenterDelegate {
     let c = UNMutableNotificationContent(); c.title = n.title; c.body = n.body; c.sound = [.needsMe, .stuck].contains(n.kind) ? .default : nil; if let id = n.card { c.userInfo = ["card": id] }; let r = UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)
     ask { if $0 { UNUserNotificationCenter.current().add(r) } }
   }
-  func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) { let id = r.notification.request.content.userInfo["card"] as? String; DispatchQueue.main.async { NSApp.activate(); if let id { self.open(id) }; done() } }
+  func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) { let id = r.notification.request.content.userInfo["card"] as? String; DispatchQueue.main.async { NSApp.activate(); self.open(id); done() } }
 }
 extension Note {
   init(_ c: Card, _ a: Manager.Attention) {

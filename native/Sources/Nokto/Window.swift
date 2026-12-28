@@ -1,28 +1,27 @@
 import AppKit
 import NoktoCore
 
-/// Everything in the window, and what the shortcuts do. Three panels on a see-through ground: left, terminal, details.
+/// Everything in one window, and what the shortcuts do. What all windows share is in `Base`. Three panels on a see-through ground: left, terminal, details.
 @MainActor final class Shell: Pane {
-  let store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
+  let base: Base, store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
   let deck: Deck, grips = [Grip(), Grip(), Grip()]; private(set) var browser: Browser?, offer: Offer?; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
-  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); var updates: Updater?; let updateButton = Button("", .main) {}, news = News(); var palette: Palette?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, finding = false, gitless = false
+  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); let updateButton = Button("", .main) {}, news = News(); var palette: Palette?; private var toastView: Hint?, toastEnd: DispatchWorkItem?, gitless = false
   /// The first screen is in front. `loose` is a terminal without a project. `here` is the project you are looking at.
   var home = true; var here: Project? { home ? nil : project }
-  init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
-    store = s; manager = Manager(s); side = Side(manager); details = Details(manager); clip = c; always = a; deck = Deck(s, clip: c, always: a); super.init(); restyle()
+  /// You closed the window. What runs in it goes on.
+  var closed = false
+  var phone: Phone { base.phone }; var link: Link { base.link }; var line: StatusLine { base.line }; var guide: Guide { base.guide }; var updates: Updater? { base.updates }
+  init(_ b: Base) {
+    base = b; let s = b.store; store = s; manager = b.manager; side = Side(manager); details = Details(manager); clip = b.clip; always = b.always; deck = Deck(s, b.history, clip: clip, always: always); super.init(); restyle()
     back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; ground.layer?.cornerRadius = 10; [back, tint, ground, bar, side, deck, details, welcome].forEach(addSubview); grips.forEach(addSubview); updateButton.go = { [unowned self] in update() }; updateButton.isHidden = true; addSubview(news); addSubview(updateButton); details.isHidden = true; glass()
-    manager.changed = { [unowned self] c in if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; count() }
-    manager.removed = { [unowned self] id in agents.remove(id); if details.what?.card == id { closeDetails() }; count() }; manager.filesChanged = { [unowned self] in project?.refresh() }
-    manager.limitsChanged = { [unowned self] in bar.meter.limits = store.limits; bar.meter.tick(); panel?.build() }; bar.meter.limits = s.limits; bar.meter.go = { [unowned self] in usage() }
-    watch = Watch(line.limits) { [unowned self] d, at in manager.terminal(d, at: at) }
-    manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.note = { [unowned self] n in if NSApp.isActive || always { say("\(n.title). \(n.body)") }; notes.add(n) }
-    let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; details.toast = toast; side.toast = toast; deck.toast = toast; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? "Nokto" : t }; deck.point = { [unowned self] in togglePoint($0, at: $1) }; deck.served = { [unowned self] in heard($0) }; deck.local = { [unowned self] in openBrowser($0) }
-    deck.guested = { [unowned self] in agents.guests = deck.guests(); side.visited = !agents.guests.isEmpty; count() }; desk.changed = { [unowned self] in wish() }; desk.say = { [unowned self] in say($0) }; desk.asks = { [unowned self] w in notes.add(Note(.needsMe, "\(w.who) needs you", "It wants to run a command in \(w.place).")); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: "\(w.who) wants to run a command", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
+    bar.meter.feed = { [unowned b] in (b.agents, b.store.settings.bars) }; bar.meter.go = { [unowned self] in usage($0) }; bar.meter.tick(); deck.saved = { [unowned b] in b.save() }; news.moved = { [unowned self] in base.later = news.later; base.updated(base.updates?.state ?? .none) }
+    let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; details.toast = toast; side.toast = toast; deck.toast = toast; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? deck.front.isEmpty ? "Nokto" : Self.called(deck.front) : t }; desk.taken = { [unowned self] in base.has($0, but: self) != nil }; deck.point = { [unowned self] in togglePoint($0, at: $1) }; deck.served = { [unowned self] in heard($0) }; deck.local = { [unowned self] in openBrowser($0) }
+    deck.guested = { [unowned self] in agents.guests = deck.guests(); side.visited = !agents.guests.isEmpty; count(); base.save() }; desk.changed = { [unowned self] in wish() }; desk.say = { [unowned self] in say($0) }; desk.asks = { [unowned self] w in base.notes.add(Note(.needsMe, "\(w.who) needs you", "It wants to run a command in \(w.place).")); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: "\(w.who) wants to run a command", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
     desk.opened = { [unowned self] p in store.settings.projects = Array((store.settings.projects.filter { $0 != p } + [p]).suffix(12)); store.settings.visited[p] = Date().timeIntervalSince1970; count() }; bar.go = { [unowned self] in turn(to: $0) }; bar.shut = { [unowned self] in shut($0) }; agents.visit = { [unowned self] in closePoint(); deck.visit($0) }
-    if let r = Bundle.main.resourceURL { manager.bin = r.path + "/bin"; manager.makePage = { Site(mine: false) } }; details.tryIt = { [unowned self] in tryIt($0, compare: $1) }; grips[2].moved = { [unowned self] x, end in store.settings.browserWidth = Double(max(280, (browser?.frame.maxX ?? 0) - x)); place(live: !end) }
-    agents.show = { [unowned self] in open(.agent($0)) }; agents.recheck = { [unowned self] in findTools(force: true) }; side.tree.show = { [unowned self] in open($1 ? .change($0) : .file($0)) }; agents.leave = { [unowned self] in leave() }; side.tree.leave = { [unowned self] in leave() }
+    details.tryIt = { [unowned self] in tryIt($0, compare: $1) }; grips[2].moved = { [unowned self] x, end in store.settings.browserWidth = Double(max(280, (browser?.frame.maxX ?? 0) - x)); place(live: !end) }
+    agents.show = { [unowned self] in open(.agent($0)) }; agents.recheck = { [unowned self] in base.findTools(force: true) }; side.tree.show = { [unowned self] in open($1 ? .change($0) : .file($0)) }; agents.leave = { [unowned self] in leave() }; side.tree.leave = { [unowned self] in leave() }
     details.close = { [unowned self] in closeDetails() }; details.go = { [unowned self] in open($0) }; details.decided = { [unowned self] id in if details.what == .agent(id) { if let n = upNext { open(.agent(n)) } else { closeDetails() } } }; details.wide = { [unowned self] in if details.bounds.width < 640 { width = 640; place() } }
-    bar.openProject = { [unowned self] in goHome() }; bar.left = { [unowned self] in toggleSide() }; bar.right = { [unowned self] in toggleDetails() }; welcome.open = { [unowned self] in if let p = $0 { open(p) } else { pick() } }; welcome.terminal = { [unowned self] in terminal() }; welcome.back = { [unowned self] in leaveHome() }
+    bar.openProject = { [unowned self] in goHome() }; bar.left = { [unowned self] in toggleSide() }; bar.right = { [unowned self] in toggleDetails() }; welcome.open = { [unowned self] in if let p = $0 { open(p) } else { pick() } }; welcome.terminal = { [unowned self] in terminal() }; welcome.back = { [unowned self] in leaveHome() }; welcome.again = { [unowned self] in base.again() }
     grips[0].moved = { [unowned self] x, end in store.settings.sidebarWidth = Double(min(400, max(220, x - 12))); place(live: !end) }; width = CGFloat(s.settings.detailsWidth); grips[1].moved = { [unowned self] x, end in width = max(280, bounds.width - x - 12); place(live: !end); if end { width = details.frame.width; store.settings.detailsWidth = Double(width) } }
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(looksChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
   }
@@ -32,47 +31,21 @@ import NoktoCore
   override func didAddSubview(_ v: NSView) { super.didAddSubview(v); if window != nil { pointers(v, came: true) } }
   override func willRemoveSubview(_ v: NSView) { super.willRemoveSubview(v); if window != nil { pointers(v, came: false) } }
 
-  // ---- usage and news ----
+  // ---- what the shared part tells ----
 
-  private var watch: Watch?
-  /// Claude Code's own settings folder. The test driver never touches the real one.
-  private(set) lazy var line: StatusLine = {
-    #if NOKTO_DRIVER
-    StatusLine(claude: store.home + "/claude", data: store.home)
-    #else
-    StatusLine(claude: ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude", data: store.home)
-    #endif
-  }()
-  /// The skill about the `nokto` command. The test driver never touches the real folders.
-  private(set) lazy var guide: Guide = {
-    #if NOKTO_DRIVER
-    Guide(claude: store.home + "/claude", agents: store.home + "/agents")
-    #else
-    Guide(claude: ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude", agents: NSHomeDirectory() + "/.agents")
-    #endif
-  }()
+  func changed(_ c: Card) { if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; count() }
+  func removed(_ id: String) { agents.remove(id); if details.what?.card == id { closeDetails() }; count() }
+  func refill() { if let p = project { fill(p) }; count() }
+  func change(_ f: (inout Settings) -> Void) { base.change(f) }; func findTools(force: Bool = false) { base.findTools(force: force) }; func add(_ a: Added, icon: String? = nil) { base.add(a, icon: icon) }; func drop(_ id: String) { base.drop(id) }
+  func testNews() { base.testNews() }; func newsBlocked(_ f: @escaping (Bool) -> Void) { base.newsBlocked(f) }
   func teach(_ on: Bool) { do { if on { try guide.add(); say("Added. New sessions of Claude Code and Codex know it") } else { try guide.remove(); say("Removed") } } catch { say("\(error)", bad: true) } }
   func join(_ on: Bool) -> Bool { do { if on { try line.connect(); say("Connected. Your status line looks the same") } else { try line.disconnect(); say("Disconnected. Your status line is as it was") } } catch { say("\(error)", bad: true) }; return line.on }
 
-  static let hello = Note(.done, "Notifications work", "Nokto tells you here when an agent is done or needs you.")
-  #if NOKTO_DRIVER
-  private func allowNews() {}
-  func testNews() { told.append(Self.hello) }
-  func newsBlocked(_ f: @escaping (Bool) -> Void) { f(false) }
-  var told: [Note] = [], away = false
-  private lazy var notes = Notifier(settings: { [unowned self] in store.settings }, away: { [unowned self] in away }, show: { [unowned self] in told.append($0) })
-  #else
-  private lazy var banner = Banner { [unowned self] in find($0) }
-  private func allowNews() { if store.settings.notify { banner.ask() } }
-  func testNews() { banner.show(Self.hello) }
-  func newsBlocked(_ f: @escaping (Bool) -> Void) { banner.blocked(f) }
-  private lazy var notes = Notifier(settings: { [unowned self] in store.settings }, away: { !NSApp.isActive }, show: { [unowned self] in banner.show($0) })
-  #endif
   /// A notification opens its agent, also when another project is in front.
   func find(_ id: String) { guard let c = manager.card(id) else { return }; closePoint(); if here?.path != c.project { open(c.project) }; if project?.path == c.project { side.show(.agents); open(.agent(id)) } }
-  func usage() {
-    if let p = panel { p.removeFromSuperview(); panel = nil; focusTerm(); return }; closePalette(); guard here != nil, sheet == nil else { return }; closePoint(); let p = UsagePanel(store, linked: line.on, join: { [unowned self] in join($0) }) { [unowned self] in project.map { manager.cards($0.path) } ?? [] }
-    p.frame = bounds; p.close = { [unowned self] in usage() }; p.turn = { [unowned self] in manager.setSaver($0) }; panel = p; addSubview(p); p.appear(); window?.makeFirstResponder(p)
+  /// Opens the panel at one agent, or at the first. The logo of the open one closes it, another logo changes to that one.
+  func usage(_ id: String? = nil) {
+    if let p = panel { if let id, id != p.chosen { return p.pick(id) }; p.removeFromSuperview(); panel = nil; focusTerm(); return }; closePalette(); guard !home, sheet == nil else { return }; closePoint(); let p = UsagePanel(self, id); p.frame = bounds; p.close = { [unowned self] in usage() }; panel = p; addSubview(p); p.appear(); window?.makeFirstResponder(p)
   }
 
   // ---- looks ----
@@ -122,28 +95,24 @@ import NoktoCore
 
   // ---- project and terminal ----
 
-  /// Off until you turn it on in Settings.
-  private(set) lazy var phone: Phone = {
-    #if NOKTO_DRIVER
-    let r = ProcessInfo.processInfo.environment["NOKTO_RELAY"] ?? "ws://127.0.0.1:9 http://127.0.0.1:9" // Never the real one by accident.
-    #else
-    let r: String? = nil
-    #endif
-    let p = Phone(manager, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", relay: r); p.changed = { [weak self] in self?.settleKnock(); if let s = self?.sheet, s.page == .phone { s.build() } }; p.knocked = { [weak self] in self?.knock($0) }
-    let c = NSWorkspace.shared.notificationCenter; c.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak p] _ in MainActor.assumeIsolated { p?.sleeps() } }; c.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak p] _ in MainActor.assumeIsolated { p?.wakes() } }; return p
-  }()
-  /// Chrome's extension. The driver never touches your real Chrome.
-  private(set) lazy var link: Link = {
-    let e = ProcessInfo.processInfo.environment, real = (e["HOME"] ?? NSHomeDirectory()) + "/Library/Application Support/Google/Chrome", l = Link(home: store.home, chrome: App.driven == nil ? real : e["NOKTO_CHROME"], program: Bundle.main.executablePath ?? "", source: (Bundle.main.resourcePath ?? "") + "/chrome")
-    l.changed = { [weak self] in self?.sheet?.build() }; l.take = { [weak self] i, p in guard let self else { return "Nokto is closing." }; return receive(i, p) }; return l
-  }()
   /// Something you pointed at in Chrome. It lands in the request box, with its picture above it. Nothing starts until you say what should happen.
-  private func receive(_ i: Item, _ png: Data?) -> String? {
+  func receive(_ i: Item, _ png: Data?) -> String? {
     guard project != nil else { return "Open a project in Nokto first." }; leaveHome(); if window?.attachedSheet != nil { return "Nokto is waiting for an answer to a question." }; var i = i; if sheet != nil { settings() }
     let shot = png.flatMap(NSImage.init(data:)); if let png, shot != nil { let f = NSTemporaryDirectory() + "nokto-\(UUID().uuidString).png"; if (try? png.write(to: URL(fileURLWithPath: f))) != nil { i.image = f } }
     if point == nil { togglePoint() }; point?.bring(i, shot); window?.deminiaturize(nil); window?.makeKeyAndOrderFront(nil); NSApp.activate(); return nil
   }
-  func boot(_ path: String?) { link.start(); place(); count(); if let p = path ?? (store.settings.opens == "Last project" ? store.settings.projects.first : nil) { open(p) }; Task { await manager.restore(); if store.settings.phoneOn { phone.start() }; if let p = project { fill(p) }; count(); findTools() } }
+  func boot(_ path: String?) { place(); count(); if let path { open(path) } }
+  /// What is open here, for the next start. Nil when nothing is.
+  func past(_ claude: String, _ copilot: String) -> Past.Window? {
+    guard !deck.rooms.isEmpty else { return nil }; let f = window?.frame ?? .zero; return Past.Window(frame: [f.minX, f.minY, f.width, f.height].map(Double.init), rooms: deck.rooms, front: deck.front, home: home, tabs: deck.rooms.reduce(into: [:]) { $0[$1] = deck.tabs($1) }, talks: deck.talks(claude, copilot))
+  }
+  /// Opens again what was open. Folders that are gone and projects that are open already are left out.
+  func bring(_ w: Past.Window) {
+    var d: ObjCBool = false; let l = w.rooms.filter { FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue && base.has($0, but: self) == nil }; guard let first = l.first else { return }
+    deck.bring(l, w.tabs, w.talks); turn(to: l.contains(w.front) ? w.front : first); if w.home { goHome() }
+  }
+  /// The window goes away for good, or Nokto quits.
+  func end() { browser?.stop(); desk.stop(); deck.shut() }
   private func pick() { let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false; o.prompt = "Open"; if let w = window { o.beginSheetModal(for: w) { [weak self] in if $0 == .OK, let u = o.url { self?.open(u.path) } } } }
   /// Files until the first agent exists, then agents.
   private func fill(_ p: Project) { agents.reset(manager.cards(p.path)); side.show(agents.cards.isEmpty ? .files : .agents) }
@@ -164,7 +133,9 @@ import NoktoCore
       closeBrowser(); hideOffer(); closeDetails(); project = nil; loose = false; if deck.rooms.isEmpty || home { home = false; goHome() } else { turn(to: deck.rooms[max(0, i - 1)]) } }
   }
   func open(_ path: String) {
-    if let p = project, p.path == realpath(path, nil).map({ r in defer { free(r) }; return String(cString: r) }) { return home ? leaveHome() : focusTerm() }; enter(path)
+    let real = realpath(path, nil).map { r in defer { free(r) }; return String(cString: r) }; if let p = project, p.path == real { return home ? leaveHome() : focusTerm() }
+    // Every project is in one window only, so that one comes to the front.
+    if let real, let o = base.has(real, but: self) { base.show(o); return o.open(real) }; enter(path)
   }
   private func enter(_ path: String) {
     do { let p = try Project(path); project = p; loose = false; home = false; deck.runStrip.hint = !store.settings.pointed; store.settings.visited[p.path] = Date().timeIntervalSince1970; closeBrowser(); hideOffer(); closeDetails(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in guard let self else { return }; side.refresh(); count(); if case .change? = details.what { details.show(details.what!, project) } }; side.open(p); fill(p); place(); deck.open(p.path); count(); p.refresh() }
@@ -220,33 +191,12 @@ import NoktoCore
 
   // ---- agents ----
 
-  /// Adds the proven agents on this Mac, except those you removed. Then asks every tool what it can do, once a day.
-  func findTools(force: Bool = false) {
-    guard Tools.looks else { return ask(force) }
-    DispatchQueue.global(qos: .userInitiated).async { let l = Added.found(); DispatchQueue.main.async { let s = self.store.settings, new = l.filter { a in !s.removed.contains(a.id) && !s.added.contains { $0.id == a.id } }; if !new.isEmpty { self.change { $0.added += new } }; self.ask(force) } }
-  }
-  private func ask(_ force: Bool) {
-    let known = store.tools, new = Date().timeIntervalSince1970 - 86400; ready(); guard force || known.isEmpty || !known.contains(where: \.signedIn) || known.contains(where: { $0.at < new }) || Set(known.map(\.id)) != Set(Tools.all.map(\.id)), !finding else { return }; finding = true; agents.again.enabled = false
-    DispatchQueue.global(qos: .userInitiated).async { let git = Git.ready; DispatchQueue.main.async { self.needGit(!git) } }
-    DispatchQueue.global(qos: .userInitiated).async { let l = Tools.all, f = Self.askAll(l); DispatchQueue.main.async { self.finding = false; self.agents.again.enabled = true; self.store.tools = f; self.ready(); self.sheet?.build(); if l.map(\.id) != Tools.all.map(\.id) { self.ask(true) } } }
-  }
-  /// All at once, because one that does not answer takes its time.
-  nonisolated private static func askAll(_ l: [AgentTool]) -> [ToolStatus] { let lock = NSLock(); nonisolated(unsafe) var out = [Int: ToolStatus](); DispatchQueue.concurrentPerform(iterations: l.count) { i in let s = l[i].detect(); lock.lock(); out[i] = s; lock.unlock() }; return l.indices.compactMap { out[$0] } }
-  /// Adds an agent and asks only that one what it can do.
-  func add(_ a: Added, icon: String? = nil) {
-    guard !store.settings.added.contains(where: { $0.id == a.id }) else { return say("\(a.name) is already added", bad: true) }; change { $0.added.append(a); $0.removed.removeAll { $0 == a.id } }; store.tools.append(ToolStatus(id: a.tool, name: a.name, waiting: "Asking it which models it has")); sheet?.build(); let logos = T.logos
-    DispatchQueue.global(qos: .userInitiated).async {
-      if let icon, let u = URL(string: icon), u.scheme == "https", u.host == Listed.address.host, let d = try? Data(contentsOf: u), d.count < 200_000 { try? FileManager.default.createDirectory(atPath: logos, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: "\(logos)/\(a.id).svg"), options: .atomic) }
-      guard let s = Tools.find(a.tool)?.detect() else { return }; DispatchQueue.main.async { if let i = self.store.tools.firstIndex(where: { $0.id == a.tool }) { self.store.tools[i] = s }; self.ready(); self.sheet?.build() }
-    }
-  }
-  func drop(_ id: String) { change { $0.removed.append(String(id.dropFirst(Added.mark.count))); $0.added.removeAll { $0.tool == id }; $0.passed.removeAll { $0 == id } }; store.tools.removeAll { $0.id == id }; ready(); sheet?.build() }
   /// A new Mac has no git until Apple's command line tools are there.
-  private func needGit(_ no: Bool) {
+  func need(_ no: Bool) {
     guard no else { if gitless { gitless = false; welcome.need = nil; project?.refresh() }; return }; gitless = true
     welcome.need = ("Agents need git, which comes with Apple's command line tools.", "Install them", { [unowned self] in let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select"); p.arguments = ["--install"]; try? p.run(); say("macOS asks you to install them. Open Nokto again when it is done.") }); if project != nil { say("Agents need git. Run xcode-select --install", bad: true) }
   }
-  private func ready() { if home { greet() }; agents.missing = store.tools.isEmpty || store.tools.contains(where: \.signedIn) ? nil : store.tools.first }
+  func ready() { if home { greet() }; agents.missing = store.tools.isEmpty || store.tools.contains(where: \.signedIn) ? nil : store.tools.first }
   func togglePoint(_ again: Item? = nil, at spot: NSRect? = nil) {
     if point != nil { return closePoint() }; closePalette(); guard here != nil, sheet == nil else { return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
     for v in deck.visible { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } }
@@ -255,7 +205,7 @@ import NoktoCore
       let l = side.list; for i in l.shown { let r = l.rect(i); guard r.minY >= -1, r.maxY <= l.bounds.height + 1, l.can(i) else { continue }; let at = convert(r.insetBy(dx: 6, dy: 0), from: l)
         if side.view == .files { let f = side.tree.rows[i]; if case .hidden = f.kind { continue }; t.append(.init(item: Item(kind: .path, label: f.entry.path, path: f.entry.path, dir: f.entry.dir), rect: at)) }
         else if case .card(let id) = agents.cells[i], let c = agents.cards[id], [.done, .kept].contains(c.state) { var i = Item(kind: .card, label: c.request, text: (try? String(contentsOfFile: store.folder(id) + "/change.diff", encoding: .utf8)).map { String($0.prefix(200_000)) } ?? c.answer ?? ""); i.card = id; i.request = c.request; t.append(.init(item: i, rect: at)) } } }
-    let m = store.tools.filter(\.signedIn).flatMap(\.models), v = Point(t, models: m, recents: store.settings.recents, wanted: store.settings.defaultModel ?? store.settings.model, none: finding || store.tools.isEmpty ? nil : store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready"); v.experimental = { [unowned self] in store.settings.experimental($0) }; v.frame = bounds; v.close = { [unowned self] in closePoint() }
+    let m = store.tools.filter(\.signedIn).flatMap(\.models), v = Point(t, models: m, recents: store.settings.recents, wanted: store.settings.defaultModel ?? store.settings.model, none: base.finding || store.tools.isEmpty ? nil : store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready"); v.experimental = { [unowned self] in store.settings.experimental($0) }; v.frame = bounds; v.close = { [unowned self] in closePoint() }
     v.start = { [unowned self] text, items, model, from in Task { await launch(text, items, model, from) } }; point = v; addSubview(v)
     if let web { let l = web.sights.filter { !$0.site.view.isHidden && $0.site.address != nil }; v.pages = l.map { s in let r = convert(s.site.view.bounds, from: s.site.view); return Point.Page(rect: r) { [weak self, weak s] p in guard let self, let s, let (i, at) = await s.site.at(s.site.view.convert(p, from: self)) else { return nil }; return .init(item: i, rect: self.convert(at, from: s.site.view)) } }; Task { [weak v] in for s in l { let f = await s.site.all(); v?.add(f.map { .init(item: $0.0, rect: self.convert($0.1, from: s.site.view)) }) } } }
     v.begin(); if !store.settings.pointed { store.settings.pointed = true; deck.pointed() }
@@ -269,7 +219,7 @@ import NoktoCore
     // Pointing at an agent's own version tells that agent. A new one would not have its changes.
     if let u = items.first?.url.flatMap(URL.init(string:)), let c = manager.owner(of: u) { closePoint(); do { if let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; await manager.endTry(c.id); try await manager.redirect(c.id, text, items); say("Sent to the agent that made this version"); open(.agent(c.id)) } catch { say("\(error)", bad: true) }; return }
     do {
-      let c = try await manager.start(project: p.path, request: text, items: items, model: model); store.settings.recents = Array(([text] + store.settings.recents.filter { $0 != text }).prefix(30)); store.settings.model = model.key; closePoint(); allowNews()
+      let c = try await manager.start(project: p.path, request: text, items: items, model: model); store.settings.recents = Array(([text] + store.settings.recents.filter { $0 != text }).prefix(30)); store.settings.model = model.key; closePoint(); base.allowNews()
       agents.put(manager.card(c.id) ?? c, arriving: true); let to = side.isHidden ? nil : agents.place(c.id); if let to { Point.fly(from: from, to: convert(to, from: nil), over: self) { [weak self] in self?.agents.landed() } } else { agents.landed() }; count()
     } catch { say("\(error)", bad: true); point?.failed() }
   }
@@ -284,11 +234,6 @@ import NoktoCore
   func settings(_ page: SettingsSheet.Page? = nil) {
     if let s = sheet { if let page, page != s.page { return s.open(page) }; s.removeFromSuperview(); sheet = nil; focusTerm(); return }; closePoint(); if panel != nil { usage() }
     let s = SettingsSheet(self, page); s.frame = bounds; sheet = s; addSubview(s); s.appear(); window?.makeFirstResponder(s)
-  }
-  /// Every setting goes through here, so what it changes is on screen at once.
-  func change(_ f: (inout Settings) -> Void) {
-    let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.light != was.light { Self.wear(n.light) }; if n.see != was.see || n.light != was.light { glass() }; if n.updates != was.updates { updates?.auto(n.updates) }
-    let look = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if look(n) != look(was) { restyle() }
   }
   func restyle() { let s = store.settings; TermView.prefs = s; Glyphs.style = (Glyphs.has(s.font) ? s.font : Settings.ownFont, s.safeSize, s.safeLine); deck.restyle() }
   func zoom(_ d: Int) { change { $0.fontSize = d == 0 ? 13 : min(32, max(8, $0.safeSize.rounded() + Double(d))) }; sheet?.build() }

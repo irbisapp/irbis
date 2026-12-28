@@ -7,7 +7,8 @@ import NoktoCore
   struct Wish { let id: UUID, from: String, who: String, logo: NSImage?, command: String, folder: String, place: String, risk: String?, key: String?, done: (Bool?) -> Void }
   private let deck: Deck, store: Store; private var hub: Hub?, keys: [String: String] = [:], made: [String: String] = [:], names: [String: Int] = [:], last = 0, fine: [String: (agent: pid_t, keys: Set<String>)] = [:]
   private(set) var wishes: [Wish] = [] { didSet { changed() } }
-  var changed: () -> Void = {}, say: (String) -> Void = { _ in }, asks: (Wish) -> Void = { _ in }, opened: (String) -> Void = { _ in }
+  var changed: () -> Void = {}, say: (String) -> Void = { _ in }, asks: (Wish) -> Void = { _ in }, opened: (String) -> Void = { _ in }, /// Open in another window.
+    taken: (String) -> Bool = { _ in false }
   /// How long an agent waits for you. Its own tools give up after two minutes, and a yes must never come after that.
   #if NOKTO_DRIVER
   let patience = Double(ProcessInfo.processInfo.environment["NOKTO_PATIENCE"] ?? "") ?? 100
@@ -37,7 +38,7 @@ import NoktoCore
     case .tab(let f, let c): let d = try Order.folder(f ?? ".", from: cwd); return try await open(me, d, c, "a new tab") { [unowned self] in deck.add(to: deck.room(me) ?? "", d) }
     case .split(let down, let f, let c): let d = try Order.folder(f ?? ".", from: cwd); return try await open(me, d, c, "a new split") { [unowned self] in deck.add(to: deck.room(me) ?? "", d, beside: me, down: down) }
     case .project(let f, let c):
-      let d = try Order.folder(f, from: cwd); guard d != "/" else { throw Order.Wrong("The whole disk is no project.") }; let new = !deck.rooms.contains(d)
+      let d = try Order.folder(f, from: cwd); guard d != "/" else { throw Order.Wrong("The whole disk is no project.") }; guard !taken(d) else { throw Order.Wrong("\(Shell.called(d)) is open in another window. nokto tab \(d) opens a tab for it here.") }; let new = !deck.rooms.contains(d)
       return try await open(me, d, c, new ? "the project \(Shell.called(d))" : "a new tab in \(Shell.called(d))") { [unowned self] in let id = deck.add(to: d, d); if id != nil, new { opened(d) }; return id }
     case .run(let t, let c): let id = try mine(t, me); try free(id, t); let d = deck.terms[id]?.session.cwd ?? cwd; try await ask(me, c, d, "a tab it opened"); try await type(c, id, t); return (true, "Running in \(t). nokto wait \(t) waits for its end, nokto read \(t) shows what it says.")
     case .read(let t, let n): let s = try mine(t, me), text = deck.terms[s]?.session.tail(n) ?? ""; return (true, text.isEmpty ? "\(t) is still empty." : text)
@@ -99,11 +100,8 @@ import NoktoCore
     // The same agent may have asked for the same kind of thing twice.
     for x in wishes where x.from == w.from && x.key == k { settle(x.id, true) }
   }
-  /// Puts the command in as pasted text, so that the shell does not complete or replace any of it, and presses Return.
   private func type(_ c: String, _ id: String, _ t: String) async throws {
-    let end = Date().addingTimeInterval(15); while let s = deck.terms[id]?.session, !(s.prompted ? s.idle : s.idle && s.heard > 0 && Date() > end.addingTimeInterval(-12)), Date() < end, !Task.isCancelled { try? await Task.sleep(nanoseconds: 50_000_000) }
-    guard let s = deck.terms[id]?.session else { throw Order.Wrong("\(t) was closed.") }; try here(); try free(id, t); let n = s.commands; s.send("\u{15}"); s.paste(c); s.send("\r")
-    let wait = Date().addingTimeInterval(2); while s.prompted, s.commands == n, Date() < wait, !Task.isCancelled { try? await Task.sleep(nanoseconds: 20_000_000) }
+    guard try await deck.enter(c, in: id, if: { try here(); try free(id, t) }) else { throw Order.Wrong("\(t) was closed.") }
   }
   private func wait(_ id: String, _ t: String, _ seconds: Int) async throws -> (Bool, String) {
     let end = Date().addingTimeInterval(Double(seconds)); while let s = deck.terms[id]?.session, !s.idle, Date() < end, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }

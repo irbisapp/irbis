@@ -17,6 +17,6 @@ if [ -z "$built" ]; then
 wait $a && [ $d = 0 ] || { grep -h error: build/app.log build/driver.log build/tests-build.log; echo "The build failed"; exit 1; }
 fi
 export B="$(swift build $F --show-bin-path)/NoktoTests.xctest" X="$(xcrun -f xctest)" L="$(mktemp -d)"
-for f in Tests/NoktoTests/*Tests.swift; do n=$(basename $f .swift); grep -oE 'func test[A-Za-z]+' $f | sed "s/func /$n\//"; done | grep -E "${1:-.}" > "$L/list"
+for f in Tests/NoktoTests/*Tests.swift; do n=$(grep -oE '(class|extension) [A-Za-z]+Tests' $f | head -1 | cut -d' ' -f2); grep -oE 'func test[A-Za-z]+' $f | sed "s/func /$n\//"; done | grep -E "${1:-.}" > "$L/list"
 xargs -P "${JOBS:-4}" -n 1 ./test.sh --one < "$L/list" | tee "$L/all"
 want=$(wc -l < "$L/list" | tr -d ' '); got=$(grep -c ^pass "$L/all"); echo "$got passed of $want"; [ "$got" = "$want" ]

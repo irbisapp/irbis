@@ -13,15 +13,18 @@ import NoktoCore
   /// Every open project, in the order you opened them. `tabs` belongs to the one in front, the others wait here.
   private(set) var rooms: [String] = []; private var parked: [String: Tabs] = [:]; var front: String { project }
   func tabs(_ p: String) -> Tabs? { p == project ? tabs : parked[p] }
-  private func put(_ t: Tabs, _ p: String) { if p == project { tabs = t; strip.show(t) } else { parked[p] = t }; if !p.isEmpty { store.save(t, p) } }
+  private func put(_ t: Tabs, _ p: String) { if p == project { tabs = t; strip.show(t) } else { parked[p] = t }; keep(t, p) }
+  /// Plain terminals can be open in several windows, so they have no file of their own.
+  private func keep(_ t: Tabs, _ p: String) { if !p.isEmpty { if p != Shell.den { store.save(t, p) }; saved() } }; var saved: () -> Void = {}
+  private func kept(_ p: String) -> Tabs? { p == Shell.den ? nil : store.tabs(p) }
   /// The project a terminal belongs to.
   func room(_ id: String) -> String? { rooms.first { tabs($0)?.at(id) != nil } }
   /// The terminal that has the keyboard, or had it last.
   var term: TermView? { terms[tabs.pane] }
   var visible: [TermView] { tab.map { tabs.list[$0].root.leaves.compactMap { terms[$0.id] } } ?? [] }
 
-  init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
-    store = s; clip = c; always = a; history = History(s.home + "/history.jsonl"); super.init(); addSubview(strip); address.isHidden = true; addSubview(address); addSubview(runs); runs.isHidden = true; runs.hint = !s.settings.pointed; runs.jump = { [unowned self] at in guard let (id, _) = terms.first(where: { $0.value.session.jump(to: at) }) else { return false }; if let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }), tabs.list[i].id != tabs.active { go(i) }; return true }
+  init(_ s: Store, _ h: History, clip c: NSPasteboard, always a: Bool) {
+    store = s; clip = c; always = a; history = h; super.init(); addSubview(strip); address.isHidden = true; addSubview(address); addSubview(runs); runs.isHidden = true; runs.hint = !s.settings.pointed; runs.jump = { [unowned self] at in guard let (id, _) = terms.first(where: { $0.value.session.jump(to: at) }) else { return false }; if let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }), tabs.list[i].id != tabs.active { go(i) }; return true }
     strip.pick = { [unowned self] in go($0) }; strip.close = { [unowned self] i in guard tabs.list.indices.contains(i) else { return }; let id = tabs.list[i].id; ask(tabs.list[i].root.leaves.map(\.id)) { [weak self] in if let n = self?.tabs.list.firstIndex(where: { $0.id == id }) { self?.closeTab(n) } } }; strip.add = { [unowned self] in newTab() }
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -30,18 +33,46 @@ import NoktoCore
 
   func open(_ path: String) {
     closeFind(); if !project.isEmpty { save(); parked[project] = tabs }; if !rooms.contains(path) { rooms.append(path) }
-    project = path; tabs = parked.removeValue(forKey: path) ?? store.tabs(path) ?? { let t = fresh(path); return Tabs(list: [t], active: t.id, pane: t.root.leaves[0].id) }(); show(); guested()
+    project = path; tabs = parked.removeValue(forKey: path) ?? kept(path) ?? { let t = fresh(path); return Tabs(list: [t], active: t.id, pane: t.root.leaves[0].id) }(); show(); guested()
   }
   /// Ends every shell of one project. Its tabs are there again when you open it next time.
   func leave(_ p: String) {
     guard let t = tabs(p) else { return }; if p == project { closeFind(); save(); project = ""; tabs = Tabs(list: [], active: "", pane: "") }; parked[p] = nil; rooms.removeAll { $0 == p }; for l in t.list.flatMap(\.root.leaves) { drop(l.id) }; guested()
   }
   private func fresh(_ folder: String?) -> Tab { Tab(title: ((folder ?? project) as NSString).lastPathComponent, root: .term(id: UUID().uuidString, folder: folder)) }
-  /// Before shells end, of one project or of all: asks if a command still runs.
-  func sure(_ p: String? = nil, _ then: @escaping () -> Void) { ask(p.map { tabs($0)?.list.flatMap(\.root.leaves).map(\.id) ?? [] } ?? Array(terms.keys), then) }
+  /// Before the shells of a project end: asks if a command still runs.
+  func sure(_ p: String, _ then: @escaping () -> Void) { ask(tabs(p)?.list.flatMap(\.root.leaves).map(\.id) ?? [], then) }
+  /// What an update ends for good: commands that run, without the agents whose conversations come back.
+  var lost: [String] { running(terms.filter { $0.value.guest.map { Past.Talk(logo: $0.logo, id: nil).command(alone: true) == nil } ?? true }.map(\.key).sorted()) }
   /// Ends every shell.
   func shut() { closeFind(); for id in Array(terms.keys) { drop(id) } }
-  func quit() { shut(); history.flush() }
+
+  // ---- after an update or a restart ----
+
+  /// What must still be typed into terminals that came back, such as `claude --resume …`.
+  private var words: [String: String] = [:], talk: [String: Past.Talk] = [:]
+  func talks(_ claude: String, _ copilot: String) -> [String: Past.Talk] { talk.merging(terms.compactMapValues { $0.guest?.talk(claude: claude, copilot: copilot) }.filter { $0.value.command(alone: true) != nil }) { $1 } }
+  /// Puts back tabs, splits and folders. The shells of agents start by themselves, all others when you look at them.
+  func bring(_ l: [String], _ t: [String: Tabs], _ who: [String: Past.Talk]) {
+    for p in l { guard var x = t[p], x.sound else { continue }; if !rooms.contains(p) { rooms.append(p) }; if let now = tabs(p) { let ids = Set(now.list.flatMap(\.root.leaves).map(\.id)); x.list.removeAll { $0.root.leaves.contains { ids.contains($0.id) } }; x = Tabs(list: now.list + x.list, active: now.active, pane: now.pane) }; put(x, p); for id in x.list.flatMap(\.root.leaves).map(\.id) { talk[id] = who[id] } }
+  }
+  /// Once it is known which conversation each agent was in.
+  func wake(_ p: Past) { for id in Array(talk.keys) { words[id] = p.windows.lazy.compactMap { $0.talks[id] }.first?.command(alone: p.alone(id)); if words[id] == nil { talk[id] = nil } }; wake() }
+  /// One after the other, so that ten agents do not all start in the same second.
+  private func wake() {
+    guard let id = words.keys.first(where: { i in visible.contains { $0 === terms[i] } }) ?? words.keys.sorted().first, let c = words.removeValue(forKey: id) else { return }; defer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.wake() } }
+    guard let p = room(id), let l = tabs(p)?.list.flatMap(\.root.leaves).first(where: { $0.id == id }) else { return }; behind(id, l.folder); Task { [weak self] in _ = await self?.enter(c, in: id, if: {}); try? await Task.sleep(nanoseconds: 8_000_000_000); self?.talk[id] = nil }
+  }
+  /// Starts a shell that you do not see yet. It has the size it will have, so nothing is laid out twice.
+  private func behind(_ id: String, _ folder: String?) {
+    guard terms[id] == nil else { return }; make(id, folder, NSRect(x: 0, y: 36, width: max(600, bounds.width), height: max(400, bounds.height - 48))); if tab.map({ tabs.list[$0].root.leaves.contains { $0.id == id } }) != true { terms[id]?.removeFromSuperview(); margins[id]?.removeFromSuperview() }
+  }
+  /// Puts a command in as pasted text once the shell is ready, so that the shell does not complete or replace any of it, and presses Return. False when the shell is gone or busy.
+  func enter(_ c: String, in id: String, if fine: () throws -> Void) async rethrows -> Bool {
+    let end = Date().addingTimeInterval(15); while let s = terms[id]?.session, !(s.prompted ? s.idle : s.idle && s.heard > 0 && Date() > end.addingTimeInterval(-12)), Date() < end, !Task.isCancelled { try? await Task.sleep(nanoseconds: 50_000_000) }
+    guard let s = terms[id]?.session else { return false }; try fine(); let n = s.commands; s.send("\u{15}"); s.paste(c); s.send("\r")
+    let wait = Date().addingTimeInterval(2); while s.prompted, s.commands == n, Date() < wait, !Task.isCancelled { try? await Task.sleep(nanoseconds: 20_000_000) }; return true
+  }
   private func drop(_ id: String) { guard let v = terms.removeValue(forKey: id) else { return }; history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); v.session.hangUp(); v.removeFromSuperview(); margins.removeValue(forKey: id)?.removeFromSuperview(); dropped(id); if v.guest != nil { guested() } }
 
   // ---- shells ----
@@ -81,7 +112,7 @@ import NoktoCore
   }
   func pointed() { runs.hint = false }
   private func name(_ v: TermView) -> String { let c = v.session.lastCommand, run = c?.exit == nil ? c?.command.split(whereSeparator: \.isWhitespace).prefix(2).joined(separator: " ") : nil; return String((run?.isEmpty == false ? run! : (v.session.cwd as NSString?)?.lastPathComponent ?? "Terminal").prefix(60)) }
-  private func save() { if !project.isEmpty { store.save(tabs, project) } }
+  private func save() { keep(tabs, project) }
   private func focused(_ id: String) { guard tabs.pane != id, visible.contains(where: { $0 === terms[id] }) else { return }; tabs.pane = id; closeFind(); titled(terms[id]?.title ?? ""); told(id); recent(); save() }
 
   // ---- your settings ----
@@ -119,11 +150,10 @@ import NoktoCore
   func newTab() { guard !project.isEmpty else { return }; let t = fresh(store.settings.newTab == "Same folder" ? term?.session.cwd ?? project : project); tabs.list.append(t); tabs.active = t.id; tabs.pane = t.root.leaves[0].id; show() }
   /// A tab or a split that an agent asked for. Its shell starts at once, and what you see and where you type stay the same. Nil when there is no room.
   func add(to p: String, _ folder: String, beside at: String? = nil, down: Bool = false) -> String? {
-    let id = UUID().uuidString, new = Tab(title: (folder as NSString).lastPathComponent, root: .term(id: id, folder: folder)); var t = tabs(p) ?? store.tabs(p) ?? Tabs(list: [new], active: new.id, pane: id)
+    let id = UUID().uuidString, new = Tab(title: (folder as NSString).lastPathComponent, root: .term(id: id, folder: folder)); var t = tabs(p) ?? kept(p) ?? Tabs(list: [new], active: new.id, pane: id)
     if let at { guard let i = t.at(at), let v = terms[at], down ? v.frame.height >= 140 : v.frame.width >= 240, let r = t.list[i].root.map(at, { .split(row: !down, ratio: 0.5, a: $0, b: .term(id: id, folder: folder)) }) else { return nil }; t.list[i].root = r } else if t.at(id) == nil { t.list.append(new) }
     if !rooms.contains(p) { rooms.append(p) }; put(t, p); if p == project { settle() }
-    // It has the size it will have when you look at it, so nothing is laid out twice.
-    if terms[id] == nil { make(id, folder, NSRect(x: 0, y: 36, width: max(600, bounds.width), height: max(400, bounds.height - 48))); if tab.map({ tabs.list[$0].root.leaves.contains { $0.id == id } }) != true { terms[id]?.removeFromSuperview(); margins[id]?.removeFromSuperview() } }; return id
+    behind(id, folder); return id
   }
   /// What a new terminal gets in its environment, and who hears that one is gone.
   var pass: (String) -> [String: String] = { _ in [:] }, dropped: (String) -> Void = { _ in }

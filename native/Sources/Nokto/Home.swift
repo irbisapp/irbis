@@ -10,7 +10,9 @@ final class Welcome: Pane {
   var recents: [Recent] = [] { didSet { if recents != oldValue { build() } } }
   /// The logos of the agents that can start now, and one line about them.
   var agents: (logos: [NSImage], text: String) = ([], "") { didSet { needsDisplay = true } }
-  private var tiles: [Choice] = [], rows: [Choice] = [], top: CGFloat = 0, head: CGFloat = 0; private var all: [Choice] { tiles + rows }
+  /// What was open when you quit. One click brings all of it back.
+  var past: String? { didSet { if past != oldValue { resume?.removeFromSuperview(); resume = past.map { p in let c = Choice("Reopen last session", p, icon: "history") { [weak self] in self?.again() }; addSubview(c); return c }; place(); if !isHiddenOrHasHiddenAncestor, window?.firstResponder === window || resume != nil && rows.first?.lit == true { focus() } } } }; var again: () -> Void = {}; private var resume: Choice?
+  private var tiles: [Choice] = [], rows: [Choice] = [], top: CGFloat = 0, head: CGFloat = 0; private var all: [Choice] { tiles + (resume.map { [$0] } ?? []) + rows }
   /// This screen has no dark ground of its own, so what is quiet elsewhere is a little brighter here.
   static let soft = T.white(0.74), wide: CGFloat = 560; var titles: [String] { rows.compactMap { $0.accessibilityLabel() } }
   override init() {
@@ -25,14 +27,14 @@ final class Welcome: Pane {
     place(); if let at, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(all[min(at, all.count - 1)]) }
   }
   private func place() {
-    let w = min(Self.wide, bounds.width - 48), x = ((bounds.width - w) / 2).rounded(), list = rows.isEmpty ? 0 : 60 + CGFloat(rows.count) * 40, foot: CGFloat = 96; top = max(16, ((bounds.height - foot - 216 - list) / 2).rounded()); var y = top + 112
-    for (i, t) in tiles.enumerated() { t.frame = NSRect(x: x + CGFloat(i) * ((w - 16) / 2 + 16), y: y, width: (w - 16) / 2, height: 104) }; y += 104 + 28; head = y; y += 28
+    let w = min(Self.wide, bounds.width - 48), x = ((bounds.width - w) / 2).rounded(), list = (resume == nil ? 0 : 52) + (rows.isEmpty ? 0 : 60 + CGFloat(rows.count) * 40), foot: CGFloat = 96; top = max(16, ((bounds.height - foot - 216 - list) / 2).rounded()); var y = top + 112
+    for (i, t) in tiles.enumerated() { t.frame = NSRect(x: x + CGFloat(i) * ((w - 16) / 2 + 16), y: y, width: (w - 16) / 2, height: 104) }; y += 104; if let r = resume { r.frame = NSRect(x: x + 4, y: y + 12, width: w - 8, height: 40); y += 52 }; y += 28; head = y; y += 28
     for r in rows { r.frame = NSRect(x: x + 4, y: y, width: w - 8, height: 40); r.isHidden = y + 40 > bounds.height - foot; y += 40 }
     if let f = fixer { let s = f.wanted; f.frame = NSRect(x: (bounds.width - s.width) / 2, y: bounds.height - 56, width: s.width, height: 28) }; needsDisplay = true
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place() }
-  /// The project you had open last is one Return away. Without one, a new terminal is.
-  func focus() { guard !isHiddenOrHasHiddenAncestor else { return }; window?.makeFirstResponder(rows.first ?? tiles[0]) }
+  /// What you had open last is one Return away. Without that, a new terminal is.
+  func focus() { guard !isHiddenOrHasHiddenAncestor else { return }; window?.makeFirstResponder(resume ?? rows.first ?? tiles[0]) }
   override func draw(_ d: NSRect) {
     let w = Self.wide; T.wordmark(216)?.at((bounds.width - 216) / 2, top + 20 - 108); T.draw(T.str("Every click is an agent.", T.ui(15), Self.soft, line: 24, center: true), NSRect(x: 0, y: top + 56, width: bounds.width, height: 24))
     if let r = rows.first { T.draw(T.str("Recent", T.ui(12), Self.soft), NSRect(x: r.frame.minX + 12, y: head, width: 200, height: 20)) }
@@ -96,9 +98,13 @@ extension Shell {
   func greet() {
     let all = store.settings.projects.map { p -> Welcome.Recent in
       let c = manager.cards(p), me = c.filter { $0.state == .needsMe }.count, work = c.filter { $0.state == .working }.count + deck.guests(p).filter(\.working).count, turn = deck.guests(p).contains { !$0.working }, done = c.filter { [.done, .failed].contains($0.state) }.count
-      let news = me > 0 ? (me == 1 ? "1 needs you" : "\(me) need you") : work > 0 ? "\(work) working" : done > 0 ? "\(done) to review" : turn ? "Your turn" : deck.rooms.contains(p) ? "Open" : store.settings.visited[p].map(Self.ago) ?? ""; return .init(path: p, news: news, calls: me > 0 || (turn && news == "Your turn")) }
-    if welcome.recents != all { welcome.recents = all }
+      let news = me > 0 ? (me == 1 ? "1 needs you" : "\(me) need you") : work > 0 ? "\(work) working" : done > 0 ? "\(done) to review" : turn ? "Your turn" : deck.rooms.contains(p) ? "Open" : base.has(p) != nil ? "In another window" : store.settings.visited[p].map(Self.ago) ?? ""; return .init(path: p, news: news, calls: me > 0 || (turn && news == "Your turn")) }
+    if welcome.recents != all { welcome.recents = all }; welcome.past = base.past.map(Self.told)
     let up = store.tools.filter(\.signedIn), names = up.map(\.name); welcome.agents = (up.compactMap { t in T.logo(t.models.first ?? Model(tool: t.id, id: "", name: "")) }, up.isEmpty ? store.tools.isEmpty ? "Looking for your agents" : store.tools.first?.hint ?? "No agent is signed in yet" : up.count < 4 ? ListFormatter.localizedString(byJoining: names) + " ready" : "\(up.count) agents ready")
+  }
+  /// "shop, website and 2 agents"
+  static func told(_ p: Past) -> String {
+    let all = p.rooms.map(called), l = all.filter { $0 != "Terminal" } + (all.contains("Terminal") ? ["Terminal"] : []), n = p.talks, names = l.count > 3 ? Array(l.prefix(2)) + ["\(l.count - 2) more"] : l; return ListFormatter.localizedString(byJoining: names + (n == 0 ? [] : [n == 1 ? "1 agent" : "\(n) agents"]))
   }
   static func ago(_ t: Double) -> String { let s = Date().timeIntervalSince1970 - t; if s < 90 { return "Just now" }; let f = RelativeDateTimeFormatter(); f.locale = Locale(identifier: "en_US"); f.dateTimeStyle = .named; return f.localizedString(fromTimeInterval: -s) }
 }

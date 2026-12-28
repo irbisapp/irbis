@@ -101,11 +101,11 @@ final class TopBar: Pane {
     let n = { (s: [Card.State]) in cards.filter { s.contains($0.state) }.count }, me = n([.needsMe]), was = (branch, inset, calls, name.title, name.isHidden); inset = full ? 12 : 84; calls = me > 0
     counts = [(n([.working]), "working"), (me, me == 1 ? "needs you" : "need you"), (n([.queued]), "queued"), (n([.done, .failed]), "to review")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
     branch = ""; if let g = p?.git { branch = g.detached ? "detached at \(g.branch ?? "a commit")" : g.branch ?? ""; if let o = g.operation { branch += ", \(o) in progress" } }
-    name.title = p?.name ?? (loose ? "Terminal" : ""); let none = p == nil && !loose; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil) else { return }; name.isHidden = none; [l, r, meter].forEach { $0.isHidden = p == nil }; place(); needsDisplay = true
+    name.title = p?.name ?? (loose ? "Terminal" : ""); let none = p == nil && !loose; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil) else { return }; name.isHidden = none; [l, r].forEach { $0.isHidden = p == nil }; meter.isHidden = none; place(); needsDisplay = true
   }
   func inset(_ full: Bool) { inset = full ? 12 : 84; place(); needsDisplay = true }
   private static let mark: CGFloat = 60
-  private func place() { let s = name.wanted, w = bounds.width; name.frame = NSRect(x: inset + Self.mark + 16, y: 8, width: min(s.width, 260), height: 24); r.frame = NSRect(x: w - 36, y: 7, width: 26, height: 26); l.frame = NSRect(x: w - 64, y: 7, width: 26, height: 26); meter.resized = { [weak self] in self?.needsDisplay = true }; meter.put(right: l.frame.minX - 12)
+  private func place() { let s = name.wanted, w = bounds.width; name.frame = NSRect(x: inset + Self.mark + 16, y: 8, width: min(s.width, 260), height: 24); r.frame = NSRect(x: w - 36, y: 7, width: 26, height: 26); l.frame = NSRect(x: w - 64, y: 7, width: 26, height: 26); meter.resized = { [weak self] in self?.place(); self?.needsDisplay = true }; meter.put(right: l.isHidden ? w - 10 : l.frame.minX - 8)
     var x = name.frame.maxX + 6 + (branch.isEmpty ? 0 : 22 + min(T.str(branch, T.ui(), T.dim).size().width.rounded(.up), 220)) + 14; rule = nil
     for d in doors { let n = min(d.open.wanted.width, 180), ok = !name.isHidden && x + n + 34 < meter.frame.minX; d.open.isHidden = !ok; if !ok { d.close.isHidden = true; continue }; if rule == nil { rule = x; x += 10 }; d.open.frame = NSRect(x: x, y: 8, width: n, height: 24); d.close.frame = NSRect(x: x + n, y: 10, width: 20, height: 20); x += n + 22 }
   }
