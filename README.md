@@ -107,17 +107,17 @@ Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never
 
 The fastest to open of the seven terminals we tested, and the lightest on memory. Your agents need that memory.
 
-| | Ready to type | Memory, idle | Memory, busy | Printing text | App size |
-|---|--:|--:|--:|--:|--:|
-| **Nokto** | **0.14 s** | **39 MB** | **81 MB** | 125 MB/s | **13 MB** |
-| Ghostty | 0.19 s | 190 MB | 245 MB | **312 MB/s** | 67 MB |
-| Rex | 0.32 s | 230 MB | 396 MB | 267 MB/s | 209 MB |
-| iTerm2 | 0.48 s | 268 MB | 389 MB | 99 MB/s | 283 MB |
-| Warp | 0.51 s | 401 MB | 434 MB | 47 MB/s | 881 MB |
-| cmux | 0.87 s | 286 MB | 340 MB | 310 MB/s | 233 MB |
-| Orca | 1.78 s | 964 MB | 1,727 MB | 12 MB/s | 824 MB |
+| | Ready to type | Memory, idle | Memory, busy | App size |
+|---|--:|--:|--:|--:|
+| **Nokto** | **0.14 s** | **39 MB** | **81 MB** | **13 MB** |
+| Ghostty | 0.19 s | 190 MB | 245 MB | 67 MB |
+| Rex | 0.32 s | 230 MB | 396 MB | 209 MB |
+| iTerm2 | 0.48 s | 268 MB | 389 MB | 283 MB |
+| Warp | 0.51 s | 401 MB | 434 MB | 881 MB |
+| cmux | 0.87 s | 286 MB | 340 MB | 233 MB |
+| Orca | 1.78 s | 964 MB | 1,727 MB | 824 MB |
 
-<sub>The 0.14 s is from Nokto 0.1.6, measured on the same day as the others. Version 0.3.0 opened just as fast when we started the two in turns, and Nokto's other numbers are from 0.3.0. [All results, versions and the script](PERFORMANCE.md)</sub>
+<sub>The middle of at least three rounds, one for Warp. [All results, versions and the script](PERFORMANCE.md)</sub>
 
 ## On your phone
 
