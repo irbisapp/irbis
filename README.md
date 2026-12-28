@@ -114,7 +114,7 @@ Scan a code and it is connected. There is no account and nothing else to install
 
 **You need** an Apple Silicon Mac with macOS 14 or later, git, and at least one of the agents above, installed and signed in.
 
-1. **[Download Nokto](https://github.com/nokto-app/nokto/releases/latest)**, open the disk image and drag Nokto to Applications.
+1. **[Download Nokto](https://github.com/nokto-app/nokto/releases/latest)**, open the disk image and drag Nokto to Applications. Or with Homebrew: `brew install --cask nokto-app/tap/nokto`
 2. Open it. macOS blocks it the first time, because Nokto is not signed with an Apple Developer account yet. Close the warning, go to **System Settings → Privacy & Security**, and press **Open Anyway**.
 3. Open a project, run something that fails, and press <kbd>⌘</kbd> <kbd>K</kbd>.
 
