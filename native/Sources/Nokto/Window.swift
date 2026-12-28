@@ -151,7 +151,7 @@ import NoktoCore
     do { let p = try Project(path); project = p; loose = false; home = false; deck.runStrip.hint = !store.settings.pointed; store.settings.visited[p.path] = Date().timeIntervalSince1970; closeBrowser(); hideOffer(); closeDetails(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in guard let self else { return }; side.refresh(); count(); if case .change? = details.what { details.show(details.what!, project) } }; side.open(p); fill(p); place(); deck.open(p.path); count(); p.refresh() }
     catch { store.settings.projects.removeAll { $0 == path }; count(); say("\(error)", bad: true) }
   }
-  func focusTerm() { if home { welcome.focus() } else { deck.focus() } }
+  func focusTerm() { if let s = ship { s.focus() } else if home { welcome.focus() } else { deck.focus() } }
 
   // ---- browser ----
 
@@ -208,7 +208,7 @@ import NoktoCore
   }
   func ready() { if home { greet() }; agents.missing = store.tools.isEmpty || store.tools.contains(where: \.signedIn) ? nil : store.tools.first }
   func togglePoint(_ again: Item? = nil, at spot: NSRect? = nil) {
-    if point != nil { return closePoint() }; closePalette(); guard here != nil, sheet == nil else { return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
+    if point != nil { return closePoint() }; closePalette(); guard here != nil, sheet == nil, ship == nil else { return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
     for v in deck.visible { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } }
     let web = browser.flatMap { $0.isHidden ? nil : $0 }; if let web { t += web.errorRows().map { .init(item: $0.0, rect: convert($0.1, from: web)) } }
     if !side.isHidden {

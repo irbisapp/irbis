@@ -37,7 +37,7 @@ final class ShipSheet: Pane {
     body.key = { [weak self] s, _ in if s == #selector(NSResponder.insertBacktab(_:)) { self?.title.focus(); return true }; return keys(s) { guard let self else { return }; if self.newBranch { self.branch.focus() } else { self.window?.makeFirstResponder(self.yes) } } }; list.leave = { [weak self] in self?.close() }; touched()
   }
   required init?(coder: NSCoder) { fatalError() }
-  func begin() { if title.stringValue.isEmpty { title.focus() } else { body.focus() }; ask() }
+  func begin() { focus(); ask() }; func focus() { if title.stringValue.isEmpty { title.focus() } else { body.focus() } }
   private var heading: String { parcel != nil ? "Pull request" : "Commit" }; private var goals: [String] { place_.files.isEmpty ? [Ship.Goal.push, .pull].map(\.rawValue) : Ship.Goal.allCases.map(\.rawValue) }
   /// Something to commit, or commits that are here already.
   private var commits: Bool { trip.commit == nil && (parcel != nil || !list.on.isEmpty) }; private var newBranch: Bool { trip.branch == nil && (parcel != nil || place_.needsBranch(goal)) }
@@ -51,11 +51,13 @@ final class ShipSheet: Pane {
 
   private var open: Ship.Into.Pull? { parcel == nil && !place_.onMain ? into?.open : nil }
   private func commitsWord(_ n: Int) -> String { n == 1 ? "1 earlier commit goes along." : "\(n) earlier commits go along." }
+  /// Where the push goes: to the branch made a moment ago, or the one you are on.
+  private var there: String { trip.branch.flatMap { $0 == place_.branch || $0.isEmpty ? nil : $0 } ?? place_.target }
   private var whither: String {
     let p = place_; guard let r = p.remote, goal != .commit else { let b = p.branch.map { "The commit goes on \($0)" } ?? "No branch is checked out, so the commit belongs to none"; return p.remote == nil ? b + ". This project has no server, so it stays on this Mac." : b + (p.branch == nil ? "." : ", only on this Mac.") }
-    if goal == .push { return "Goes to \(newBranch ? "the new branch \(branch.stringValue)" : p.target) on \(r.shown)." + (p.ahead > 0 && trip.commit == nil ? " " + commitsWord(p.ahead) : "") }
+    if goal == .push { return "Goes to \(newBranch ? "the new branch \(branch.stringValue)" : there) on \(r.shown)." + (p.ahead > 0 && trip.commit == nil ? " " + commitsWord(p.ahead) : "") }
     if asking { return "Asking GitHub where it goes." }; if let o = open { return "Pull request #\(o.number) is open for this branch. The push adds to it." }
-    let to = into.map { "\($0.main) of \($0.repo)" } ?? "\(p.main ?? "main") of \(p.other?.path ?? r.path ?? r.name)"; var s = "\(newBranch ? "Pushes the new branch \(branch.stringValue)" : "Pushes \(p.target)") to \(r.shown) and asks to merge it into \(to)."
+    let to = into.map { "\($0.main) of \($0.repo)" } ?? "\(p.main ?? "main") of \(p.other?.path ?? r.path ?? r.name)"; var s = "\(newBranch ? "Pushes the new branch \(branch.stringValue)" : "Pushes \(there)") to \(r.shown) and asks to merge it into \(to)."
     if into == nil { s += " Your browser opens to finish it there." }; let n = parcel.map { $0.main ? 0 : p.over } ?? p.over; if n > 0, trip.commit == nil { s += " " + commitsWord(n) }; if let q = parcel { s += q.main ? " Your folder, branch and staged files stay as they are." : " It builds on your branch, and your folder stays as it is." }; return s
   }
   private var act: String { if sure { return goal == .commit ? "Really commit?" : "Really push?" }; switch goal { case .commit: return "Commit"; case .push: return commits ? "Commit and push" : "Push"; case .pull: return open != nil ? commits ? "Commit and push" : "Push" : "Open pull request" } }
@@ -82,9 +84,9 @@ final class ShipSheet: Pane {
     }
   }
   private func ended(_ d: Trip.Done, _ g: Ship.Goal, _ on: Set<String>) {
-    done(d, g, on); let there = place_.remote?.shown ?? "", n = d.number.map { "Pull request #\($0)" } ?? "The pull request"
+    done(d, g, on); let server = place_.remote?.shown ?? "", n = d.number.map { "Pull request #\($0)" } ?? "The pull request"
     if let l = d.pull { let w = open != nil ? "\(n) has your commit" : "\(n) is open"; if superview == nil { say(w, false) } else { seen(w, l); touched() }; return }
-    if g == .pull { if let u = d.page { visit(u); say("Pushed. Finish the pull request in your browser.", false) } else { say("Pushed to \(there). Open the pull request there.", false) } } else if g == .push { say(d.commit == nil ? "Pushed to \(there)" : "Committed and pushed to \(there)", false) } else { say("Committed \(on.count == 1 ? "1 file" : "\(on.count) files") as \((d.commit ?? "").prefix(7))", false) }; if superview != nil { close() }
+    if g == .pull { if let u = d.page { visit(u); say("Pushed. Finish the pull request in your browser.", false) } else { say("Pushed to \(server). Open the pull request there.", false) } } else if g == .push { say(d.commit == nil ? "Pushed to \(server)" : "Committed and pushed to \(server)", false) } else { say("Committed \(on.count == 1 ? "1 file" : "\(on.count) files") as \((d.commit ?? "").prefix(7))", false) }; if superview != nil { close() }
   }
   private var draftable: Bool { goal == .pull && into != nil && open == nil }
 

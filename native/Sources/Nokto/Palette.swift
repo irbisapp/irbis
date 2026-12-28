@@ -48,7 +48,7 @@ final class Palette: Pane {
 }
 extension Shell {
   func togglePalette() {
-    if palette != nil { return closePalette() }; closeShip(); closeTalks(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = project?.path
+    if palette != nil { return closePalette() }; closeTalks(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = project?.path
     let p = Palette(entries(), load: { dir.map { Project.files($0) } ?? [] }, last: { [unowned self] q in .init(title: "Search conversations for \(q)", icon: "search") { [unowned self] in toggleTalks(q) } }) { [unowned self] f in open(.file(f)) }; p.frame = bounds; p.close = { [unowned self] in closePalette() }; palette = p; addSubview(p); p.appear(); p.begin()
   }
   /// The agents that wait for you, everything in the menu bar, then places and settings.
