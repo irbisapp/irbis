@@ -104,6 +104,8 @@ Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never
 - **Everything in <kbd>⌘</kbd> <kbd>P</kbd>:** commands, files, agents and settings
 - **Budgets:** set how many tokens a task may use, and Nokto pauses there and asks
 - **Redirect:** change an agent's direction while it works, or after
+- **Notes on lines:** click the number of a changed line, write what should be different, and send all your notes back to the agent at once
+- **From fix to pull request:** commit with <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>C</kbd>, push, or open a pull request with the proof already in it. Your name, your hooks, and nothing leaves until you press the button
 - **Point from Chrome** with the extension that comes with the app
 - **Notifications** when an agent is done, stuck or needs you
 
@@ -166,6 +168,7 @@ cd nokto/native
 ## Good to know
 
 - **Your files:** starting an agent never touches your branch, index, stash or files.
+- **Commits and pushes:** only a click on your Mac makes one. Agents and the phone cannot use the Commit panel, and Nokto never force-pushes or adds its own name.
 - **Secrets:** `.env` files, keys and credential files are left out of an agent's copy. If one was ever committed, an agent could still find it in git history.
 - **Old conversations:** Nokto reads them only while the search is open. It keeps no copy and sends nothing.
 - **Updates:** Nokto looks on GitHub every hour. When there is a new version, a white **Update** button appears in the bottom left. Nothing installs until you press it, and only a version signed with Nokto's own key does. You can turn the check off in Settings, Privacy and data.

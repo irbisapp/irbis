@@ -7,6 +7,24 @@
 - **Toss** removes only that agent's copy. The diff stays in Nokto's data folder for 7 days. Bring it back from Settled.
 - Starting an agent never touches your branch, index, stash or files. Nokto adds refs under `refs/nokto/`.
 
+## Notes on lines
+
+Move the mouse over a changed line and its number becomes a plus. Click it, write your note and press Return. A click on a note changes it, the x takes it away. Notes wait until you send them, also when you quit.
+
+- **On an agent's change:** Send gives the agent all notes with their file, line and code. A Redirect or a message takes them along.
+- **On your own changed files:** Send puts the notes into the agent that runs in your terminal, and you press Return there yourself. Without one, a new agent gets them.
+
+## Commit and pull request
+
+Commit is in the Files list, on a kept change, and under File (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>C</kbd>). Tick the files, write a title, and choose what happens after the commit: nothing, a push, or a push and a pull request. A line above the button says where it goes.
+
+- It is a normal `git commit`: your name, hooks and signing key. What you had staged and did not tick stays staged. When a hook says no, you see what it wrote and everything is as it was.
+- **Pull request** on a finished change sends it without your folder. Nokto commits it in a copy, on top of the main branch if it fits there. Your files, branch and staged files stay as they are.
+- The title and text come from what the agent wrote, and from what Nokto ran itself, such as "`npm test` failed before this change (exit 1) and passes after it (exit 0)". You can change all of it. Nothing says which tool made it.
+- With GitHub's `gh` signed in, Nokto opens the pull request through it and never sees its key. Without it, your browser opens with the form filled in. On GitLab that is a merge request.
+- Files that may hold secrets are not ticked. If a line looks like a real key, Nokto names it and asks again. It works by pattern, so it can miss one.
+- Nokto never force-pushes. If a push fails the commit stays, and the next try does only the rest.
+
 ## Web pages
 
 - Start your web server in the terminal and Nokto offers to open it beside it. ⌘L opens the browser at any time. ⌘K works on the page: pick a button or a console error.
@@ -48,6 +66,8 @@ ln -s /Applications/Nokto.app/Contents/Resources/bin/nokto /usr/local/bin/nokto
 - Your personal Claude settings, hooks, skills and MCP servers are not loaded in Nokto runs. The project `CLAUDE.md` is.
 - Codex runs in its own sandbox: it can write only in its copy and has no network. When the sandbox blocks a command, Nokto asks you. If you allow it, Nokto runs it outside the sandbox and gives Codex the output. Your Codex settings and rules are not loaded.
 - Agents you add in Settings, Agents speak the Agent Client Protocol. They work in their own copy and Nokto runs the proof. A macOS sandbox keeps them from changing your projects. It also closes `.env` files, keychains, most of `~/Library` and the hidden folders of your home, except the agent's own login and the tools and caches a project needs. They can still read your other files and use the network, they load their own settings, and they decide themselves when to ask. They say "experimental" until one of their fixes is proven on your Mac.
+- The Commit panel takes whole files, not single lines of one. It does not pull, merge or solve conflicts.
+- A hook that needs files git ignores may not run for a pull request made from an agent's change, because its copy has only `node_modules` besides the files of the project.
 - Claude may run simple file commands inside its own copy (`touch`, `mkdir`) without asking.
 - The check runs the tests related to the change when the project uses plain `node --test`, Vitest or Jest. The card shows the exact command.
 - A picture you paste, or a screenshot you drop before macOS has saved it, is kept as a file in a temporary folder that only you can read. macOS empties it by itself.
