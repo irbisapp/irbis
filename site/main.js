@@ -50,6 +50,16 @@ const how = document.querySelector('.how'), mac = /Macintosh/.test(navigator.use
 for (const a of $('[data-get]')) a.addEventListener('click', e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; if (!mac) e.preventDefault(); how.showModal() })
 how.addEventListener('click', e => { if (e.target === how) { const r = how.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) how.close() } })
 
+// The film opens large, with sound, and only then does it load. What plays on the page waits meanwhile.
+const cinema = document.querySelector('.cinema'), movie = cinema.querySelector('video'), link = document.querySelector('.watch'); let waiting = []
+link.addEventListener('click', e => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); waiting = $('.film video').filter(v => !v.paused); waiting.forEach(v => v.pause())
+  if (!movie.src) { movie.poster = 'films/nokto.jpg'; movie.src = link.href }; cinema.showModal(); movie.focus(); movie.currentTime = 0; movie.play().catch(() => {})
+})
+movie.onended = () => movie.load()
+cinema.addEventListener('close', () => { movie.pause(); if (document.fullscreenElement) document.exitFullscreen(); waiting.forEach(v => v.play().catch(() => {})); link.focus({ preventScroll: true }) })
+cinema.addEventListener('click', e => { if (e.target === cinema) cinema.close() })
+
 // The bar gets its ground once you leave the top, and the name sinks at the end.
 const bar = document.querySelector('.bar'), name = document.querySelector('.drown')
 const scroll = () => { bar.classList.toggle('on', scrollY > 24); if (!still) { const r = name.getBoundingClientRect(), k = Math.min(1, Math.max(0, (innerHeight - r.top) / (r.height || 1))); name.style.setProperty('--sink', (1 - k) * -38 + '%') } }
