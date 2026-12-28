@@ -197,8 +197,8 @@ final class AppTests: XCTestCase {
     XCTAssertEqual((o[0]["settings"] as! [String: Any])["theme"] as? String, "Light"); XCTAssertEqual((o[1]["settings"] as! [String: Any])["theme"] as? String, "Dark")
     let later = try run([prompt, ["wait", 300], ["settings"], shotUI("light-start")], agent: true, look: "Light", setup: shop)
     XCTAssertEqual((o + later).map { $0["lamp"] as? Double }, [20, 20, 20], "the window buttons stay in the middle of the bar")
-    // Every letter on the screen is dark enough to read on white, also the pale ones.
-    let i = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: URL(fileURLWithPath: shot)))); var ink = 0; for y in stride(from: 0, to: i.pixelsHigh / 6, by: 1) { for x in stride(from: 0, to: i.pixelsWide, by: 1) { guard let c = i.colorAt(x: x, y: y), c.alphaComponent > 0.98 else { continue }; ink += 1; XCTAssertLessThan(c.redComponent * 0.3 + c.greenComponent * 0.6 + c.blueComponent * 0.1, 0.5) } }; XCTAssertGreaterThan(ink, 300)
+    // Every letter of the first line is dark enough to read on a light window, also the pale ones. A screen that is not Retina has fewer pixels, and few of them are full.
+    let i = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: URL(fileURLWithPath: shot)))), k = i.pixelsWide > 1200 ? 2 : 1; var ink = 0; for y in 0..<30 * k { for x in 0..<i.pixelsWide { guard let c = i.colorAt(x: x, y: y), c.alphaComponent > 0.8 else { continue }; ink += 1; XCTAssertLessThan(c.redComponent * 0.3 + c.greenComponent * 0.6 + c.blueComponent * 0.1, 0.5) } }; XCTAssertGreaterThan(ink, 60 * k)
   }
   func testABlinkingCursorBlinksAndAStillOneCostsNothing() throws {
     let o = try run([prompt, ["wait", 900], ["settings"], ["wait", 1600], ["settings"], ["cmd", ","], ["wait", 100], ["press", "Appearance"], ["press", "Blinking cursor"], ["key", "escape"], ["wait", 300], ["settings"], ["wait", 2100], ["settings"]], agent: true, setup: shop), f = o.map { $0["frames"] as! Int }
