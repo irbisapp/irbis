@@ -46,33 +46,58 @@ enum T {
   /// The same shape in one color.
   private static func tint(_ i: NSImage, _ c: NSColor) -> NSImage { NSImage(size: i.size, flipped: false) { r in i.draw(in: r); c.setFill(); r.fill(using: .sourceAtop); return true } }
   static func icon(_ n: String, _ c: NSColor = text, _ w: CGFloat = 16) -> NSImage? {
-    // Files show the logo of their language, tool or company as it is.
-    if n.hasPrefix("mark-") { return Bundle.main.resourceURL.flatMap { mark($0.path + "/logos/files/\(n.dropFirst(5)).svg", w) } ?? icon("file", c, w) }
-    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return logo(m, w) }
+    // Files show the logo of their language, tool or company.
+    if n.hasPrefix("mark-") { return Bundle.main.resourceURL.flatMap { mark($0.path + "/logos/files/\(n.dropFirst(5)).svg", w, c) } ?? icon("file", c, w) }
+    if n.hasPrefix("logo-"), let m = Maker(rawValue: String(n.dropFirst(5))) { return logo(m, w, c) }
     return live(w) { shape(n, c, w) }
   }
+  private static func hex(_ c: NSColor) -> String { let p = c.usingColorSpace(.sRGB)!; return String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255)) }
   private static func shape(_ n: String, _ c: NSColor, _ w: CGFloat) -> NSImage? {
-    let p = c.usingColorSpace(.sRGB)!, hex = String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255))
-    return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="\#(hex)" stroke-width="\#(1.5 * Icons.box / w)" stroke-linecap="round" stroke-linejoin="round">\#(Icons.shapes[n]!)</svg>"#.utf8)) }
+    let hex = hex(c); return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="\#(hex)" stroke-width="\#(1.5 * Icons.box / w)" stroke-linecap="round" stroke-linejoin="round">\#(Icons.shapes[n]!)</svg>"#.utf8)) }
   }
   /// A small status dot, as wide as the text around it is high.
   static func dot(_ c: NSColor) -> NSImage { let i = NSImage(size: NSSize(width: 8, height: 16), flipped: false) { r in c.setFill(); NSBezierPath(ovalIn: NSRect(x: 1, y: r.midY - 3, width: 6, height: 6)).fill(); return true }; i.cacheMode = .never; return i }
   /// "NOKTO", w points wide, in the middle of a square w points high. The drawing is one file: Resources/brand/wordmark.svg.
   static func wordmark(_ w: CGFloat) -> NSImage? { live(w) { bake("wordmark \(light)", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) }.map { light ? tint($0, text) : $0 } } } }
-  /// Company logos as they come, next to a model's name.
   /// Where the logos of agents you added are.
   static var logos = ""
   /// An added agent shows its own logo. The others show who made the model.
   static func logo(_ m: Model, _ w: CGFloat = 16) -> NSImage? { m.tool.hasPrefix(Added.mark) ? agent(String(m.tool.dropFirst(Added.mark.count)), w) ?? logo(m.maker, w) : logo(m.maker, w) }
   /// The official logo of an agent: the one that comes with Nokto, or a newer agent's from the list.
-  static func agent(_ id: String, _ w: CGFloat = 16) -> NSImage? { (Bundle.main.resourceURL.flatMap { mark($0.path + "/logos/agents/\(id).svg", w) }) ?? mark("\(logos)/\(id).svg", w) ?? mark("\(logos)/list/\(id).svg", w) }
-  /// The registry's logos have one color, which is left open. In the logos of files only the black parts are.
-  static func mark(_ f: String, _ w: CGFloat = 16) -> NSImage? { live(w) { bake("mark \(f) \(light)", w) { (try? String(contentsOfFile: f, encoding: .utf8)).flatMap { $0.count < 200_000 ? NSImage(data: Data($0.replacingOccurrences(of: "currentColor", with: light ? "#1A1A1A" : "#EDEDED").utf8)) : nil } } } }
-  static func logo(_ m: Maker, _ w: CGFloat = 16) -> NSImage? { m == .other ? icon("bot", dim, w) : m == .openai ? live(w) { drawn(m, w) } : drawn(m, w) }
-  private static func drawn(_ m: Maker, _ w: CGFloat) -> NSImage? {
-    let own = m == .openai, turn = own && light; return bake("logo \(m.rawValue) \(turn)", w) { guard let u = Bundle.main.resourceURL, let i = NSImage(contentsOf: u.appendingPathComponent("logos/\(m.rawValue)." + (m == .deepseek ? "png" : "svg"))) else { return nil }; if !own { return i }
-      // This file has wide empty edges, so its middle is shown. It is white, so the light look needs it in the color of the text.
-      let s = i.size, o = NSImage(size: NSSize(width: s.width / 1.75, height: s.height / 1.75), flipped: false) { r in i.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)); return true }; return turn ? tint(o, text) : o }
+  static func agent(_ id: String, _ w: CGFloat = 16, _ c: NSColor = text) -> NSImage? { (Bundle.main.resourceURL.flatMap { mark($0.path + "/logos/agents/\(id).svg", w, c) }) ?? mark("\(logos)/\(id).svg", w, c) ?? mark("\(logos)/list/\(id).svg", w, c) }
+  static func logo(_ m: Maker, _ w: CGFloat = 16, _ c: NSColor = text) -> NSImage? { m == .other ? icon("bot", dim, w) : Bundle.main.resourceURL.flatMap { mark("\($0.path)/logos/\(m.rawValue)." + (m == .deepseek ? "png" : "svg"), w, c, zoom: m == .openai ? 1.75 : 1) } }
+  /// The real shape of a logo in one ink, so that color only ever means a state.
+  static func mark(_ f: String, _ w: CGFloat = 16, _ c: NSColor = text, zoom: CGFloat = 1) -> NSImage? { live(w) { bake("mark \(f) \(hex(c))", w) { ink(f, zoom).map { tint($0, c) } } } }
+  private static var inks: [String: NSImage?] = [:]
+  /// `zoom` cuts off the wide empty edges of a file.
+  private static func ink(_ f: String, _ zoom: CGFloat) -> NSImage? {
+    if let i = inks[f] { return i }; let i: NSImage? = FileManager.default.contents(atPath: f).flatMap { d in
+      guard d.count < 200_000, let i = f.hasSuffix(".png") ? NSImage(data: d) : NSImage(data: Data(String(decoding: d, as: UTF8.self).replacingOccurrences(of: "currentColor", with: "#1A1A1A").utf8)), i.size.width > 0, i.size.height > 0 else { return nil }
+      let n = Ink.side, r = Ink.sheet(), s = i.size, k = CGFloat(n) / max(s.width, s.height) * zoom, m = CGFloat(n) / 2; NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); NSGraphicsContext.current?.imageInterpolation = .high
+      i.draw(in: NSRect(x: m - s.width * k / 2, y: m - s.height * k / 2, width: s.width * k, height: s.height * k)); NSGraphicsContext.restoreGraphicsState(); Ink.flatten(r); let o = NSImage(size: r.size); o.addRepresentation(r); return o
+    }; inks[f] = i; return i
+  }
+}
+/// Turns a colored logo into one ink. The main color is the full ink and other colors are a lighter tone of it. White, black or gray inside a color is a hole, and on its own it is a shape like any other.
+enum Ink {
+  static let side = 72
+  static func sheet() -> NSBitmapImageRep { NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: side * 4, bitsPerPixel: 32)! }
+  static func flatten(_ rep: NSBitmapImageRep) {
+    guard let b = rep.bitmapData else { return }; let n = side, all = n * n; typealias C = (r: Double, g: Double, b: Double); var a = [Double](repeating: 0, count: all), c = [C](repeating: (0, 0, 0), count: all), bins: [Int: (c: C, n: Double)] = [:]
+    for i in 0..<all {
+      a[i] = Double(b[i * 4 + 3]) / 255; guard a[i] > 0.02 else { a[i] = 0; continue }; let f = 1 / 255 / a[i], q = C(min(1, Double(b[i * 4]) * f), min(1, Double(b[i * 4 + 1]) * f), min(1, Double(b[i * 4 + 2]) * f)); c[i] = q; guard a[i] > 0.5 else { continue }
+      let k = Int(q.r * 5.99) * 36 + Int(q.g * 5.99) * 6 + Int(q.b * 5.99); var x = bins[k] ?? ((0, 0, 0), 0); x.c.r += q.r * a[i]; x.c.g += q.g * a[i]; x.c.b += q.b * a[i]; x.n += a[i]; bins[k] = x
+    }
+    let vivid = { (q: C) in max(q.r, q.g, q.b) - min(q.r, q.g, q.b) }, sorts = bins.sorted { $0.key < $1.key }.map { (c: C($0.value.c.r / $0.value.n, $0.value.c.g / $0.value.n, $0.value.c.b / $0.value.n), n: $0.value.n) }, colors = sorts.filter { vivid($0.c) > 0.18 }, painted = colors.reduce(0) { $0 + $1.n } > sorts.reduce(0) { $0 + $1.n } * 0.2
+    guard let main = (painted ? colors : sorts).max(by: { $0.n < $1.n })?.c else { return }; let far = { (q: C) in ((q.r - main.r) * (q.r - main.r) + (q.g - main.g) * (q.g - main.g) + (q.b - main.b) * (q.b - main.b)).squareRoot() }
+    // Pieces without color that border mostly on nothing are shapes, not holes.
+    var free = [Bool](repeating: false, count: all), seen = free
+    if painted { for s in 0..<all where !seen[s] && a[s] > 0.5 && vivid(c[s]) < 0.12 {
+      var piece = [s], k = 0, rim = 0, open = 0; seen[s] = true
+      while k < piece.count { let i = piece[k], x = i % n, y = i / n; k += 1
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { let u = x + dx, v = y + dy; guard u >= 0, v >= 0, u < n, v < n else { rim += 1; open += 1; continue }; let j = v * n + u; if a[j] <= 0.5 { rim += 1; open += 1 } else if vivid(c[j]) >= 0.12 { rim += 1 } else if !seen[j] { seen[j] = true; piece.append(j) } } }
+      if rim > 0, Double(open) / Double(rim) > 0.5 { for i in piece { free[i] = true } } } }
+    for i in 0..<all { var o = 0.0; if a[i] > 0 { let d = far(c[i]), tone = 1 - 0.55 * min(1, d / 0.9), gray = free[i] ? 0 : max(0, 1 - vivid(c[i]) / 0.25); o = a[i] * (tone * (1 - gray) + (1 - min(1, d / 0.75)) * gray) }; for k in 0..<3 { b[i * 4 + k] = 0 }; b[i * 4 + 3] = UInt8((o * 255).rounded()) }
   }
 }
 extension NSImage { func at(_ x: CGFloat, _ y: CGFloat) { draw(in: NSRect(x: x, y: y, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) } }
