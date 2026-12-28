@@ -18,10 +18,17 @@ import NoktoCore
   static let most = 8
 
   init(_ d: Deck, _ s: Store) {
-    deck = d; store = s; d.pass = { [unowned self] in pass($0) }
+    deck = d; store = s; d.pass = { [unowned self] in pass($0) }; d.rejoin = { [unowned self] in rejoin($0, $1) }
     d.dropped = { [unowned self] id in keys = keys.filter { $0.value != id }; made[id] = nil; fine[id] = nil; for w in wishes where w.from == id { settle(w.id, nil) } }
   }
-  func stop() { for w in wishes { settle(w.id, nil) }; hub?.stop(); hub = nil }
+  func stop(keep: Bool = false) { for w in wishes { settle(w.id, nil) }; hub?.stop(keep: keep); hub = nil; old.values.forEach { $0.stop(keep: keep) }; old = [:] }
+  /// The sockets that terminals from before still know.
+  private var old: [String: Hub] = [:]
+  /// A terminal that went on without Nokto keeps its key and its way to Nokto.
+  private func rejoin(_ id: String, _ pass: [String: String]) {
+    guard let p = pass["NOKTO_TERMINAL"], let k = pass["NOKTO_TERMINAL_KEY"], !k.isEmpty else { return }; _ = name(id); keys[k] = id; guard hub?.path != p, old[p] == nil else { return }
+    if let h = Hub(again: p, leaves: true, { [weak self] q in await self?.answer(q) ?? .init(false, "Nokto is closing.") }) { old[p] = h }
+  }
   /// What a new terminal gets, so that Nokto knows who asks. The key ends with the terminal.
   private func pass(_ id: String) -> [String: String] {
     _ = name(id); if hub == nil { hub = Hub(leaves: true) { [weak self] q in await self?.answer(q) ?? .init(false, "Nokto is closing.") } }; guard let hub else { return [:] }

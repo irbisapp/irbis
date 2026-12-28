@@ -14,7 +14,7 @@ import NoktoCore
   init(_ b: Base) {
     base = b; let s = b.store; store = s; manager = b.manager; side = Side(manager); details = Details(manager); clip = b.clip; always = b.always; deck = Deck(s, b.history, clip: clip, always: always); super.init(); restyle()
     back.material = .underWindowBackground; back.blendingMode = .behindWindow; back.state = .active; ground.fill = T.page; ground.layer?.cornerRadius = 10; [back, tint, ground, bar, side, deck, details, welcome].forEach(addSubview); grips.forEach(addSubview); updateButton.go = { [unowned self] in update() }; updateButton.isHidden = true; addSubview(news); addSubview(updateButton); details.isHidden = true; glass()
-    bar.meter.feed = { [unowned b] in (b.agents, b.store.settings.bars) }; bar.meter.go = { [unowned self] in usage($0) }; bar.meter.tick(); deck.saved = { [unowned b] in b.save() }; news.moved = { [unowned self] in base.later = news.later; base.updated(base.updates?.state ?? .none) }
+    bar.meter.feed = { [unowned b] in (b.agents, b.store.settings.bars) }; bar.meter.go = { [unowned self] in usage($0) }; bar.meter.tick(); deck.saved = { [unowned b] in b.save() }; b.lend(deck); news.moved = { [unowned self] in base.later = news.later; base.updated(base.updates?.state ?? .none) }
     let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; details.toast = toast; side.toast = toast; deck.toast = toast; deck.homes = { [unowned b] in (b.claudeHome, b.copilotHome) }; deck.bringBack = { [unowned self] in reopenTab() }; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? deck.front.isEmpty ? "Nokto" : Self.called(deck.front) : t }; desk.taken = { [unowned self] in base.has($0, but: self) != nil }; deck.point = { [unowned self] in togglePoint($0, at: $1) }; deck.served = { [unowned self] in heard($0) }; deck.local = { [unowned self] in openBrowser($0) }
     deck.guested = { [unowned self] in agents.guests = deck.guests(); side.visited = !agents.guests.isEmpty; count(); base.save() }; desk.changed = { [unowned self] in wish() }; desk.say = { [unowned self] in say($0) }; desk.asks = { [unowned self] w in base.notes.add(Note(.needsMe, "\(w.who) needs you", "It wants to run a command in \(w.place).")); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: "\(w.who) wants to run a command", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
     desk.opened = { [unowned self] p in store.settings.projects = Array((store.settings.projects.filter { $0 != p } + [p]).suffix(12)); store.settings.visited[p] = Date().timeIntervalSince1970; count() }; bar.go = { [unowned self] in turn(to: $0) }; bar.shut = { [unowned self] in shut($0) }; agents.visit = { [unowned self] in closePoint(); deck.visit($0) }
@@ -115,10 +115,10 @@ import NoktoCore
   /// Opens again what was open. Folders that are gone and projects that are open already are left out.
   func bring(_ w: Past.Window) {
     var d: ObjCBool = false; let l = w.rooms.filter { FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue && base.has($0, but: self) == nil }; guard let first = l.first else { return }
-    deck.bring(l, w.tabs, w.talks); turn(to: l.contains(w.front) ? w.front : first); if w.home { goHome() }
+    deck.bring(l, w.tabs, w.talks.filter { base.kept[$0.key] == nil }); turn(to: l.contains(w.front) ? w.front : first); if w.home { goHome() }
   }
   /// The window goes away for good, or Nokto quits.
-  func end() { browser?.stop(); desk.stop(); deck.shut() }
+  func end(_ k: Keeper? = nil) { browser?.stop(); desk.stop(keep: k != nil); if let k { deck.part(k) } else { deck.shut() } }
   private func pick() { let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false; o.prompt = "Open"; if let w = window { o.beginSheetModal(for: w) { [weak self] in if $0 == .OK, let u = o.url { self?.open(u.path) } } } }
   /// Files until the first agent exists, then agents.
   private func fill(_ p: Project) { agents.reset(manager.cards(p.path)); side.show(agents.cards.isEmpty ? .files : .agents) }

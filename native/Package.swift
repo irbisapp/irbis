@@ -12,6 +12,8 @@ let package = Package(
     .target(name: "CNokto"),
     .target(name: "NoktoCore", dependencies: ["GhosttyVt", "CNokto"]),
     .executableTarget(name: "Nokto", dependencies: ["NoktoCore", "CNokto", "Sparkle"], linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
+    // Keeps terminals running while Nokto is closed. Plain C, so that it is small.
+    .executableTarget(name: "nokto-keep", path: "Sources/Keep", publicHeadersPath: ".", cSettings: [.headerSearchPath("../CNokto/include")]),
     .testTarget(name: "NoktoTests", dependencies: ["NoktoCore", "CNokto"]),
   ],
   swiftLanguageModes: [.v5]

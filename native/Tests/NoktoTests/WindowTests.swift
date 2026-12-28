@@ -27,7 +27,7 @@ extension AppTests {
     L="$STANDIN_DATA/codex.txt"; if [ "$1" = app-server ]; then while read -r l; do n=$(echo "$l" | sed -E 's/.*"id":([0-9]+).*/\1/'); case "$l" in *initialize\"*) echo "{\"id\":$n,\"result\":{}}";; *thread*list*) echo "{\"id\":$n,\"result\":{\"data\":[$(cat "$L" 2>/dev/null | paste -sd, -)]}}";; esac; done; exit; fi
     echo "codex started [$*]"; id=$(uuidgen | tr A-Z a-z); [ "$1" = resume ] && id="$2"; while read -r l; do echo "{\"id\":\"$id\",\"cwd\":\"$PWD\",\"updatedAt\":$(date +%s)}" >> "$L"; echo "heard $l"; done
     """#
-  func testAgentsComeBackAfterQuittingAnUpdateAndACrash() throws {
+  func testAgentsComeBackAfterQuittingARestartAndACrash() throws {
     // The same home folder each time, as on a real Mac.
     let shop = home(), house = (shop as NSString).deletingLastPathComponent, data = house + "/data"; for d in [data, house + "/bin"] { try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true) }
     for (n, t) in [("bin/claude", Self.claude), ("bin/codex", Self.codex), (".zshrc", "PROMPT='%% '\npath=($HOME/bin $path); export STANDIN_DATA='\(data)'\n")] { try t.write(toFile: house + "/" + n, atomically: true, encoding: .utf8); chmod(house + "/" + n, 0o755) }
@@ -35,10 +35,10 @@ extension AppTests {
     let say = { (w: String, said: String, words: String) -> [[Any]] in [["type", w], ["key", "return"], ["until", "\(w) started \\[\\]"], ["type", words], ["key", "return"], ["until", said]] }
     let a = try go(shop, [prompt] + say("claude", "heard one", "one") + [["cmd", "t"], prompt] + say("codex", "heard two", "two") + [["cmd", "t"], prompt, ["type", "claude"], ["key", "return"], ["until", "claude started \\[\\]"], ["cmd", "n"], ["press", "New terminal, In your home folder"], prompt, ["window", 0], ["wait", 1200], ["windows"]]); XCTAssertEqual(rooms(a[0]), [["shop"], ["Terminal"]])
     // You quit: a fresh start, and one button.
-    let b = try go("", [["wait", 300], ["windows"], ["press", "Reopen last session, shop, Terminal, and 3 agents"], ["until", "claude started \\[\\]"], ["cmd", "{"], ["until", "codex started \\[resume [0-9a-f-]{36}\\]"], ["cmd", "{"], ["until", "claude started \\[--resume [0-9a-f-]{36}\\]"], ["type", "again"], ["key", "return"], ["until", "heard again"], ["windows"], ["ending", "update"]])
+    let b = try go("", [["wait", 300], ["windows"], ["press", "Reopen last session, shop, Terminal, and 3 agents"], ["until", "claude started \\[\\]"], ["cmd", "{"], ["until", "codex started \\[resume [0-9a-f-]{36}\\]"], ["cmd", "{"], ["until", "claude started \\[--resume [0-9a-f-]{36}\\]"], ["type", "again"], ["key", "return"], ["until", "heard again"], ["windows"], ["ending", "restart"]])
     XCTAssertEqual(rooms(b[0]), [[]]); XCTAssertEqual(wins(b[0])[0]["home"] as? Bool, true); XCTAssertEqual(Set(rooms(b[1])), [["shop"], ["Terminal"]]); XCTAssertEqual(b[1]["again"] as? String, ""); XCTAssertEqual(wins(b[1]).first { ($0["rooms"] as? [String]) == ["shop"] }?["shells"] as? Int, 3)
-    // An update: all of it is there again without a click, and so it is after a crash.
-    let c = try go("", [["until", "claude started \\[--resume [0-9a-f-]{36}\\]"], ["windows"], ["crash"]]), d = try go("", [["until", "claude started \\[--resume"], ["windows"], ["crash"]]); for o in [c[0], d[0]] { XCTAssertEqual(Set(rooms(o)), [["shop"], ["Terminal"]]) }
+    // Your Mac restarts: all of it is there again without a click. After a crash the agents never stopped.
+    let c = try go("", [["until", "claude started \\[--resume [0-9a-f-]{36}\\]"], ["windows"], ["crash"]]), d = try go("", [["wait", 1500], ["type", "more"], ["key", "return"], ["until", "heard more"], ["windows"], ["crash"]]); for o in [c[0], d[0]] { XCTAssertEqual(Set(rooms(o)), [["shop"], ["Terminal"]]) }
     // Twice in a row within seconds: then it waits for you.
     let e = try go("", [["wait", 300], ["windows"]]); XCTAssertEqual(rooms(e[0]), [[]]); XCTAssertEqual(e[0]["again"] as? String, "shop, Terminal, and 3 agents")
   }

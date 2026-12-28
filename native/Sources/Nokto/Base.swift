@@ -50,23 +50,59 @@ import NoktoCore
   /// Why Nokto closes, for the next start.
   var ending = Past.End.quit; private var quiet = false, waiting = false
   /// The window you used last is the last in the list, so it comes back on top.
-  private func now(_ e: Past.End) -> Past { Past(at: Date().timeIntervalSince1970, end: e, windows: (shells.filter { $0 !== front } + [front].compactMap { $0 }).compactMap { $0.past(claudeHome, copilotHome) }, cards: manager.every.filter { [.working, .needsMe, .queued].contains($0.state) }.map(\.id)) }
+  private func now(_ e: Past.End) -> Past { Past(at: Date().timeIntervalSince1970, end: e, windows: (shells.filter { $0 !== front } + [front].compactMap { $0 }).compactMap { $0.past(claudeHome, copilotHome) }, cards: manager.every.filter { [.working, .needsMe, .queued].contains($0.state) }.map(\.id), quick: quick.deck?.tabs(Shell.den)) }
   /// A moment after something opened, closed or moved. Not right after bringing things back, so that what was saved outlives a crash.
   func save() { guard !waiting, !quiet else { return }; waiting = true; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, waiting else { return }; waiting = false; if !quiet { store.note(now(.open)) } } }
   /// The first moment. Gives back whether windows came back by themselves.
   func start(_ asked: String?) -> Bool {
-    link.start(); let old = store.past(); if let old { let r = asked == nil || old.end != .quit, again = r && old.returns(store.settings.opens == "Last session"); store.fresh(); if again { bring(old); return true }; past = old }; return false
+    link.start(); let old = store.past(), waits = Keeper.waits(room); guard let old else { if waits { Keeper.finish(room) }; return false }
+    let r = asked == nil || old.end != .quit, again = r && old.returns(store.settings.opens == "Last session") || waits && old.tries < 2; store.fresh(); if again { bring(old); return true }; past = old; return false
   }
   func again() { guard let p = past else { return }; bring(p); past = nil }
   private func bring(_ p: Past) {
-    store.trying(p); quiet = true; DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in guard let self else { return }; quiet = false; store.forget(); save() }
-    var first = shells.first { $0.deck.rooms.isEmpty }; for w in p.windows { let s = first ?? make(w.frame); if s === first, let n = s.window { App.seat(n, w.frame) }; first = nil; s.bring(w); show(s) }; back = p.cards; Task { let q = p.windows.contains { !$0.talks.isEmpty } ? await Task.detached { p.resolved() }.value : p; shells.forEach { $0.deck.wake(q) } }; if restored { cards() }
+    store.trying(p); let (all, done) = Keeper.waits(room) ? Keeper.waiting(room) : ([], {}); kept = Dictionary(all.map { ($0.id, $0) }) { $1 }; let ids = Set(kept.keys); quiet = true; DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in guard let self else { return }; quiet = false; store.forget(); save() }
+    var first = shells.first { $0.deck.rooms.isEmpty }; for w in p.windows { let s = first ?? make(w.frame); if s === first, let n = s.window { App.seat(n, w.frame) }; first = nil; s.bring(w); s.deck.adopt(ids); show(s) }; if let q = p.quick, q.sound, q.list.contains(where: { $0.root.leaves.contains { ids.contains($0.id) } }) { quick.bring(q, ids) }
+    // Whatever has no place anymore ends. The helper of last time ends once the new one knows them all.
+    for k in kept.values where k.terminal >= 0 { close(k.terminal) }; kept = [:]; if !all.isEmpty { helper(); done() }; back = p.cards; Task { let q = p.windows.contains { !$0.talks.isEmpty } ? await Task.detached { p.resolved() }.value : p; shells.forEach { $0.deck.wake(q) } }; if restored { cards() }
   }
   private var back: [String] = [], restored = false
   /// Agents of Nokto's own go on where they were stopped.
   private func cards() { let l = back; back = []; for id in l { guard let c = manager.card(id) else { continue }; if c.state == .queued { manager.unpause(id) } else if c.state == .failed, c.failure?.kind == .interrupted { try? manager.resume(id) } } }
   func boot() { quick.listen(); Task { await manager.restore(); restored = true; if store.settings.phoneOn { phone.start() }; shells.forEach { $0.refill() }; findTools(); cards() } }
-  func quit() { store.note(now(ending)); quiet = true; link.stop(); phone.quit(); for s in shells { s.end() }; quick.end(); history.flush(); manager.shutdown(); Tracked.stopAll() }
+  func quit() {
+    store.note(now(ending)); quiet = true; link.stop(); phone.quit(); let k = keeps ? helper() : nil; for s in shells { s.end(k) }; quick.end(k); if let k { k.leave() } else { keeper?.end(); if Keeper.waits(room) { Keeper.finish(room) } }; leaveRest() }
+
+  // ---- going on while Nokto is closed ----
+
+  private var keeper: Keeper?, calling = false; private var room: String { store.home + "/keep" }
+  /// Terminals from before that have not found their place yet.
+  private(set) var kept: [String: Keeper.Kept] = [:]
+  /// Whether what runs goes on after Nokto closes: always after an update, otherwise as you said when you quit.
+  var stay: Bool?; private var keeps: Bool { ending == .update || (ending == .quit && stay == true) }
+  func lend(_ d: Deck) { d.spared = { [unowned self] in kept.removeValue(forKey: $0) }; d.hold = { [unowned self] in hold($0, $1) }; d.letGo = { [unowned self] in keeper?.drop($0); held.remove($0) } }
+  private var held = Set<String>()
+  private func hold(_ id: String, _ s: Session) {
+    guard let k = keeper else { if !calling { calling = true; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.call() } }; return }
+    guard let t = s.terminal else { return }; if held.insert(id).inserted { k.add(id, t, s.note()) } else { k.note(id, s.note()) }
+  }
+  /// Starts the helper a second after the first terminal, so that opening Nokto does not wait for it.
+  private func call() { guard keeper == nil else { return }; let r = room; DispatchQueue.global(qos: .utility).async { let k = Self.made(r); DispatchQueue.main.async { [weak self] in guard let self, keeper == nil else { k?.end(); return }; keeper = k; if k != nil { tell() } } } }
+  nonisolated private static func made(_ room: String) -> Keeper? { (Bundle.main.executableURL?.deletingLastPathComponent().path).flatMap { Keeper(program: $0 + "/nokto-keep", room: room) } }
+  /// The helper, now. Nil when macOS does not let it start.
+  @discardableResult private func helper() -> Keeper? { if keeper == nil { keeper = Self.made(room) }; if keeper != nil { tell() }; return keeper }
+  private func tell() { for d in shells.map(\.deck) + [quick.deck].compactMap({ $0 }) { for (id, v) in d.terms where !held.contains(id) { hold(id, v.session) } } }
+  /// What still runs in all terminals, for the question when you quit.
+  var going: [String] { (shells.map(\.deck) + [quick.deck].compactMap { $0 }).flatMap(\.going) }
+  /// You quit while something runs: does it go on? `then` is called unless you cancel.
+  func leaving(_ then: @escaping () -> Void) {
+    let l = going; guard ending == .quit, stay == nil, !l.isEmpty else { return then() }; switch store.settings.quits { case "Keep": stay = true; return then(); case "Stop": stay = false; return then(); default: break }
+    let a = NSAlert(); a.messageText = l.count == 1 ? "Keep \(l[0].prefix(60)) running?" : "Keep \(l.count) commands running?"
+    a.informativeText = (l.count == 1 ? "It goes on" : "They go on") + " in the background while Nokto is closed. Open Nokto again and your tabs are back as they were. Shutting down or restarting your Mac ends " + (l.count == 1 ? "it." : "them.")
+    a.addButton(withTitle: "Keep Running"); a.addButton(withTitle: l.count == 1 ? "Stop It" : "Stop Them"); a.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+    let done = { [weak self] (r: NSApplication.ModalResponse) in guard r != .alertThirdButtonReturn, r == .alertFirstButtonReturn || r == .alertSecondButtonReturn else { return }; self?.stay = r == .alertFirstButtonReturn; DispatchQueue.main.async(execute: then) }
+    if let w = front?.window, w.isVisible, !w.isMiniaturized { a.beginSheetModal(for: w, completionHandler: done) } else { done(a.runModal()) }
+  }
+  private func leaveRest() { history.flush(); manager.shutdown(); Tracked.stopAll() }
 
   // ---- your settings ----
 

@@ -26,6 +26,8 @@ final class TermView: NSView, NSTextInputClient {
     greeting = false; let f = session.front, was = (guest, pulse.working), n = session.heard; if f != front || guest == nil { front = f; let g = Guest.find(group: f); if g != guest { guest = g; pulse = Pulse() } }
     if guest != nil, pulse.beat(output: n != heard, yours: CACurrentMediaTime() - yours < 1.5) { greet() }; heard = n; if was.0 != guest || was.1 != pulse.working { guested() }
   }
+  /// A terminal that went on without Nokto: whoever is in it is found again.
+  func back() { greet(); seek() }
   /// What it works on, when it says so in the title.
   var topic: String { guest.map { g in (titledAt > g.since ? Guest.topic(title, g.name) : nil) ?? g.name } ?? "" }
   func touched() { yours = CACurrentMediaTime() }

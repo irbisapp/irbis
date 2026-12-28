@@ -13,7 +13,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   /// Dark, as Nokto always was, or Light.
   public var theme = "Dark"; public var light: Bool { theme == "Light" }
   // The terminal. Flat, because a saved file is laid over these defaults one key at a time.
-  public var font = Settings.ownFont, fontSize = 13.0, lineHeight = 1.08, colors = "Nokto", cursor = "Block", blink = false, scrollback = 10, shell = "", optionKey = "Alt", copyOnSelect = false, bell = "Off", pasteWarning = true, closeWarning = true, newTab = "Project folder"
+  public var font = Settings.ownFont, fontSize = 13.0, lineHeight = 1.08, colors = "Nokto", cursor = "Block", blink = false, scrollback = 10, shell = "", optionKey = "Alt", copyOnSelect = false, bell = "Off", pasteWarning = true, closeWarning = true, newTab = "Project folder", /// What happens to running commands when you quit: Ask, Keep or Stop.
+    quits = "Ask"
   /// Colors you took over from Ghostty or iTerm2. `colors` is the name of the one in use.
   public var looks: [Look] = []
   /// Shortcuts of your own, by the name in the menu. An empty one is off.

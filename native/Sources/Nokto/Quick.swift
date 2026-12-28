@@ -41,7 +41,7 @@ import NoktoCore
   private func seat(_ r: NSRect) -> NSRect { let k = base.store.settings.quickSize, w = min(r.width, max(480, CGFloat(k?.first ?? 1180))), h = min(r.height, max(160, CGFloat(k?.last ?? Double(r.height * 0.46)))); return NSRect(x: (r.midX - w / 2).rounded(), y: r.maxY - h, width: w.rounded(), height: h.rounded()) }
   private func make() -> Deck {
     let d = Deck(base.store, base.history, clip: base.clip, always: base.always, plain: true), v = Room(d), p = Panel(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 420), styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: true)
-    d.toast = { [weak v] in v?.say($0, $1) }; d.homes = { [unowned base] in (base.claudeHome, base.copilotHome) }; d.bringBack = { [weak self] in self?.reopen() }; d.local = { [weak d] in d?.outside($0.absoluteString) }
+    base.lend(d); d.toast = { [weak v] in v?.say($0, $1) }; d.homes = { [unowned base] in (base.claudeHome, base.copilotHome) }; d.bringBack = { [weak self] in self?.reopen() }; d.local = { [weak d] in d?.outside($0.absoluteString) }
     p.title = "Quick Terminal"; p.level = .floating; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]; p.isReleasedWhenClosed = false; p.isRestorable = false; p.hidesOnDeactivate = false; p.becomesKeyOnlyIfNeeded = false; p.hasShadow = true; p.isMovable = false; p.minSize = NSSize(width: 480, height: 160); p.backgroundColor = .clear; p.isOpaque = false; p.contentView = v; p.delegate = self
     panel = p; room = v; deck = d; return d
   }
@@ -52,7 +52,9 @@ import NoktoCore
   func reopen() { if deck?.lastGone == nil { room?.say("There is no closed tab to bring back", false) } else { deck?.reopen() } }
   /// The last terminal is not closed but put away.
   func close() { guard let d = deck else { return }; if d.terms.count == 1, d.going.isEmpty { hide() } else { d.closeByHand() } }
-  func end() { panel?.orderOut(nil); deck?.shut() }
+  func end(_ k: Keeper? = nil) { panel?.orderOut(nil); if let k { deck?.part(k) } else { deck?.shut() } }
+  /// What was in it goes on, out of sight until you call it.
+  func bring(_ t: Tabs, _ ids: Set<String>) { let d = deck ?? make(); d.bring([Shell.den], [Shell.den: t], [:]); d.adopt(ids) }
   /// A question in it is answered with Cancel before Nokto quits.
   func answer() { if let p = panel, let q = p.attachedSheet { p.endSheet(q, returnCode: .cancel) } }
 

@@ -49,7 +49,9 @@ import NoktoCore
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
   /// When the Mac restarts or you log out, macOS asks Nokto to quit. That is not you who quit, so the next start brings everything back.
   func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
-    if let base, base.ending == .quit, let why = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) { if Self.leaves(why.typeCodeValue) || Self.leaves(why.enumCodeValue) { base.ending = .restart } }; return .terminateNow
+    if let base, base.ending == .quit, let why = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) { if Self.leaves(why.typeCodeValue) || Self.leaves(why.enumCodeValue) { base.ending = .restart } }
+    // From the Dock, or from another app: the same question as with the shortcut.
+    if let base, base.ending == .quit, base.stay == nil, !base.going.isEmpty { quit(nil); return .terminateCancel }; return .terminateNow
   }
   static func leaves(_ c: OSType) -> Bool { [kAELogOut, kAEReallyLogOut, kAEShutDown, kAERestart, kAEShowRestartDialog, kAEShowShutdownDialog].contains { OSType($0) == c } }
   func windowWillClose(_ n: Notification) { if let s = shell(n) { base.closed(s) } }
@@ -67,7 +69,7 @@ import NoktoCore
     while true { do { try Move.run(old, new); return } catch { if Self.driven != nil { return }; ask("Your Cue data could not be moved", "\(error)") } }
   }
   /// macOS refuses to quit while a question is open, so an open question is answered with Cancel first.
-  @objc func quit(_ s: Any?) { base?.quick.answer(); for w in windows { if let q = w.attachedSheet { w.endSheet(q, returnCode: .cancel) } }; DispatchQueue.main.async { NSApp.terminate(nil) } }
+  @objc func quit(_ s: Any?) { base?.quick.answer(); for w in windows { if let q = w.attachedSheet { w.endSheet(q, returnCode: .cancel) } }; DispatchQueue.main.async { [self] in if let base { base.leaving { NSApp.terminate(nil) } } else { NSApp.terminate(nil) } } }
   /// With every window closed, these bring them back first.
   private func up() { if base.quick.front { base.quick.hide(); if Self.driven == nil { NSApp.activate() }; if let s = shell, !s.closed { base.show(s) } }; if shell?.closed == true { base.reopen() } }
   /// The terminal that drops down has the keyboard, so tabs, splits and search are its own.
@@ -121,5 +123,5 @@ if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "browser" { exit
 if CommandLine.arguments.count > 1, Order.verbs.contains(CommandLine.arguments[1]), App.driven == nil || ProcessInfo.processInfo.environment["NOKTO_TERMINAL"] != nil { exit(Hub.client(Array(CommandLine.arguments.dropFirst()), terminal: true)) }
 // After a crash macOS would otherwise stop the launch to ask about reopening windows.
 UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
-signal(SIGTERM, SIG_IGN); let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main); term.setEventHandler { MainActor.assumeIsolated { delegate.quit(nil) } }; term.resume()
+signal(SIGTERM, SIG_IGN); let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main); term.setEventHandler { MainActor.assumeIsolated { if let b = delegate.base { b.stay = b.stay ?? (b.store.settings.quits != "Stop" && !b.going.isEmpty) }; delegate.quit(nil) } }; term.resume()
 let app = NSApplication.shared, delegate = MainActor.assumeIsolated { App() }; app.setActivationPolicy(MainActor.assumeIsolated { App.driven } == nil ? .regular : .accessory); app.mainMenu = MainActor.assumeIsolated { menu() }; app.windowsMenu = app.mainMenu?.items.last?.submenu; app.delegate = delegate; app.run()

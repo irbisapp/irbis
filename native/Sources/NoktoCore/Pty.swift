@@ -5,7 +5,7 @@ import Foundation
 /// A login shell on its own pseudo terminal. Reads are event driven, nothing polls.
 public final class Pty {
   public private(set) var pid: pid_t = 0
-  private let master: Int32
+  let master: Int32
   private let reads = DispatchQueue(label: "nokto.pty.read", qos: .userInteractive), writes = DispatchQueue(label: "nokto.pty.write", qos: .userInteractive)
   private var source: DispatchSourceRead?, exitSource: DispatchSourceProcess?
   public struct Failed: Error { public let what: String; public let code: Int32 }
@@ -16,8 +16,12 @@ public final class Pty {
     defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
     pid = nokto_spawn_pty(shell, &argv, &envp, cwd, &size, &m, &failed); master = m
     guard pid > 0 else { throw Failed(what: "forkpty", code: errno) }
-    guard failed == 0 else { close(m); waitpid(pid, nil, 0); throw Failed(what: shell, code: failed) }
-    _ = fcntl(m, F_SETFL, O_NONBLOCK)
+    guard failed == 0 else { close(m); waitpid(pid, nil, 0); throw Failed(what: shell, code: failed) }; run(data, exit)
+  }
+  /// A terminal that an earlier Nokto started. Its shell is not a child of this one, so how it ended stays unknown.
+  init(kept m: Int32, shell: pid_t, data: @escaping (UnsafeRawBufferPointer) -> Void, exit: @escaping (Int32) -> Void) { master = m; pid = shell; run(data, exit) }
+  private func run(_ data: @escaping (UnsafeRawBufferPointer) -> Void, _ exit: @escaping (Int32) -> Void) {
+    let m = master; _ = fcntl(m, F_SETFL, O_NONBLOCK)
     let child = pid, buf = UnsafeMutableRawPointer.allocate(byteCount: 65_536, alignment: 16)
     let src = DispatchSource.makeReadSource(fileDescriptor: m, queue: reads); source = src
     src.setEventHandler { [weak src] in
@@ -30,6 +34,10 @@ public final class Pty {
     let ex = DispatchSource.makeProcessSource(identifier: child, eventMask: .exit, queue: reads); exitSource = ex
     ex.setEventHandler { var st: Int32 = 0; waitpid(child, &st, 0); ex.cancel(); exit((st & 0x7f) == 0 ? (st >> 8) & 0xff : 128 + (st & 0x7f)) }; ex.resume()
   }
+  /// Lets go of the terminal without ending what runs in it. Everything read up to here has been passed on when this comes back.
+  func release() { reads.sync { source?.cancel(); exitSource?.cancel() }; let g = DispatchGroup(); writes.async(group: g) {}; _ = g.wait(timeout: .now() + 0.2); pid = 0 }
+  /// When a program began, to tell it from a later one with the same number.
+  static func born(_ p: pid_t) -> Double? { var i = proc_bsdinfo(); return p > 0 && proc_pidinfo(p, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 ? Double(i.pbi_start_tvsec) + Double(i.pbi_start_tvusec) / 1e6 : nil }
   public func write(_ d: Data) {
     guard !d.isEmpty else { return }
     writes.async { [master] in

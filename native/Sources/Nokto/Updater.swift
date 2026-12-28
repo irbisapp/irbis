@@ -83,11 +83,11 @@ extension Shell {
     case .opening: b.title = "Opening the new Nokto"; b.enabled = false }
     b.isHidden = s == .none; news.later = base.later; news.show(s); place()
   }
-  /// Updating closes Nokto for a moment. Windows, tabs and conversations come back by themselves. What does not is your choice.
+  /// Updating closes Nokto for a moment. Windows, tabs and conversations come back by themselves. What runs in the terminals goes on.
   func update() {
-    let ends = base.shells.flatMap(\.deck.lost) + (base.quick.deck?.going ?? []), busy = base.shells.flatMap { s in s.deck.rooms.flatMap { s.deck.guests($0) } }.filter(\.working).count, own = manager.every.filter { [.working, .needsMe, .queued].contains($0.state) }.count, go = { [weak self] in self?.updates?.install(); return }
-    guard store.settings.closeWarning, !ends.isEmpty || busy + own > 0, let w = window else { return go() }; let a = NSAlert(); a.messageText = "Update now?"
-    a.informativeText = ["Nokto closes for a moment, then your windows, tabs and conversations come back.", own == 0 ? nil : own == 1 ? "An agent in the list is not done yet. It stops, and goes on by itself afterwards." : "\(own) agents in the list are not done yet. They stop, and go on by themselves afterwards.", busy == 0 ? nil : busy == 1 ? "An agent in a terminal is in the middle of something. It stops, and you tell it to go on." : "\(busy) agents in terminals are in the middle of something. They stop, and you tell them to go on.", ends.isEmpty ? nil : (ends.count == 1 ? "This command ends: " : "These commands end: ") + ends.prefix(4).map { String($0.prefix(40)) }.joined(separator: ", ") + (ends.count > 4 ? " and \(ends.count - 4) more" : "")].compactMap { $0 }.joined(separator: "\n\n")
+    let own = manager.every.filter { [.working, .needsMe, .queued].contains($0.state) }.count, go = { [weak self] in self?.updates?.install(); return }
+    guard store.settings.closeWarning, own > 0, let w = window else { return go() }; let a = NSAlert(); a.messageText = "Update now?"
+    a.informativeText = "Nokto closes for a moment. What runs in your terminals goes on.\n\n" + (own == 1 ? "An agent in the list is not done yet. It stops, and goes on by itself afterwards." : "\(own) agents in the list are not done yet. They stop, and go on by themselves afterwards.")
     a.addButton(withTitle: "Update Now"); a.addButton(withTitle: "Later"); a.beginSheetModal(for: w) { if $0 == .alertFirstButtonReturn { DispatchQueue.main.async(execute: go) } }
   }
 }

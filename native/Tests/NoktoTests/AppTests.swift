@@ -144,7 +144,7 @@ final class AppTests: XCTestCase {
   func testTabsComeBackAfterAnUpdate() throws {
     let data = NSTemporaryDirectory() + "nokto-data-" + UUID().uuidString; defer { try? FileManager.default.removeItem(atPath: data) }; let keep = ["NOKTO_DATA": data, "NOKTO_PROJECT": Self.root]
     let a = try run([prompt, ["cmd", "d"], prompt, ["type", "cd /usr/share"], ["key", "return"], ["wait", 700], ["cmd", "t"], prompt, ["type", "cd /usr/bin"], ["key", "return"], ["wait", 700], ["cmd", "{"], ["wait", 200], ["cmd", "]"], ["wait", 100], ["tabs"], ["ending", "update"]], env: keep), b = try run([prompt, ["tabs"], ["cmd", "}"], prompt, ["wait", 200], ["tabs"]], env: keep)
-    XCTAssertEqual(b[0]["titles"] as? [String], a[0]["titles"] as? [String]); XCTAssertEqual(b[0]["panes"] as? Int, 2); XCTAssertEqual(b[0]["shells"] as? Int, 2, "the other tab waits until it is opened"); XCTAssertEqual(b[0]["pane"] as? Int, a[0]["pane"] as? Int); XCTAssertEqual(b[0]["folder"] as? String, a[0]["folder"] as? String); XCTAssertEqual(b[1]["folder"] as? String, "/usr/bin"); XCTAssertEqual(b[1]["shells"] as? Int, 3)
+    XCTAssertEqual(b[0]["titles"] as? [String], a[0]["titles"] as? [String]); XCTAssertEqual(b[0]["panes"] as? Int, 2); XCTAssertEqual(b[0]["shells"] as? Int, 3, "all of them went on"); XCTAssertEqual(b[0]["pane"] as? Int, a[0]["pane"] as? Int); XCTAssertEqual(b[0]["folder"] as? String, a[0]["folder"] as? String); XCTAssertEqual(b[1]["folder"] as? String, "/usr/bin"); XCTAssertEqual(b[1]["shells"] as? Int, 3)
     let h = History(data + "/history.jsonl").read(); XCTAssertEqual(h.map(\.command), ["cd /usr/share", "cd /usr/bin"]); XCTAssertEqual(h.map(\.exit), [0, 0])
   }
 

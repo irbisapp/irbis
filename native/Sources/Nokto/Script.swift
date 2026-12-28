@@ -246,7 +246,9 @@ private final class Dragged: NSObject, NSDraggingInfo {
     // As if the power went. Nothing is said goodbye to.
     case "crash": app.base.store.flush(); _exit(0)
     case "ending": app.base.ending = Past.End(rawValue: str) ?? .quit; after(0)
-    case "quit": app.quit(nil)
+    case "quit": app.base.stay = app.base.stay ?? false; app.quit(nil)
+    // The same as Command Q, with its question.
+    case "leave": app.quit(nil); after(300)
     default: say(["failed": "unknown step \(a)"]); app.quit(nil)
     }
   }

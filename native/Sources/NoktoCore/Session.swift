@@ -61,7 +61,7 @@ public final class Session {
     let hold: GhosttyTerminalRenderHoldFn = { _, me, on in if let me { Unmanaged<Session>.fromOpaque(me).takeUnretainedValue().held = on } }
     let title: GhosttyTerminalTitleChangedFn = { t, me in
       guard let me else { return }; let s = Unmanaged<Session>.fromOpaque(me).takeUnretainedValue(); var g = GhosttyString(); check(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_TITLE, &g))
-      let v = g.ptr.map { String(decoding: UnsafeBufferPointer(start: $0, count: g.len), as: UTF8.self) } ?? ""; DispatchQueue.main.async { s.titleChanged?(v) }
+      let v = g.ptr.map { String(decoding: UnsafeBufferPointer(start: $0, count: g.len), as: UTF8.self) } ?? ""; s.title = v; DispatchQueue.main.async { s.titleChanged?(v) }
     }
     // A program asks if the terminal is light or dark. One that wants to hear of a change is told in `apply`.
     let scheme: GhosttyTerminalColorSchemeFn = { _, me, out in guard let me, let out else { return false }; out.pointee = Unmanaged<Session>.fromOpaque(me).takeUnretainedValue().light ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK; return true }
@@ -98,13 +98,56 @@ public final class Session {
     pty = try Pty(shell: shell, cwd: cwd, env: env, cols: cols, rows: rowCount, data: { [weak self] b in self?.feed(b) }, exit: { [weak self] c in DispatchQueue.main.async { self?.ended?(c) } })
   }
   public func hangUp() { pty?.hangUp() }
+
+  // ---- going on without Nokto, see Keeper ----
+
+  /// What is known about a terminal besides its screen.
+  public struct Trail: Codable, Equatable { public var pid: Int32, born: Double, cols: UInt16, rows: UInt16, folder: String?, title: String, ready: Bool, started: Int, command: String?, from: String?, at: Double?, exit: Int32?, /// What the terminal has in its environment, so that agents in it can still reach Nokto.
+    pass: [String: String] = [:] }
+  public private(set) var title = ""; /// Goes along with the terminal.
+  public var pass: [String: String] = [:]
+  public var terminal: Int32? { pty.flatMap { $0.pid > 0 ? $0.master : nil } }
+  private func trail() -> Trail { let b = blocks.last, p = pty?.pid ?? 0; return Trail(pid: p, born: Pty.born(p) ?? 0, cols: cols, rows: rowCount, folder: folder, title: title, ready: ready, started: started, command: b?.command, from: b?.cwd, at: b?.at, exit: b?.exit, pass: pass) }
+  /// Without the screen. Good enough after a crash.
+  public func note() -> Data { Self.packed(locked { trail() }, Data()) }
+  /// The same with everything on the screen and above it. Stops reading, so nothing the programs print from now on is lost: the next one gets it.
+  public func pack(most: Int = 8 << 20) -> Data {
+    let t: Trail = locked { trail() }; pty?.release(); return locked {
+      let deep = modeNow(1049) || modeNow(1047) || modeNow(47), top = deep ? picture() : nil; if deep { write("\u{1b}[?1049l") }; var d = picture()
+      if d.count > most { let i = d[(d.count - most)...].firstIndex(of: 10) ?? d.count - 1; d = d.subdata(in: (i + 1)..<d.count) }; if let top { d += Data("\u{1b}[?1049h\u{1b}[H".utf8) + top }; return Self.packed(t, d) }
+  }
+  /// The size and the rest of a terminal that was kept.
+  public static func trail(_ k: Keeper.Kept) -> Trail? { opened(k.note)?.0 }
+  /// Goes on with a terminal that was kept: its screen, what was printed since, and its programs. This session has the size from its trail.
+  public func resume(_ k: Keeper.Kept) {
+    guard let (was, d) = Self.opened(k.note) else { if k.terminal >= 0 { close(k.terminal) }; return DispatchQueue.main.async { [weak self] in self?.ended?(0) } }
+    // Nobody waits for the answers to old questions anymore, so nothing is written back while this is drawn.
+    locked {
+      folder = was.folder; ready = was.ready; started = was.started; title = was.title; if let c = was.command { let b = Block(c, was.from, was.at); b.exit = was.exit; if was.exit != nil { b.end = nil }; blocks = [b] }
+      d.withUnsafeBytes { take($0) }; if k.lost { write("\u{18}\u{1b}[0m\r\n\u{1b}[2mA part of what was printed while Nokto was closed is missing here.\u{1b}[0m\r\n") }; k.printed.withUnsafeBytes { take($0) }
+    }
+    pass = was.pass; DispatchQueue.main.async { [weak self] in guard let self else { return }; titleChanged?(title); shellChanged?() }
+    guard k.terminal >= 0, !k.ended, let b = Pty.born(was.pid), abs(b - was.born) < 0.01 else { if k.terminal >= 0 { close(k.terminal) }; return DispatchQueue.main.async { [weak self] in self?.ended?(0) } }
+    let p = Pty(kept: k.terminal, shell: was.pid, data: { [weak self] b in self?.feed(b) }, exit: { [weak self] c in DispatchQueue.main.async { self?.ended?(c) } }); pty = p
+    // After a crash, or with a hole in the middle, the programs are asked to draw again: they do that when their size changes.
+    if d.isEmpty || k.lost { p.resize(cols: cols, rows: max(1, rowCount - 1), width: 0, height: 0); p.resize(cols: cols, rows: rowCount, width: 0, height: 0) }
+  }
+  private static func packed(_ t: Trail, _ d: Data) -> Data { let j = (try? JSONEncoder().encode(t)) ?? Data(); return withUnsafeBytes(of: UInt32(j.count).littleEndian) { Data($0) } + j + d }
+  public static func opened(_ d: Data) -> (Trail, Data)? { guard d.count >= 4 else { return nil }; let d = Data(d), n = Int(d.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }); guard d.count >= 4 + n, let t = try? JSONDecoder().decode(Trail.self, from: d.subdata(in: 4..<(4 + n))) else { return nil }; return (t, d.subdata(in: (4 + n)..<d.count)) }
+  private func write(_ s: String) { let b = Array(s.utf8); b.withUnsafeBytes { write($0, 0..<b.count) } }
+  /// The screen as text that draws it again in another terminal of the same size. Without the colors, which are yours to change, and the folder, which the trail has.
+  private func picture() -> Data {
+    var f: GhosttyFormatter?; guard ghostty_formatter_terminal_new(nil, &f, t) == GHOSTTY_SUCCESS, let f else { return Data() }; defer { ghostty_formatter_free(f) }
+    var vt = GHOSTTY_FORMATTER_FORMAT_VT, yes = true, no = false, all = GhosttyFormatterExtras(GHOSTTY_FORMATTER_EXTRAS_ALL) & ~GhosttyFormatterExtras(GHOSTTY_FORMATTER_EXTRA_PALETTE | GHOSTTY_FORMATTER_EXTRA_PWD); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EMIT, &vt); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &yes); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_TRIM, &no); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EXTRAS, &all)
+    var p: UnsafeMutablePointer<UInt8>?, n = 0; guard ghostty_formatter_format_alloc(f, nil, &p, &n) == GHOSTTY_SUCCESS else { return Data() }; defer { ghostty_free(nil, p, n) }; return p.map { Data(bytes: $0, count: n) } ?? Data()
+  }
   public var front: pid_t { pty?.front ?? 0 }; public var heard: Int { locked { bytesRead } }
   public func feed(_ b: UnsafeRawBufferPointer) { let quiet: Bool = locked { bytesRead += b.count; take(b); return held }; if !quiet { changed?() } }
   public func feed(_ s: String) { var s = s; s.withUTF8 { feed(UnsafeRawBufferPointer($0)) } }
 
   // ---- commands ----
 
-  final class Block { var start: GhosttyTrackedGridRef?, end: GhosttyTrackedGridRef?, command: String, cwd: String?, exit: Int32?; let at = Date().timeIntervalSince1970; init(_ c: String, _ d: String?) { command = c; cwd = d } }
+  final class Block { var start: GhosttyTrackedGridRef?, end: GhosttyTrackedGridRef?, command: String, cwd: String?, exit: Int32?; let at: Double; init(_ c: String, _ d: String?, _ t: Double? = nil) { command = c; cwd = d; at = t ?? Date().timeIntervalSince1970 } }
   private func drop(_ b: Block) { if let r = b.start { ghostty_tracked_grid_ref_free(r) }; if let r = b.end { ghostty_tracked_grid_ref_free(r) } }
   private func write(_ b: UnsafeRawBufferPointer, _ r: Range<Int>) { if !r.isEmpty { ghostty_terminal_vt_write(t, b.baseAddress!.assumingMemoryBound(to: UInt8.self) + r.lowerBound, r.count) } }
   /// Passes output on, and stops at each mark from the shell to note where the cursor is.
@@ -142,6 +185,11 @@ public final class Session {
   /// The shell showed its first prompt, and how many commands it has started since.
   private var ready = false, started = 0; public var prompted: Bool { locked { ready } }; public var commands: Int { locked { started } }
   /// Nothing runs: the shell itself has the terminal. A shell without Nokto's marks tells less, so there only that counts.
+  /// What runs here now, in a word or two. Nil at a prompt. A shell without Nokto's marks does not tell, so there the program itself is looked at.
+  public var runs: String? {
+    if let c = lastCommand, c.exit == nil { return c.command }; guard let p = pty, p.pid > 0 else { return nil }; let f = p.front; guard f > 0, f != p.pid else { return nil }
+    return Guest.args(f).first.map { ($0 as NSString).lastPathComponent } ?? "A program"
+  }
   public var idle: Bool { guard let p = pty else { return false }; return p.front == p.pid && lastCommand.map { $0.exit != nil } ?? true }
   /// The last lines, as a program printed them. What the shell says when it opens is left out once something ran, and `last` begins at the last command.
   public func tail(_ n: Int, last: Bool = false) -> String { locked {

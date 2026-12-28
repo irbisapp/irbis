@@ -44,8 +44,12 @@ import NoktoCore
   private func fresh(_ folder: String?) -> Tab { Tab(title: ((folder ?? project) as NSString).lastPathComponent, root: .term(id: UUID().uuidString, folder: folder)) }
   /// Before the shells of a project end: asks if a command still runs.
   func sure(_ p: String, _ then: @escaping () -> Void) { ask(tabs(p)?.list.flatMap(\.root.leaves).map(\.id) ?? [], then) }
-  /// What an update ends for good: commands that run, without the agents whose conversations come back.
-  var lost: [String] { running(terms.filter { $0.value.guest.map { Past.Talk(logo: $0.logo, id: nil).command(alone: true) == nil } ?? true }.map(\.key).sorted()) }
+  /// The helper that lets terminals go on without Nokto: what it has for this one from before, a terminal it should know, and one that is closed.
+  var spared: (String) -> Keeper.Kept? = { _ in nil }, hold: (String, Session) -> Void = { _, _ in }, letGo: (String) -> Void = { _ in }, rejoin: (String, [String: String]) -> Void = { _, _ in }
+  /// Starts the terminals that were kept, also those you do not see, so that none of them waits for a reader.
+  func adopt(_ ids: Set<String>) { for p in rooms { for l in tabs(p)?.list.flatMap(\.root.leaves) ?? [] where ids.contains(l.id) { behind(l.id, l.folder) } } }
+  /// Nokto closes, and what runs here goes on.
+  func part(_ k: Keeper) { closeFind(); for (id, v) in terms { v.stop(); if !dead.contains(id), v.session.terminal != nil { k.note(id, v.session.pack()) } else { k.drop(id) } } }
   /// Ends every shell.
   func shut() { closeFind(); for id in Array(terms.keys) { drop(id) } }
 
@@ -75,7 +79,7 @@ import NoktoCore
     guard let s = terms[id]?.session else { return false }; try fine(); let n = s.commands; s.send("\u{15}"); s.paste(c); s.send("\r")
     let wait = Date().addingTimeInterval(2); while s.prompted, s.commands == n, Date() < wait, !Task.isCancelled { try? await Task.sleep(nanoseconds: 20_000_000) }; return true
   }
-  private func drop(_ id: String) { guard let v = terms.removeValue(forKey: id) else { return }; history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); v.session.hangUp(); v.removeFromSuperview(); margins.removeValue(forKey: id)?.removeFromSuperview(); dropped(id); if v.guest != nil { guested() } }
+  private func drop(_ id: String) { guard let v = terms.removeValue(forKey: id) else { return }; history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); v.session.hangUp(); v.removeFromSuperview(); margins.removeValue(forKey: id)?.removeFromSuperview(); letGo(id); dropped(id); if v.guest != nil { guested() } }
 
   /// The terminal in which this conversation goes on right now.
   func holds(_ talk: String) -> String? { let h = homes(); return terms.first { $0.value.guest?.talk(claude: h.claude, copilot: h.copilot).id == talk }?.key }
@@ -89,7 +93,7 @@ import NoktoCore
 
   /// Restored tabs start their shell when they are first shown.
   private func make(_ id: String, _ folder: String?, _ r: NSRect) {
-    let set = store.settings, s = Session(cols: 80, rows: 24, theme: .named(set.colors, light: set.light), scrollbackBytes: set.scrollbackBytes); s.apply(set); let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
+    let set = store.settings, old = spared(id), was = old.flatMap(Session.trail), s = Session(cols: was?.cols ?? 80, rows: was?.rows ?? 24, theme: .named(set.colors, light: set.light), scrollbackBytes: set.scrollbackBytes); s.apply(set); if let old { s.resume(old) }; let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
     let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
     if !plain { v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } } }
     v.guested = { [weak self] in self?.guested() }; v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.troubled = { [weak self] in self?.toast($0, true) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
@@ -102,12 +106,13 @@ import NoktoCore
       // The last terminal stays, and so does one that failed at once, so you can read why.
       if Date().timeIntervalSince(self.born[id] ?? .distantPast) > 1, let r = self.room(id), self.tabs(r)!.list.flatMap(\.root.leaves).count > 1 { self.close(id, quiet: true) } else { self.dead.insert(id); s.feed("\r\n\u{1b}[2mThe shell ended\(code == 0 ? "" : " with code \(code)"). Press Return for a new one.\u{1b}[0m") }
     }
-    var env = ProcessInfo.processInfo.environment; if !set.shell.isEmpty, FileManager.default.isExecutableFile(atPath: set.shell) { env["SHELL"] = set.shell }; var dir: ObjCBool = false; let cwd = folder.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &dir) && dir.boolValue ? $0 : nil } ?? project; born[id] = Date()
-    do { try s.start(shell: env["SHELL"] ?? "/bin/zsh", cwd: cwd, env: ShellEnv.make(env, integration: Bundle.main.resourceURL.map { $0.path + "/shell" }, bin: Bundle.main.resourceURL.map { $0.path + "/bin" }).merging(pass(id)) { $1 }) } catch { dead.insert(id); s.feed("Nokto could not start your shell: \(error)\r\nPress Return to try again.\r\n") }
+    if old != nil { born[id] = Date(); if let c = s.lastCommand, c.exit == nil { history.start(id, c.command, was?.from, at: was?.at ?? 0) }; rejoin(id, s.pass); hold(id, s); v.back(); return }
+    var env = ProcessInfo.processInfo.environment; if !set.shell.isEmpty, FileManager.default.isExecutableFile(atPath: set.shell) { env["SHELL"] = set.shell }; var dir: ObjCBool = false; let cwd = folder.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &dir) && dir.boolValue ? $0 : nil } ?? project, mine = pass(id); born[id] = Date(); s.pass = mine
+    do { try s.start(shell: env["SHELL"] ?? "/bin/zsh", cwd: cwd, env: ShellEnv.make(env, integration: Bundle.main.resourceURL.map { $0.path + "/shell" }, bin: Bundle.main.resourceURL.map { $0.path + "/bin" }).merging(mine) { $1 }); hold(id, s) } catch { dead.insert(id); s.feed("Nokto could not start your shell: \(error)\r\nPress Return to try again.\r\n") }
   }
   /// A command started or ended, or the folder changed. Tab titles and saved folders follow.
   private func told(_ id: String) {
-    guard let v = terms[id], let p = room(id), var all = tabs(p), let i = all.at(id) else { return }; var t = all.list[i]; let f = v.session.cwd
+    guard let v = terms[id], let p = room(id), var all = tabs(p), let i = all.at(id) else { return }; var t = all.list[i]; let f = v.session.cwd; hold(id, v.session)
     if let f { t.root = t.root.map(id) { _ in .term(id: id, folder: f) } ?? t.root }; if t.id != all.active || all.pane == id { t.title = name(v) }; if t != all.list[i] { all.list[i] = t; put(all, p) }
   }
   /// Agents you started yourself, in the order of the tabs.
@@ -134,7 +139,7 @@ import NoktoCore
   private(set) var bells = 0
   private func rang() { bells += 1; guard !always else { return }; switch store.settings.bell { case "Sound": NSSound.beep(); case "Dock": if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }; default: break } }
   /// What still runs in these terminals, as told by the shell.
-  private func running(_ ids: [String]) -> [String] { ids.compactMap { id in guard !dead.contains(id), let c = terms[id]?.session.lastCommand, c.exit == nil else { return nil }; return c.command } }
+  private func running(_ ids: [String]) -> [String] { ids.compactMap { id in dead.contains(id) ? nil : terms[id]?.session.runs } }
   /// Closing by hand. Asks first when that would end a command.
   private func ask(_ ids: [String], _ then: @escaping () -> Void) {
     let r = running(ids); guard store.settings.closeWarning, let c = r.first, let w = window else { return then() }; let a = NSAlert(); a.messageText = r.count == 1 ? "End \(c.prefix(60))?" : "End \(r.count) running commands?"; a.informativeText = "Closing this terminal stops what runs in it."; a.addButton(withTitle: "Close"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { if $0 == .alertFirstButtonReturn { then() } }

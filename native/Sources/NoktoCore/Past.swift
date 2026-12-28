@@ -27,8 +27,9 @@ public struct Past: Codable, Equatable {
     public init(frame: [Double], rooms: [String], front: String, home: Bool, tabs: [String: Tabs], talks: [String: Talk]) { self.frame = frame; self.rooms = rooms; self.front = front; self.home = home; self.tabs = tabs; self.talks = talks }
   }
   /// `cards` are the agents of Nokto's own that were not done. `tries` counts how often this was brought back without a good end.
-  public var at: Double, end: End, windows: [Window], cards: [String], tries = 0
-  public init(at: Double, end: End, windows: [Window], cards: [String]) { self.at = at; self.end = end; self.windows = windows; self.cards = cards }
+  public var at: Double, end: End, windows: [Window], cards: [String], tries = 0, /// The tabs of the quick terminal. They come back only while something in them still runs.
+    quick: Tabs?
+  public init(at: Double, end: End, windows: [Window], cards: [String], quick: Tabs? = nil) { self.at = at; self.end = end; self.windows = windows; self.cards = cards; self.quick = quick }
   /// You quit, so the next start is fresh, unless you want otherwise. After an update, a restart of the Mac or a crash it comes back by itself. Twice without luck, and it waits for you.
   public func returns(_ always: Bool) -> Bool { tries < 2 && (end != .quit || always) }
   public var rooms: [String] { windows.flatMap(\.rooms) }; public var talks: Int { windows.reduce(0) { $0 + $1.talks.count } }

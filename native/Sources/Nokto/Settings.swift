@@ -141,7 +141,8 @@ final class SettingsSheet: Pane {
         Row(name: "Scrollback", note: "How much output each terminal remembers.", views: [Pick("Scrollback", "\(s.scrollback)", { Settings.scrollbacks.map { "\($0)" } }, shown: { "\($0) MB" }) { [weak self] v in self?.put { $0.scrollback = Int(v) ?? 10 } }]),
         Row(name: "Option key", note: s.optionKey == "Alt" ? "Works as Alt, for shortcuts in the shell and in programs." : "Types the symbols of your keyboard, such as @ or {.", views: [Pick("Option key", s.optionKey, { ["Alt", "Characters"] }, shown: { $0 == "Alt" ? "Alt" : "Symbols" }) { [weak self] v in self?.put { $0.optionKey = v } }]),
         flip("Copy when you select", "Selected text goes straight to the clipboard.", \.copyOnSelect), pick("Bell", "When a program rings it.", \.bell, ["Off", "Sound", "Dock"]),
-        flip("Ask before pasting several lines", "A shell may run them right away.", \.pasteWarning), flip("Ask before closing a running command", "", \.closeWarning)]
+        flip("Ask before pasting several lines", "A shell may run them right away.", \.pasteWarning), flip("Ask before closing a running command", "", \.closeWarning),
+        Row(name: "When you quit while something runs", note: s.quits == "Stop" ? "It ends with Nokto. An update never ends it." : "It can go on in the background until you open Nokto again.", views: [Pick("When you quit while something runs", s.quits, { ["Ask", "Keep", "Stop"] }, shown: { $0 == "Keep" ? "Keep it running" : $0 == "Stop" ? "Stop it" : "Ask" }) { [weak self] v in self?.put { $0.quits = v } }])]
     case .keys: return keyRows()
     case .agents:
       if adding { return addPage() }
