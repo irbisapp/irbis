@@ -36,7 +36,7 @@ final class Renderer {
       if sel?.contains(x) == true { bg = RGB(bright ? 0xB9D2FA : 0x3A4A66) }; if bright, !c.solid { fg = shades.ink(fg, on: bg ?? f.background) }
       let b = bg.map { Self.pack($0) } ?? 0; if b != runColor { flush(x); runColor = b }
       if c.hidden { continue }; let ink = Self.pack(fg, c.faint ? bright ? 175 : 140 : 255), px = padding + x * w, span = c.wide ? 2 : 1
-      if c.code > 32 || c.cluster != nil, let s = glyphs.slot(.init(code: c.code, cluster: c.cluster, style: (c.bold ? 1 : 0) | (c.italic ? 2 : 0), wide: c.wide)) { r.front.append(Inst(x: Int32(px - glyphs.pad), y: 0, w: Int32(s.w), h: Int32(h), col: Int32(x), glyph: s.pixels, picture: s.color, color: ink)) }
+      if c.code > 32 || c.cluster != nil, let s = glyphs.slot(.init(code: c.code, cluster: c.cluster, style: (c.bold ? 1 : 0) | (c.italic ? 2 : 0), wide: c.wide || Glyphs.icon(c.code) && x + 1 < cells.count && cells[x + 1].code <= 32 && cells[x + 1].cluster == nil)) { r.front.append(Inst(x: Int32(px - glyphs.pad), y: 0, w: Int32(s.w), h: Int32(h), col: Int32(x), glyph: s.pixels, picture: s.color, color: ink)) }
       if c.flags & 0x7C0 != 0 { let l = glyphs.line; if c.underline > 0 { rect(&r.front, px, glyphs.underlineY, w * span, l, ink, col: x); if c.underline == 2 { rect(&r.front, px, max(0, glyphs.underlineY - l * 2), w * span, l, ink, col: x) } }; if c.strike { rect(&r.front, px, h / 2, w * span, l, ink, col: x) }; if c.overline { rect(&r.front, px, 0, w * span, l, ink, col: x) } }
     }
     flush(cells.count); rows[y] = r
