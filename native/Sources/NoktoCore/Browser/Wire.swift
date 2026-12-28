@@ -5,17 +5,24 @@ import Foundation
 public final class Hub {
   public let path: String; private let fd: Int32, source: DispatchSourceRead, q = DispatchQueue(label: "nokto.hub", attributes: .concurrent)
   public struct Ask: Codable { public var key: String, args: [String], cwd: String? = nil }; public struct Reply: Codable { public var ok: Bool, text: String; public init(_ ok: Bool, _ text: String) { self.ok = ok; self.text = text } }
-  public convenience init?(_ answer: @escaping (Ask) async -> Reply) { self.init(at: nil, most: 200_000) { d in guard let a = try? JSONDecoder().decode(Ask.self, from: d) else { return nil }; return (try? JSONEncoder().encode(await answer(a))) ?? Data() } }
+  public convenience init?(leaves: Bool = false, _ answer: @escaping (Ask) async -> Reply) { self.init(at: nil, most: 200_000, leaves: leaves) { d in guard let a = try? JSONDecoder().decode(Ask.self, from: d) else { return nil }; return (try? JSONEncoder().encode(await answer(a))) ?? Data() } }
   private let own: Bool
   /// A socket path has room for 103 letters. Where the wanted place is too long, or none is given, it goes into a new private folder.
-  init?(at want: String?, most: Int, _ answer: @escaping (Data) async -> Data?) {
+  /// With `leaves`, a caller that goes away before the answer ends its request: the task is cancelled.
+  init?(at want: String?, most: Int, leaves: Bool = false, _ answer: @escaping (Data) async -> Data?) {
     if let want, want.utf8.count < 100 { unlink(want); path = want; own = false } else { var t = Array("/tmp/nokto.XXXXXXXX".utf8CString); guard mkdtemp(&t) != nil else { return nil }; path = String(cString: t) + "/s"; own = true }
     let me = socket(AF_UNIX, SOCK_STREAM, 0); fd = me; guard me >= 0, var a = Self.name(path), withUnsafePointer(to: &a, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(me, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }) == 0, chmod(path, 0o600) == 0, listen(me, 16) == 0 else { return nil }
     _ = fcntl(me, F_SETFD, FD_CLOEXEC); let s = DispatchSource.makeReadSource(fileDescriptor: fd, queue: q); source = s
     s.setEventHandler { [q] in
       let c = accept(me, nil, nil); guard c >= 0 else { return }; _ = fcntl(c, F_SETFD, FD_CLOEXEC); var on: Int32 = 1; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, 4); var uid: uid_t = 0, gid: gid_t = 0; guard getpeereid(c, &uid, &gid) == 0, uid == getuid() else { close(c); return }
       var wait = timeval(tv_sec: 5, tv_usec: 0); setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
-      q.async { guard let d = Self.line(c, most) else { close(c); return }; Task { let r = await answer(d); q.async { if let r { Self.send(c, r) }; close(c) } } }
+      q.async {
+        guard let d = Self.line(c, most) else { close(c); return }; let work = Task { await answer(d) }
+        func end() { Task { let r = await work.value; q.async { if let r { Self.send(c, r) }; close(c) } } }
+        // A caller says one line and waits. Anything more from it, and its end too, means that it no longer does.
+        guard leaves else { return end() }; let eye = DispatchSource.makeReadSource(fileDescriptor: c, queue: q)
+        eye.setEventHandler { work.cancel(); eye.cancel() }; eye.setCancelHandler { end() }; eye.resume(); Task { _ = await work.value; eye.cancel() }
+      }
     }
     s.resume()
   }

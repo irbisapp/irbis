@@ -240,8 +240,8 @@ final class AppTests: XCTestCase {
   }
   /// An agent in a terminal opens a tab, a split and a project. Nothing it does takes your keyboard, and a command runs only after a yes.
   private static let hand = "#!/bin/bash\necho agent ready; while read -r l; do eval \"$l\"; done\n"
-  private func hired(_ s: [[Any]]) throws -> [[String: Any]] {
-    try run([prompt, ["shell", "mkdir -p $HOME/bin $HOME/api; mv $HOME/claude $HOME/bin/claude; chmod +x $HOME/bin/claude"], ["type", "export PATH=$HOME/bin:$PATH; claude"], ["key", "return"], ["until", "agent ready"]] + s, home: ["claude": Self.hand]).filter { $0["shell"] == nil }
+  private func hired(_ s: [[Any]], env: [String: String] = [:]) throws -> [[String: Any]] {
+    try run([prompt, ["shell", "mkdir -p $HOME/bin $HOME/api; mv $HOME/claude $HOME/bin/claude; chmod +x $HOME/bin/claude"], ["type", "export PATH=$HOME/bin:$PATH; claude"], ["key", "return"], ["until", "agent ready"]] + s, home: ["claude": Self.hand], env: env).filter { $0["shell"] == nil }
   }
   private func tells(_ t: String, _ until: String) -> [[Any]] { [["type", t], ["key", "return"], ["until", until]] }
   func testAnAgentOpensTabsAndProjects() throws {
@@ -257,6 +257,13 @@ final class AppTests: XCTestCase {
       + tells("nokto run t2 'touch yes.txt; false'; nokto wait t2; nokto read t2; echo th''ree", "three") + [["type", "nokto run t2 'sudo ls'; echo fo''ur"], ["key", "return"], ["want", "sudo ls"], ["state"], ["press", "Don’t allow"], ["until", "four"], ["text"], ["shell", "ls $HOME > $HOME/after; cat $HOME/before > $HOME/both; echo - >> $HOME/both; cat $HOME/after >> $HOME/both"], ["type", "cat both"], ["key", "return"], ["until", "yes.txt"], ["text"]])
     XCTAssertEqual((o[0]["titles"] as! [String]).count, 1, "a no leaves no tab behind"); let a = o[1]["text"] as! String; XCTAssertTrue(a.contains("The user said no. Nothing was run."), a); XCTAssertTrue(a.contains("Ended with exit code 1."), a)
     let b = o[3]["text"] as! String; XCTAssertEqual(b.components(separatedBy: "Ended with exit code 1.").count, 3, "the same kind of command was not asked again: \(b)"); XCTAssertEqual(b.components(separatedBy: "The user said no").count, 3); let c = o[4]["text"] as! String; XCTAssertFalse(c.contains("no.txt\n"), "Return in the terminal is no answer: \(c)"); XCTAssertTrue(c.contains("yes.txt"))
+  }
+  /// No answer is a no. And a question goes away with the agent that asked, or with its terminal, so that a late yes runs nothing.
+  func testAQuestionEndsWithItsAgent() throws {
+    let o = try hired([["type", "nokto tab --run 'touch no.txt'; echo o''ne"], ["key", "return"], ["want", "touch no.txt"], ["until", "has not answered(.|\n)*one"], ["tabs"], ["type", "nokto tab --run 'touch gone.txt' & sleep 1; kill $!; sleep 0.4; echo t''wo"], ["key", "return"], ["want", "touch gone.txt"], ["tabs"], ["until", "two"], ["tabs"]]
+      + [["cmd", "t"], ["until", "% ?$"], ["cmd", "{"], ["type", "nokto tab --run 'touch closed.txt'"], ["key", "return"], ["want", "touch closed.txt"], ["cmd", "w"], ["wait", 200], ["sheet", "Close"], ["wait", 400], ["tabs"], ["type", "ls; echo th''ree"], ["key", "return"], ["until", "three"], ["text"]], env: ["NOKTO_PATIENCE": "4"])
+    XCTAssertEqual(o[0]["want"] as? String, ""); XCTAssertEqual((o[0]["titles"] as! [String]).count, 1); XCTAssertEqual(o[1]["want"] as? String, "touch gone.txt"); XCTAssertEqual(o[2]["want"] as? String, "", "the agent is gone, and so is its question"); XCTAssertEqual((o[2]["titles"] as! [String]).count, 1)
+    XCTAssertEqual(o[3]["want"] as? String, "", "the terminal is closed"); XCTAssertEqual((o[3]["titles"] as! [String]).count, 1); let t = o[4]["text"] as! String; for f in ["no.txt", "gone.txt", "closed.txt"] { XCTAssertFalse(t.contains(f), t) }
   }
   func testOpeningAFolderFromOutside() throws {
     let v = try XCTUnwrap(NSDictionary(contentsOfFile: Self.root + "/build/NoktoDriver.app/Contents/Info.plist")?["CFBundleShortVersionString"] as? String)

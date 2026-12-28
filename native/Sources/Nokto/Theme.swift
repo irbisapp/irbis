@@ -125,7 +125,9 @@ class Button: Pane {
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   override func mouseEntered(with e: NSEvent) { guard !covered else { return }; over = glows; needsDisplay = true; hover() }; override func mouseExited(with e: NSEvent) { unhover(); over = false; down = false; needsDisplay = true }
   fileprivate func dark() { if over { unhover(); over = false; down = false; needsDisplay = true } }
-  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+  /// Off where a click that only brings Nokto to the front must not count, as for a yes.
+  var first = true
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { first }
   override func mouseDown(with e: NSEvent) { down = enabled; needsDisplay = true }
   override func mouseUp(with e: NSEvent) { let was = down; down = false; needsDisplay = true; if was, bounds.contains(convert(e.locationInWindow, from: nil)) { go() } }
   override func accessibilityPerformPress() -> Bool { guard enabled else { return false }; go(); return true }

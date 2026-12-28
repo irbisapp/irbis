@@ -4,12 +4,17 @@ import NoktoCore
 /// Answers `nokto tab`, `nokto run` and the like from agents in your terminals. Opening something is free and stays behind what you see. A command runs only after you said yes.
 @MainActor final class Desk {
   /// A command an agent wants to run, and where.
-  struct Wish { let id = UUID(); let from: String, who: String, logo: NSImage?, command: String, folder: String, place: String, risk: String?, key: String?, done: (Bool?) -> Void }
+  struct Wish { let id: UUID, from: String, who: String, logo: NSImage?, command: String, folder: String, place: String, risk: String?, key: String?, done: (Bool?) -> Void }
   private let deck: Deck, store: Store; private var hub: Hub?, keys: [String: String] = [:], made: [String: String] = [:], names: [String: Int] = [:], last = 0, fine: [String: (agent: pid_t, keys: Set<String>)] = [:]
   private(set) var wishes: [Wish] = [] { didSet { changed() } }
   var changed: () -> Void = {}, say: (String) -> Void = { _ in }, asks: (Wish) -> Void = { _ in }, opened: (String) -> Void = { _ in }
   /// How long an agent waits for you. Its own tools give up after two minutes, and a yes must never come after that.
-  var patience = 100.0; static let most = 8
+  #if NOKTO_DRIVER
+  let patience = Double(ProcessInfo.processInfo.environment["NOKTO_PATIENCE"] ?? "") ?? 100
+  #else
+  let patience = 100.0
+  #endif
+  static let most = 8
 
   init(_ d: Deck, _ s: Store) {
     deck = d; store = s; d.pass = { [unowned self] in pass($0) }
@@ -18,7 +23,7 @@ import NoktoCore
   func stop() { for w in wishes { settle(w.id, nil) }; hub?.stop(); hub = nil }
   /// What a new terminal gets, so that Nokto knows who asks. The key ends with the terminal.
   private func pass(_ id: String) -> [String: String] {
-    _ = name(id); if hub == nil { hub = Hub { [weak self] q in await self?.answer(q) ?? .init(false, "Nokto is closing.") } }; guard let hub else { return [:] }
+    _ = name(id); if hub == nil { hub = Hub(leaves: true) { [weak self] q in await self?.answer(q) ?? .init(false, "Nokto is closing.") } }; guard let hub else { return [:] }
     let k = (0..<4).map { _ in String(UInt64.random(in: 0...UInt64.max), radix: 36) }.joined(); keys = keys.filter { $0.value != id }; keys[k] = id; return ["NOKTO_TERMINAL": hub.path, "NOKTO_TERMINAL_KEY": k]
   }
 
@@ -78,13 +83,15 @@ import NoktoCore
   /// Waits for your yes. A no, no answer, and an agent that is gone all mean that nothing runs.
   private func ask(_ me: String, _ command: String, _ folder: String, _ place: String) async throws {
     let w = who(me), key = Policy.repeatable(command, worktree: folder); if let key, w.pid > 0, let f = fine[me], f.agent == w.pid, f.keys.contains(key) { return }
-    let yes: Bool? = await withCheckedContinuation { c in
-      var open = true; let wish = Wish(from: me, who: w.name, logo: w.logo, command: command, folder: folder, place: place, risk: Order.risk(command, in: folder), key: w.pid > 0 ? key : nil) { if open { open = false; c.resume(returning: $0) } }
-      wishes.append(wish); asks(wish); DispatchQueue.main.asyncAfter(deadline: .now() + patience) { [weak self] in self?.settle(wish.id, nil) }
-    }
-    guard deck.terms[me] != nil else { throw Order.Wrong("This terminal is closed.") }
+    let id = UUID(), yes: Bool? = await withTaskCancellationHandler { await withCheckedContinuation { c in
+      var open = true; let wish = Wish(id: id, from: me, who: w.name, logo: w.logo, command: command, folder: folder, place: place, risk: Order.risk(command, in: folder), key: w.pid > 0 ? key : nil) { if open { open = false; c.resume(returning: $0) } }
+      wishes.append(wish); asks(wish); DispatchQueue.main.asyncAfter(deadline: .now() + patience) { [weak self] in self?.settle(id, nil) }
+    } } onCancel: { Task { @MainActor [weak self] in self?.settle(id, nil) } }
+    guard deck.terms[me] != nil else { throw Order.Wrong("This terminal is closed.") }; try here()
     switch yes { case true?: return; case false?: throw Order.Wrong("The user said no. Nothing was run."); case nil: throw Order.Wrong("The user has not answered, so nothing was run. Tell the user what you need, and go on without it.") }
   }
+  /// You interrupted the agent, or it gave up. Then a yes that comes late runs nothing.
+  private func here() throws { if Task.isCancelled { throw Order.Wrong("Nobody waits for this any more.") } }
   /// Your answer. `always` holds for this kind of command, until this agent ends.
   func settle(_ id: UUID, _ yes: Bool?, always: Bool = false) {
     guard let i = wishes.firstIndex(where: { $0.id == id }) else { return }; let w = wishes.remove(at: i); guard yes == true, always, let k = w.key else { return w.done(yes) }
@@ -94,12 +101,12 @@ import NoktoCore
   }
   /// Puts the command in as pasted text, so that the shell does not complete or replace any of it, and presses Return.
   private func type(_ c: String, _ id: String, _ t: String) async throws {
-    let end = Date().addingTimeInterval(15); while let s = deck.terms[id]?.session, !(s.prompted ? s.idle : s.idle && s.heard > 0 && Date() > end.addingTimeInterval(-12)), Date() < end { try? await Task.sleep(nanoseconds: 50_000_000) }
-    guard let s = deck.terms[id]?.session else { throw Order.Wrong("\(t) was closed.") }; try free(id, t); let n = s.commands; s.send("\u{15}"); s.paste(c); s.send("\r")
-    let wait = Date().addingTimeInterval(2); while s.prompted, s.commands == n, Date() < wait { try? await Task.sleep(nanoseconds: 20_000_000) }
+    let end = Date().addingTimeInterval(15); while let s = deck.terms[id]?.session, !(s.prompted ? s.idle : s.idle && s.heard > 0 && Date() > end.addingTimeInterval(-12)), Date() < end, !Task.isCancelled { try? await Task.sleep(nanoseconds: 50_000_000) }
+    guard let s = deck.terms[id]?.session else { throw Order.Wrong("\(t) was closed.") }; try here(); try free(id, t); let n = s.commands; s.send("\u{15}"); s.paste(c); s.send("\r")
+    let wait = Date().addingTimeInterval(2); while s.prompted, s.commands == n, Date() < wait, !Task.isCancelled { try? await Task.sleep(nanoseconds: 20_000_000) }
   }
   private func wait(_ id: String, _ t: String, _ seconds: Int) async throws -> (Bool, String) {
-    let end = Date().addingTimeInterval(Double(seconds)); while let s = deck.terms[id]?.session, !s.idle, Date() < end { try? await Task.sleep(nanoseconds: 100_000_000) }
+    let end = Date().addingTimeInterval(Double(seconds)); while let s = deck.terms[id]?.session, !s.idle, Date() < end, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
     guard let s = deck.terms[id]?.session else { return (false, "\(t) was closed.") }; guard s.idle else { return (false, "Still running after \(seconds) seconds.\n\(s.tail(20, last: true))") }
     guard let c = s.lastCommand else { return (true, s.prompted ? "Nothing ran in \(t) yet." : "It ended. This shell does not tell Nokto the exit code.\n\(s.tail(20))") }
     return (c.exit == 0, "Ended with exit code \(c.exit ?? 0).\n\(s.tail(20, last: true))")
@@ -113,7 +120,7 @@ final class Want: Pane {
     wish = w; more = n; var sure: () -> Bool = { true }
     // A click that was on its way to something else does not count.
     yes = Button("Allow", .main) { if sure() { answer(true, false) } }; no = Button("Don’t allow") { answer(false, false) }; all = w.key.map { _ in Button("Allow for this agent") { if sure() { answer(true, true) } } }
-    super.init(); sure = { [weak self] in self.map { CACurrentMediaTime() - $0.born > Self.calm } ?? false }; layer?.cornerRadius = 12; layer?.shadowOpacity = 0.4; layer?.shadowRadius = 16; layer?.shadowOffset = CGSize(width: 0, height: 6); [yes, all, no].compactMap { $0 }.forEach(addSubview)
+    super.init(); for b in [yes, all] { b?.first = App.driven != nil }; sure = { [weak self] in self.map { CACurrentMediaTime() - $0.born > Self.calm } ?? false }; layer?.cornerRadius = 12; layer?.shadowOpacity = 0.4; layer?.shadowRadius = 16; layer?.shadowOffset = CGSize(width: 0, height: 6); [yes, all, no].compactMap { $0 }.forEach(addSubview)
     if let k = w.key { all?.toolTip = "Commands like “\(k)”, until this agent ends" }; setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("\(w.who) wants to run \(w.command) in \(w.place)")
   }
   required init?(coder: NSCoder) { fatalError() }
