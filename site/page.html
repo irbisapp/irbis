@@ -106,23 +106,23 @@
   <div class="head"><h2>Opens before you blink.</h2><p>The fastest to open of every terminal we tested, and the lightest on memory. Your agents need that memory. Your terminal doesn’t.</p></div>
   <ul class="big">
     <li><b>0.14<i>s</i></b><span>until you can type. Over 2 times faster than Rex, 3 times faster than Warp and 6 times faster than cmux.</span></li>
-    <li><b>38<i>MB</i></b><span>of memory while it waits. Rex takes 6 times as much, and Warp 10 times.</span></li>
+    <li><b>39<i>MB</i></b><span>of memory while it waits. Rex takes almost 6 times as much, and Warp 10 times.</span></li>
     <li><b>6<i>MB</i></b><span>to download. Rex is 85, and Warp is 343.</span></li>
   </ul>
   <table>
     <caption class="hide">Nokto next to six other apps</caption>
-    <thead><tr><td></td><th scope="col">Ready to type</th><th scope="col">Memory, idle</th><th scope="col">Memory, busy</th><th scope="col">App size</th></tr></thead>
+    <thead><tr><td></td><th scope="col">Ready to type</th><th scope="col">Memory, idle</th><th scope="col">Memory, busy</th><th scope="col">Printing text</th><th scope="col">App size</th></tr></thead>
     <tbody>
-      <tr class="us"><th scope="row"><span>{{mark}}Nokto</span></th><td>0.14<small> s</small></td><td>38<small> MB</small></td><td>76<small> MB</small></td><td>13<small> MB</small></td></tr>
-      <tr><th scope="row"><span><img src="vs/ghostty.webp" alt="" width="32" height="32" loading="lazy">Ghostty</span></th><td>0.19<small> s</small></td><td>190<small> MB</small></td><td>245<small> MB</small></td><td>67<small> MB</small></td></tr>
-      <tr><th scope="row"><span><img src="vs/rex.webp" alt="" width="32" height="32" loading="lazy">Rex</span></th><td>0.32<small> s</small></td><td>230<small> MB</small></td><td>396<small> MB</small></td><td>209<small> MB</small></td></tr>
-      <tr><th scope="row"><span><img src="vs/iterm2.webp" alt="" width="32" height="32" loading="lazy">iTerm2</span></th><td>0.48<small> s</small></td><td>268<small> MB</small></td><td>389<small> MB</small></td><td>283<small> MB</small></td></tr>
-      <tr><th scope="row"><span><img src="vs/warp.webp" alt="" width="32" height="32" loading="lazy">Warp</span></th><td>0.51<small> s</small></td><td>401<small> MB</small></td><td>434<small> MB</small></td><td>881<small> MB</small></td></tr>
-      <tr><th scope="row"><span><img src="vs/cmux.webp" alt="" width="32" height="32" loading="lazy">cmux</span></th><td>0.87<small> s</small></td><td>286<small> MB</small></td><td>340<small> MB</small></td><td>233<small> MB</small></td></tr>
-      <tr><th scope="row"><span><img src="vs/orca.webp" alt="" width="32" height="32" loading="lazy">Orca app</span></th><td>1.78<small> s</small></td><td>964<small> MB</small></td><td>1,727<small> MB</small></td><td>824<small> MB</small></td></tr>
+      <tr class="us"><th scope="row"><span>{{mark}}Nokto</span></th><td>0.14<small> s</small></td><td>39<small> MB</small></td><td>81<small> MB</small></td><td>125<small> MB/s</small></td><td>13<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/ghostty.webp" alt="" width="32" height="32" loading="lazy">Ghostty</span></th><td>0.19<small> s</small></td><td>190<small> MB</small></td><td>245<small> MB</small></td><td>312<small> MB/s</small></td><td>67<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/rex.webp" alt="" width="32" height="32" loading="lazy">Rex</span></th><td>0.32<small> s</small></td><td>230<small> MB</small></td><td>396<small> MB</small></td><td>267<small> MB/s</small></td><td>209<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/iterm2.webp" alt="" width="32" height="32" loading="lazy">iTerm2</span></th><td>0.48<small> s</small></td><td>268<small> MB</small></td><td>389<small> MB</small></td><td>99<small> MB/s</small></td><td>283<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/warp.webp" alt="" width="32" height="32" loading="lazy">Warp</span></th><td>0.51<small> s</small></td><td>401<small> MB</small></td><td>434<small> MB</small></td><td>47<small> MB/s</small></td><td>881<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/cmux.webp" alt="" width="32" height="32" loading="lazy">cmux</span></th><td>0.87<small> s</small></td><td>286<small> MB</small></td><td>340<small> MB</small></td><td>310<small> MB/s</small></td><td>233<small> MB</small></td></tr>
+      <tr><th scope="row"><span><img src="vs/orca.webp" alt="" width="32" height="32" loading="lazy">Orca app</span></th><td>1.78<small> s</small></td><td>964<small> MB</small></td><td>1,727<small> MB</small></td><td>12<small> MB/s</small></td><td>824<small> MB</small></td></tr>
     </tbody>
   </table>
-  <p class="note">Measured with Nokto 0.1.6 (its sizes with 0.2.0), Ghostty 1.4.0, Rex 1.0.2, iTerm2 3.7.10, Warp 0.2026.12.16, cmux 0.65.2 and Orca 1.4.324, which is a whole workspace for agents. The middle of three rounds, one for Warp. Nokto, Rex, Warp and Orca had fresh settings, the others the ones already on the Mac we used. Memory includes what Rex and Orca keep running in the background, and both were timed with that already running. Busy is the most memory used while printing a lot of text, which Ghostty, cmux and Rex do faster than Nokto. <a href="https://github.com/nokto-app/nokto/blob/main/PERFORMANCE.md">All results and the script</a></p>
+  <p class="note">Nokto’s 0.14 s was measured with version 0.1.6, on the same day as the other apps. Version 0.3.0 opened just as fast when we started the two in turns, and Nokto’s other numbers are from 0.3.0. The others are Ghostty 1.4.0, Rex 1.0.2, iTerm2 3.7.10, Warp 0.2026.12.16, cmux 0.65.2 and Orca 1.4.324, which is a whole workspace for agents. The middle of three rounds, four for Nokto 0.3.0 and one for Warp. Nokto, Rex, Warp and Orca had fresh settings, the others the ones already on the Mac we used. Memory includes what Rex and Orca keep running in the background, and both were timed with that already running. Busy is the most memory used while printing a lot of text. Ghostty, cmux and Rex print faster than Nokto. <a href="https://github.com/nokto-app/nokto/blob/main/PERFORMANCE.md">All results and the script</a></p>
 </section>
 
 <section id="terminal" class="grid">
