@@ -32,10 +32,10 @@ public struct Limits: Codable, Equatable {
   public enum Tone: Int, Comparable { case ok, warn, high, reached; public static func < (a: Tone, b: Tone) -> Bool { a.rawValue < b.rawValue } }
   public struct Row: Equatable { public var name: String, long: String, used: Double?, resetsAt: Double?, tone: Tone, /// The reset time has passed, so the last number no longer holds.
     over: Bool }
-  public func rows(_ now: Double) -> [Row] {
-    [("5h", "5 hour limit", five), ("Week", "Weekly limit", week)].compactMap { n, l, w in guard let w else { return nil }; let over = (w.resetsAt ?? .infinity) <= now, u = w.used ?? 0
-      return Row(name: n, long: l, used: over ? nil : w.used, resetsAt: w.resetsAt, tone: over ? .ok : w.reached ? .reached : u >= 0.9 ? .high : u >= 0.75 ? .warn : .ok, over: over) }
+  static func row(_ name: String, _ long: String, used: Double?, resetsAt: Double?, reached: Bool, _ now: Double) -> Row {
+    let over = (resetsAt ?? .infinity) <= now, u = used ?? 0; return Row(name: name, long: long, used: over ? nil : used, resetsAt: resetsAt, tone: over ? .ok : reached ? .reached : u >= 0.9 ? .high : u >= 0.75 ? .warn : .ok, over: over)
   }
+  public func rows(_ now: Double) -> [Row] { [("5h", "5 hour limit", five), ("Week", "Weekly limit", week)].compactMap { n, l, w in w.map { Self.row(n, l, used: $0.used, resetsAt: $0.resetsAt, reached: $0.reached, now) } } }
   /// The limit closest to stopping you.
   public func worst(_ now: Double) -> Row? { rows(now).filter { !$0.over }.max { ($0.tone, $0.used ?? 0, $0.resetsAt ?? 0) < ($1.tone, $1.used ?? 0, $1.resetsAt ?? 0) } }
   /// 0.29 times 100 is a hair under 29, and must still say 29%.

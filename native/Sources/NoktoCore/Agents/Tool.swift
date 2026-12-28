@@ -15,7 +15,7 @@ public protocol AgentRun: AnyObject {
   /// Blocks until every process is gone.
   func stop()
 }
-public struct ToolStatus: Codable, Equatable { public var id: String, name: String, signedIn = false, hint: String? = nil, fix: String? = nil, models: [Model] = [], at: Double = 0, installed: Bool? = nil }
+public struct ToolStatus: Codable, Equatable { public var id: String, name: String, signedIn = false, hint: String? = nil, fix: String? = nil, models: [Model] = [], at: Double = 0, installed: Bool? = nil, plan: String? = nil }
 public extension ToolStatus { init(id: String, name: String, waiting: String) { self.init(id: id, name: name, hint: waiting, at: Date().timeIntervalSince1970) } }
 /// Adding another agent means adding one type like this. Events may arrive on any thread, one at a time.
 public protocol AgentTool {

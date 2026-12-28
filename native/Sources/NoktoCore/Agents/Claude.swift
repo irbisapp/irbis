@@ -14,7 +14,7 @@ final class Claude: AgentTool {
     guard let bin = LoginEnv.which("claude") else { s.hint = "Install Claude Code, then sign in."; s.fix = "curl -fsSL https://claude.ai/install.sh | bash"; return s }
     let env = LoginEnv.get(), home = env["HOME"] ?? "/", a = try? Exec.run(bin, ["auth", "status"], cwd: home, env: env, timeout: 15), auth = (a.flatMap { try? JSONSerialization.jsonObject(with: $0.out) } as? [String: Any]) ?? [:]
     guard auth["loggedIn"] as? Bool == true else { s.hint = "Sign in with your Claude account."; s.fix = "claude auth login"; return s }
-    s.signedIn = true; s.models = models(bin, env, auth["subscriptionType"] is String ? .subscription : auth["authMethod"] is String ? .perUse : .unknown); if s.models.isEmpty { s.hint = "Claude Code is signed in, but its list of models could not be read." }; return s
+    s.signedIn = true; s.plan = (auth["subscriptionType"] as? String).flatMap { $0.isEmpty ? nil : "Claude " + $0.prefix(1).uppercased() + $0.dropFirst().prefix(30) }; s.models = models(bin, env, auth["subscriptionType"] is String ? .subscription : auth["authMethod"] is String ? .perUse : .unknown); if s.models.isEmpty { s.hint = "Claude Code is signed in, but its list of models could not be read." }; return s
   }
   /// The tool lists its models in the reply to `initialize`, without using any of the plan.
   private func models(_ bin: String, _ env: [String: String], _ billing: Model.Billing) -> [Model] {
