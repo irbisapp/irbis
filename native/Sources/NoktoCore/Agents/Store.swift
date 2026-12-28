@@ -16,6 +16,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var font = Settings.ownFont, fontSize = 13.0, lineHeight = 1.08, colors = "Nokto", cursor = "Block", blink = false, scrollback = 10, shell = "", optionKey = "Alt", copyOnSelect = false, bell = "Off", pasteWarning = true, closeWarning = true, newTab = "Project folder"
   /// Shortcuts of your own, by the name in the menu. An empty one is off.
   public var keys: [String: String] = [:]
+  /// The key that drops a terminal down over any app, with its place on the keyboard. Off until you choose one. And whether a click elsewhere puts it away, and how large you made it.
+  public var quick = "", quickCode: Int? = nil, quickHides = true, quickSize: [Double]? = nil
   /// What Nokto opens with, and when you were last in each project.
   public var opens = "Home", visited: [String: Double] = [:]
   /// A fixed model instead of the last one you used, your own check command per project, and whether finished commands are remembered.

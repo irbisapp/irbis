@@ -224,6 +224,12 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "red": app.window.performClose(nil); after(150)
     case "dock-click": _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: app.base.shells.contains { !$0.closed }); after(150)
     case "dock-menu": if let i = app.applicationDockMenu(NSApp)?.items.first(where: { $0.title == str }), let a = i.action { NSApp.sendAction(a, to: i.target, from: i); after(200) } else { say(["failed": "no \(str) in the menu of the Dock icon"]); app.quit(nil) }
+    // The terminal that drops down: what the key does, and what is in it.
+    case "quick": app.base.quick.toggle(); after(400)
+    case "quick-until": let end = Date().addingTimeInterval(8); func look() { if app.base.quick.deck?.term?.session.allText.range(of: str, options: .regularExpression) != nil { after(60) } else if Date() > end { say(["failed": "quick-until \(str)", "text": app.base.quick.deck?.term?.session.allText ?? "none"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { look() } } }; look()
+    case "quick-type": app.base.quick.deck?.term?.session.send(str); after(60)
+    case "quick-state": let q = app.base.quick, d = q.deck; say(["shown": q.shown, "listens": q.listens, "tabs": d?.tabs.list.map(\.shown) ?? [], "panes": d?.visible.count ?? 0, "finding": d?.find != nil, "said": q.said, "key": q.window?.isKeyWindow ?? false, "frame": q.window.map { [$0.frame.width, $0.frame.height, ($0.screen?.visibleFrame.maxY ?? 0) - $0.frame.maxY] } ?? []]); after(0)
+    case "quick-shot": if let w = app.base.quick.window, let b = w.contentView, let c = CGContext(data: nil, width: Int(b.bounds.width * 2), height: Int(b.bounds.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) { c.scaleBy(x: 2, y: 2); c.translateBy(x: 0, y: b.bounds.height); c.scaleBy(x: 1, y: -1); b.layer?.render(in: c); if let i = c.makeImage() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: str)) } }; after(0)
     case "window": app.base.show(app.base.shells[Int(n[0])]); after(150)
     // As if the power went. Nothing is said goodbye to.
     case "crash": app.base.store.flush(); _exit(0)

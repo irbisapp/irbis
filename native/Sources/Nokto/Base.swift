@@ -40,6 +40,9 @@ import NoktoCore
   /// The window that has this project open. It is never open twice, except for plain terminals.
   func has(_ p: String, but me: Shell? = nil) -> Shell? { p == Shell.den ? nil : shells.first { $0 !== me && $0.deck.rooms.contains(p) } }
 
+  /// The terminal that drops down over any app.
+  private(set) lazy var quick = Quick(self)
+
   // ---- what was open last time ----
 
   /// Waits on the first screen until you want it back.
@@ -62,15 +65,16 @@ import NoktoCore
   private var back: [String] = [], restored = false
   /// Agents of Nokto's own go on where they were stopped.
   private func cards() { let l = back; back = []; for id in l { guard let c = manager.card(id) else { continue }; if c.state == .queued { manager.unpause(id) } else if c.state == .failed, c.failure?.kind == .interrupted { try? manager.resume(id) } } }
-  func boot() { Task { await manager.restore(); restored = true; if store.settings.phoneOn { phone.start() }; shells.forEach { $0.refill() }; findTools(); cards() } }
-  func quit() { store.note(now(ending)); quiet = true; link.stop(); phone.quit(); for s in shells { s.end() }; history.flush(); manager.shutdown(); Tracked.stopAll() }
+  func boot() { quick.listen(); Task { await manager.restore(); restored = true; if store.settings.phoneOn { phone.start() }; shells.forEach { $0.refill() }; findTools(); cards() } }
+  func quit() { store.note(now(ending)); quiet = true; link.stop(); phone.quit(); for s in shells { s.end() }; quick.end(); history.flush(); manager.shutdown(); Tracked.stopAll() }
 
   // ---- your settings ----
 
   /// Every setting goes through here, so what it changes is on screen at once.
   func change(_ f: (inout Settings) -> Void) {
-    let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.light != was.light { Shell.wear(n.light) }; if n.see != was.see || n.light != was.light { shells.forEach { $0.glass() } }; if n.updates != was.updates { updates?.auto(n.updates) }; if n.keys != was.keys { Shortcuts.apply(n.keys) }
-    let style = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if style(n) != style(was) { shells.forEach { $0.restyle() } }
+    let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.light != was.light { Shell.wear(n.light) }; if n.see != was.see || n.light != was.light { shells.forEach { $0.glass() }; quick.glass() }; if n.updates != was.updates { updates?.auto(n.updates) }; if n.keys != was.keys { Shortcuts.apply(n.keys) }
+    let style = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if style(n) != style(was) { shells.forEach { $0.restyle() }; quick.restyle() }
+    if n.quick != was.quick || n.quickCode != was.quickCode, !quick.listen() { front?.say("macOS does not allow these keys here. Try others.", bad: true) }
     if n.bars != was.bars { limits(); if n.bars { look("codex", after: 600) } }
   }
 
@@ -209,7 +213,7 @@ import NoktoCore
   func startUpdates(_ u: Updater) {
     updates = u; u.changed = { [weak self] s in self?.updated(s) }; u.say = { [weak self] in self?.front?.say($0, bad: $1) }
     // From here on the next start brings everything back.
-    u.leaving = { [weak self] in guard let self else { return }; ending = .update; for s in shells { if let w = s.window, let q = w.attachedSheet { w.endSheet(q, returnCode: .cancel) } } }; u.start(store.settings.updates)
+    u.leaving = { [weak self] in guard let self else { return }; ending = .update; for s in shells { if let w = s.window, let q = w.attachedSheet { w.endSheet(q, returnCode: .cancel) } }; quick.answer() }; u.start(store.settings.updates)
   }
   func updated(_ s: Updater.State) { if case .opening = s {} else { ending = .quit }; shells.forEach { $0.showUpdate(s) } }
 }

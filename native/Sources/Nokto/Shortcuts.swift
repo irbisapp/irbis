@@ -33,12 +33,13 @@ import NoktoCore
 }
 extension Combo {
   /// What was pressed. Nil while only Shift and the like are held down.
-  init?(_ e: NSEvent) {
+  /// `far` is for the key that works in every app: macOS wants to know the key itself there, 1 and not !.
+  init?(_ e: NSEvent, far: Bool = false) {
     guard e.type == .keyDown else { return nil }; let f = e.modifierFlags, codes: [UInt16: String] = [48: "tab", 49: "space", 36: "return", 76: "return", 51: "delete", 53: "escape", 126: "up", 125: "down", 123: "left", 124: "right", 115: "home", 119: "end", 116: "pageup", 121: "pagedown"]
-    var k = codes[e.keyCode] ?? e.charactersIgnoringModifiers ?? ""; if k.count == 1, let s = Combo.special.first(where: { $0.menu == k }) { k = s.name }
+    var k = codes[e.keyCode] ?? (far ? e.characters(byApplyingModifiers: []) : nil) ?? e.charactersIgnoringModifiers ?? ""; if k.count == 1, let s = Combo.special.first(where: { $0.menu == k }) { k = s.name }
     // Keyboards with other letters type Latin ones while Command is down, and shortcuts go by those.
     if k.count == 1, k.utf8.count > 1, let l = e.characters(byApplyingModifiers: .command), l.utf8.count == 1 { k = l }
-    guard !k.isEmpty, k.unicodeScalars.allSatisfy({ $0.value > 32 && !(0xF700...0xF8FF).contains($0.value) }) else { return nil }; self.init(key: k, cmd: f.contains(.command), shift: f.contains(.shift), option: f.contains(.option), control: f.contains(.control))
+    guard !k.isEmpty, k.unicodeScalars.allSatisfy({ $0.value > 32 && !(0xF700...0xF8FF).contains($0.value) }) else { return nil }; self.init(key: k, cmd: f.contains(.command), shift: f.contains(.shift), option: f.contains(.option), control: f.contains(.control)); if !far { self = folded }
   }
 }
 /// The caps of a shortcut that you can change with a click.
@@ -56,11 +57,13 @@ final class KeyButton: Button {
 /// Waits for the keys you press. It has the keyboard, so nothing else hears them, not even the menu bar.
 final class Recorder: Pane {
   /// The new keys, or nil and true for none at all, or nil and false when you changed your mind.
-  var done: (Combo?, Bool) -> Void = { _, _ in }; private var held: [String] = []
-  init(_ name: String) { super.init(); frame = NSRect(x: 0, y: 0, width: 130, height: 28); setAccessibilityElement(true); setAccessibilityRole(.textField); setAccessibilityLabel("New shortcut for \(name)") }
+  var done: (Combo?, Bool) -> Void = { _, _ in }; /// Which key it was on the keyboard, whatever it types.
+    private(set) var code = 0; private var held: [String] = []
+  private let far: Bool
+  init(_ name: String, far f: Bool = false) { far = f; super.init(); frame = NSRect(x: 0, y: 0, width: 130, height: 28); setAccessibilityElement(true); setAccessibilityRole(.textField); setAccessibilityLabel("New shortcut for \(name)") }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }
-  private func take(_ e: NSEvent) { guard let c = Combo(e) else { return }; let bare = c == Combo(key: c.key); if bare, c.key == "escape" { done(nil, false) } else if bare, c.key == "delete" { done(nil, true) } else { done(c, true) } }
+  private func take(_ e: NSEvent) { guard let c = Combo(e, far: far) else { return }; code = Int(e.keyCode); let bare = c == Combo(key: c.key); if bare, c.key == "escape" { done(nil, false) } else if bare, c.key == "delete" { done(nil, true) } else { done(c, true) } }
   override func keyDown(with e: NSEvent) { take(e) }
   override func performKeyEquivalent(with e: NSEvent) -> Bool { guard window?.firstResponder === self else { return false }; take(e); return true }
   override func flagsChanged(with e: NSEvent) { let f = e.modifierFlags; held = (f.contains(.control) ? ["⌃"] : []) + (f.contains(.option) ? ["⌥"] : []) + (f.contains(.shift) ? ["⇧"] : []) + (f.contains(.command) ? ["⌘"] : []); needsDisplay = true }
@@ -75,14 +78,26 @@ extension SettingsSheet {
   struct Changing { var name: String, why: String? = nil, clash: (combo: Combo, owner: String)? = nil }
   /// Every entry of the menu bar, and below it the keys that work without one.
   func keyRows() -> [Row] {
-    let own = shell.store.settings.keys; var r = [Row(name: "Click a shortcut to change it.", views: own.isEmpty ? [] : [act("Reset all", label: "Reset all shortcuts") { [weak self] in self?.changing = nil; self?.shell.change { $0.keys = [:] }; self?.build() }])]
+    let own = shell.store.settings.keys; var r = [Row(name: "From any app", head: true), quickRow(), Row(name: "Click elsewhere puts it away", views: [Switch("Click elsewhere puts it away", shell.store.settings.quickHides) { [weak self] v in self?.shell.change { $0.quickHides = v }; self?.build() }]), Row(name: "In Nokto", head: true), Row(name: "Click a shortcut to change it.", views: own.isEmpty ? [] : [act("Reset all", label: "Reset all shortcuts") { [weak self] in self?.changing = nil; self?.shell.change { $0.keys = [:] }; self?.build() }])]
     for m in NSApp.mainMenu?.items ?? [] {
-      let l = (m.submenu?.items ?? []).filter { !$0.isHidden && !Shortcuts.name($0).isEmpty && ![#selector(App.jump(_:)), #selector(NSApplication.orderFrontStandardAboutPanel(_:))].contains($0.action) }; guard !l.isEmpty else { continue }
+      let l = (m.submenu?.items ?? []).filter { !$0.isHidden && !Shortcuts.name($0).isEmpty && ![#selector(App.jump(_:)), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), #selector(App.quickTerminal(_:))].contains($0.action) }; guard !l.isEmpty else { continue }
       r.append(Row(name: m.submenu!.title, head: true)); r += l.map { keyRow(Shortcuts.name($0)) }; if m.submenu!.title == "Agents" { r.append(Row(name: "Jump to an agent", views: [Keys(["⌘", "1 to 9"])])) }
     }
     for (t, l) in Self.fixed { r.append(Row(name: t, head: true)); r += l.map { Row(name: $0.0, views: [Keys($0.1)]) } }; return r
   }
   private func save(_ n: String, _ c: Combo?, from o: String? = nil) { changing = nil; shell.change { s in if let o, s.keys[o] != nil { s.keys[o] = "" }; s.keys[n] = c == Shortcuts.original(n) ? nil : c?.text ?? "" }; build() }
+  private static let quick = "Quick terminal"
+  /// Its keys work in every app, so they follow stricter rules.
+  private func quickRow() -> Row {
+    let n = Self.quick, s = shell.store.settings, b = shell.base; func set(_ c: Combo?, _ code: Int?) { changing = nil; let same = c?.text ?? "" == s.quick; shell.change { $0.quick = c?.text ?? ""; $0.quickCode = code }; if same { b.quick.listen() }; build() }
+    if let c = changing, c.name == n {
+      // While you choose, the old keys are only keys.
+      b.quick.listen(false); let k = Recorder(n, far: true); k.done = { [weak self, weak k] c, sure in guard let self else { return }; guard sure else { changing = nil; b.quick.listen(); return build() }; guard let c else { return set(nil, nil) }
+        if let p = c.far { changing?.why = p; return build() }; if let o = Shortcuts.owner(c.folded, but: "") { changing?.why = "\(c.said) already belongs to \(o) in Nokto. Try others."; return build() }; set(c, k?.code) }
+      return Row(name: n, note: c.why ?? "Such as ⌥Space or ⌃`. Delete turns it off. Esc leaves it as it was.", views: [k])
+    }
+    return Row(name: n, note: "A terminal that drops down from the top of the screen, whatever app you are in.", views: [KeyButton(n, Combo(s.quick)?.caps ?? []) { [weak self] in self?.changing = .init(name: n); self?.build() }])
+  }
   private func keyRow(_ n: String) -> Row {
     if let c = changing, c.name == n {
       if let x = c.clash { return Row(name: n, note: "\(x.combo.said) already belongs to \(x.owner).", views: [act("Use it here", label: "Use it for \(n)") { [weak self] in self?.save(n, x.combo, from: x.owner) }, act("Cancel") { [weak self] in self?.changing = nil; self?.build() }]) }

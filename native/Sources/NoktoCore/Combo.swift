@@ -11,9 +11,10 @@ public struct Combo: Equatable, Hashable {
 
   public init(key: String, cmd: Bool = false, shift: Bool = false, option: Bool = false, control: Bool = false) {
     let low = key.lowercased(), big = key.count == 1 && low != key; self.key = low; self.cmd = cmd; self.option = option; self.control = control
-    // Shift is part of a sign such as } already, but not of a letter or a special key.
-    self.shift = big || shift && (Self.names.contains(low) || low.count == 1 && low != low.uppercased())
+    self.shift = big || shift
   }
+  /// For a menu Shift is part of a sign such as } or ! already, but not of a letter or a special key.
+  public var folded: Combo { var c = self; if key.count == 1, !letter { c.shift = false }; return c }
   public init?(_ s: String) {
     guard !s.isEmpty else { return nil }; var l = s.split(separator: "+", omittingEmptySubsequences: false).map(String.init); if l.count > 1, l.suffix(2) == ["", ""] { l = Array(l.dropLast(2)) + ["+"] }
     guard let k = l.popLast(), k.count == 1 || Self.names.contains(k), Set(l).isSubset(of: ["ctrl", "opt", "shift", "cmd"]) else { return nil }; self.init(key: k, cmd: l.contains("cmd"), shift: l.contains("shift"), option: l.contains("opt"), control: l.contains("ctrl"))

@@ -111,7 +111,7 @@ final class SettingsSheet: Pane {
   override var acceptsFirstResponder: Bool { true }
   override func accessibilityChildren() -> [Any]? { nav + [scroll] }
   private var box: NSRect { let w = min(860, bounds.width - 48), h = min(620, bounds.height - 80); return NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(48, ((bounds.height - h) / 2).rounded()), width: w, height: h) }
-  func open(_ p: Page) { page = p; adding = false; changing = nil; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
+  func open(_ p: Page) { page = p; adding = false; if changing != nil { changing = nil; shell.base.quick.listen() }; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
   /// The driver reads these.
   var words: [String] { body.lines.map(\.0.string) }
 
@@ -221,7 +221,7 @@ final class SettingsSheet: Pane {
   @objc private func slid(_ x: NSSlider) { let v = Int(x.doubleValue.rounded()); if [.leftMouseDown, .leftMouseDragged].contains(NSApp.currentEvent?.type) { shell.preview(v) } else { put { $0.see = v } } }
   /// Looks if macOS lets news through: now, when you come back from System Settings, and shortly after a test.
   private func look(_ more: Int = 0) { shell.newsBlocked { [weak self] no in guard let self else { return }; if no != blocked { blocked = no; if page == .news { build() } }; if more > 0, superview != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.look(more - 1) } } } }
-  override func viewDidMoveToSuperview() { if superview != nil { build(); look(); seen = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.look() } } } else if let s = seen { NotificationCenter.default.removeObserver(s); seen = nil } }
+  override func viewDidMoveToSuperview() { if superview != nil { build(); look(); seen = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.look() } } } else { if changing != nil { shell.base.quick.listen() }; if let s = seen { NotificationCenter.default.removeObserver(s); seen = nil } } }
 
   var changing: Changing?
   /// Keys that work without a menu item.

@@ -23,8 +23,10 @@ import NoktoCore
   var term: TermView? { terms[tabs.pane] }
   var visible: [TermView] { tab.map { tabs.list[$0].root.leaves.compactMap { terms[$0.id] } } ?? [] }
 
-  init(_ s: Store, _ h: History, clip c: NSPasteboard, always a: Bool) {
-    store = s; clip = c; always = a; history = h; super.init(); addSubview(strip); address.isHidden = true; addSubview(address); addSubview(runs); runs.isHidden = true; runs.hint = !s.settings.pointed; runs.jump = { [unowned self] at in guard let (id, _) = terms.first(where: { $0.value.session.jump(to: at) }) else { return false }; if let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }), tabs.list[i].id != tabs.active { go(i) }; return true }
+  /// Without a project around it, so there is nothing to point at.
+  private let plain: Bool
+  init(_ s: Store, _ h: History, clip c: NSPasteboard, always a: Bool, plain x: Bool = false) {
+    plain = x; store = s; clip = c; always = a; history = h; super.init(); addSubview(strip); address.isHidden = true; addSubview(address); addSubview(runs); runs.isHidden = true; runs.hint = !x && !s.settings.pointed; runs.jump = { [unowned self] at in guard let (id, _) = terms.first(where: { $0.value.session.jump(to: at) }) else { return false }; if let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }), tabs.list[i].id != tabs.active { go(i) }; return true }
     strip.pick = { [unowned self] in go($0) }; strip.close = { [unowned self] i in guard tabs.list.indices.contains(i) else { return }; let id = tabs.list[i].id; ask(tabs.list[i].root.leaves.map(\.id)) { [weak self] in if let n = self?.tabs.list.firstIndex(where: { $0.id == id }) { self?.closeTab(n) } } }; strip.add = { [unowned self] in newTab() }; strip.rename = { [unowned self] in rename($0) }; strip.others = { [unowned self] in closeOthers($0) }; strip.reopen = { [unowned self] in lastGone == nil ? nil : bringBack }
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -81,7 +83,7 @@ import NoktoCore
   private func make(_ id: String, _ folder: String?, _ r: NSRect) {
     let set = store.settings, s = Session(cols: 80, rows: 24, theme: .named(set.colors, light: set.light), scrollbackBytes: set.scrollbackBytes); s.apply(set); let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
     let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
-    v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } }
+    if !plain { v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } } }
     v.guested = { [weak self] in self?.guested() }; v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.troubled = { [weak self] in self?.toast($0, true) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
     v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
     s.bell = { [weak self] in self?.rang() }
@@ -129,6 +131,8 @@ import NoktoCore
   }
   /// Everything but this tab, after one question for all of it.
   private func closeOthers(_ i: Int) { guard tabs.list.indices.contains(i) else { return }; let id = tabs.list[i].id; ask(tabs.list.filter { $0.id != id }.flatMap(\.root.leaves).map(\.id)) { [weak self] in while let self, let n = tabs.list.firstIndex(where: { $0.id != id }) { closeTab(n) } } }
+  /// Everything that runs here, for the question before an update.
+  var going: [String] { running(terms.keys.sorted()) }
   func closeByHand() { let id = tabs.pane; ask([id]) { [weak self] in self?.close(id) } }
 
   // ---- tabs and splits ----

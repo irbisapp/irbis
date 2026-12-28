@@ -57,10 +57,11 @@ import NoktoCore
   /// The desktop shows through a soft blur, darkened so that text stays easy to read over a white page too.
   private func paint(_ see: Int) {
     let off = T.opaque || see == 0, clear = !off && window.map { Blur.set($0, 28) } ?? false; if off, let w = window { _ = Blur.set(w, 0) }
-    back.isHidden = off || clear; let s = CGFloat(see) / 100
-    // Dark text is lost sooner on a dark desktop than light text on a bright one, so the light look lets less through.
-    tint.fill = off ? T.solid : T.pair(NSColor(srgbRed: 0.02, green: 0.02, blue: 0.024, alpha: 1 - (clear ? 0.72 : 1) * s), T.rgb(0xD8D8DA, 1 - (clear ? 0.4 : 0.6) * s))
+    back.isHidden = off || clear
+    tint.fill = Self.ground(see, off: off, clear: clear)
   }
+  /// Dark text is lost sooner on a dark desktop than light text on a bright one, so the light look lets less through.
+  static func ground(_ see: Int, off: Bool, clear: Bool) -> NSColor { let s = CGFloat(see) / 100; return off ? T.solid : T.pair(NSColor(srgbRed: 0.02, green: 0.02, blue: 0.024, alpha: 1 - (clear ? 0.72 : 1) * s), T.rgb(0xD8D8DA, 1 - (clear ? 0.4 : 0.6) * s)) }
   @objc private func looksChanged() { glass() }
   private var width: CGFloat = 480; static let gap: CGFloat = 8
   /// While you drag an edge the terminal keeps its size. It changes once, when you let go.

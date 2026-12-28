@@ -45,4 +45,19 @@ extension AppTests {
     let o = try run([prompt, ["chord", "cmd+e"], prompt, ["chord", "cmd+k"], ["state"], ["tabs"], ["palette"], ["chord", "cmd+p"], ["wait", 100], ["palette"]], setup: { h in let d = h + "/Library/Application Support/dev.rithik.nokto.native"; try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); try #"{"keys":{"New Tab":"cmd+e","Point":"nonsense","Search":"cmd+p"}}"#.write(toFile: d + "/settings.json", atomically: true, encoding: .utf8) })
     XCTAssertEqual(o[0]["point"] as? Bool, false, "what cannot be read is off"); XCTAssertEqual((o[1]["titles"] as! [String]).count, 2); XCTAssertEqual(o.last?["open"] as? Bool, false, "yours win over what Nokto came with")
   }
+
+  // ---- the terminal that drops down ----
+
+  func testTheTerminalThatDropsDownOverAnyApp() throws {
+    let o = try run([prompt, ["quick-state"], ["cmd", ","], ["press", "Shortcuts"], ["press", "Shortcut for Quick terminal"], ["chord", "cmd+c"], ["settings"], ["chord", "ctrl+cmd+n"], ["press", "Shortcut for Quick terminal"], ["chord", "ctrl+opt+shift+cmd+0"], ["settings"], ["quick-state"], ["key", "escape"], ["wait", 100],
+      ["quick"], ["quick-until", "% ?$"], ["quick-type", "echo $((40+2))\r"], ["quick-until", "\n42\n"], ["quick-state"], ["chord", "cmd+t"], ["wait", 300], ["chord", "cmd+d"], ["wait", 300], ["chord", "cmd+f"], ["quick-state"], ["tabs"],
+      // What runs goes on while it is away.
+      ["quick-type", "sleep 1; echo do''ne\r"], ["quick"], ["quick-state"], ["wait", 1200], ["quick"], ["quick-until", "\ndone\n"],
+      ["chord", "cmd+w"], ["chord", "cmd+w"], ["wait", 200], ["quick-state"], ["chord", "cmd+w"], ["wait", 100], ["quick-state"], ["tabs"], ["chord", "cmd+t"], prompt, ["tabs"],
+      ["cmd", ","], ["press", "Shortcut for Quick terminal"], ["key", "delete"], ["settings"], ["quick-state"]])
+    let s = { (i: Int) in o[i]["settings"] as! [String: Any] }; XCTAssertEqual(o[0]["shown"] as? Bool, false); XCTAssertEqual(o[0]["listens"] as? Bool, false, "off until you choose a key"); XCTAssertEqual(s(1)["quick"] as? String, ""); XCTAssertTrue((o[1]["words"] as! [String]).contains("Other apps would lose ⌘C. Add ⌥ or ⌃."))
+    XCTAssertEqual(s(2)["quick"] as? String, "ctrl+opt+shift+cmd+0"); XCTAssertEqual(o[3]["listens"] as? Bool, true, "macOS gave Nokto the key"); XCTAssertEqual(o[4]["shown"] as? Bool, true); XCTAssertEqual((o[4]["frame"] as! [Double])[2], 0, "right under the menu bar")
+    XCTAssertEqual((o[5]["tabs"] as! [String]).count, 2, "the shortcuts are for the terminal in front"); XCTAssertEqual(o[5]["panes"] as? Int, 2); XCTAssertEqual(o[5]["finding"] as? Bool, true); XCTAssertEqual((o[6]["titles"] as! [String]).count, 1, "and not for the window behind it"); XCTAssertEqual(o[7]["shown"] as? Bool, false)
+    XCTAssertEqual((o[8]["tabs"] as! [String]).count, 1); XCTAssertEqual(o[9]["shown"] as? Bool, false, "the last terminal is only put away"); XCTAssertEqual((o[9]["tabs"] as! [String]).count, 1); XCTAssertEqual((o[10]["titles"] as! [String]).count, 1); XCTAssertEqual((o[11]["titles"] as! [String]).count, 2); XCTAssertEqual(o[13]["listens"] as? Bool, false)
+  }
 }
