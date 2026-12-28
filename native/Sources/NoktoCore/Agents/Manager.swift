@@ -172,11 +172,11 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     for p in 4310..<4900 where !used.contains(p) && !taken(p) { return p }
     throw Problem("No free port was found.")
   }
-  /// Dev servers listen on 127.0.0.1, on ::1, or on both.
+  /// Dev servers listen on 127.0.0.1, on ::1, or on both. One that is too busy to answer lets the connection time out, and still has the port.
   nonisolated static func taken(_ p: Int) -> Bool {
     var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); a.sin_family = sa_family_t(AF_INET); a.sin_port = UInt16(p).bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
     var b = sockaddr_in6(); b.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size); b.sin6_family = sa_family_t(AF_INET6); b.sin6_port = UInt16(p).bigEndian; b.sin6_addr = in6addr_loopback
-    func open<T>(_ family: Int32, _ v: inout T) -> Bool { let s = socket(family, SOCK_STREAM, 0); guard s >= 0 else { return false }; defer { close(s) }; return withUnsafePointer(to: &v) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<T>.size)) } } == 0 }
+    func open<T>(_ family: Int32, _ v: inout T) -> Bool { let s = socket(family, SOCK_STREAM, 0); guard s >= 0 else { return false }; defer { close(s) }; return withUnsafePointer(to: &v) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<T>.size)) } } == 0 || errno == ETIMEDOUT }
     return open(AF_INET, &a) || open(AF_INET6, &b)
   }
 

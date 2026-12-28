@@ -208,7 +208,7 @@ final class AppTests: XCTestCase {
   }
   /// The change is there at once, in the terminal that is open, and programs that ask or listen are told.
   func testLightModeChangesEverythingAtOnce() throws {
-    let shot = Self.root + "/build/shots/light-terminal.png", ask = "printf '\\e[?996n'; read -rs -d n x; print -r -- \"asked ${(qqqq)x}\"", wait = "printf '\\e[?2031h'; read -rs -d n x; print -r -- \"told ${(qqqq)x}\"; printf '\\e[?2031l'"
+    let shot = Self.root + "/build/shots/light-terminal.png", ask = "stty -echo; printf '\\e[?996n'; read -rs -d n x; stty echo; print -r -- \"asked ${(qqqq)x}\"", wait = "stty -echo; printf '\\e[?2031h'; read -rs -d n x; stty echo; print -r -- \"told ${(qqqq)x}\"; printf '\\e[?2031l'"
     let o = try run([prompt, ["size", 1200, 760], ["wait", 200], ["type", ask], ["key", "return"], ["until", "\nasked .*1"], ["type", wait], ["key", "return"], ["wait", 300], ["cmd", ","], ["wait", 150], ["press", "Appearance"], shotUI("look-dark"), ["press", "Light mode"], ["wait", 150], shotUI("look-light"), ["settings"], ["key", "escape"], ["until", "\ntold .*2"],
       ["type", "clear; printf '\\e[38;2;230;230;230mpale words\\e[0m \\e[97mwhite words\\e[0m \\e[33myellow words\\e[0m\\n'"], ["key", "return"], ["until", "yellow words\n"], ["wait", 200], ["shot", shot], shotUI("light"), ["cmd", ","], ["wait", 100], ["press", "Privacy and data"], ["press", "Reset settings"], ["wait", 200], ["sheet", "Reset"], ["wait", 300], ["settings"], shotUI("look-back")], agent: true, look: "Dark", setup: shop)
     XCTAssertEqual((o[0]["settings"] as! [String: Any])["theme"] as? String, "Light"); XCTAssertEqual((o[1]["settings"] as! [String: Any])["theme"] as? String, "Dark")
