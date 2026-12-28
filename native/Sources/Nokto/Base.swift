@@ -55,7 +55,7 @@ import NoktoCore
   func save() { guard !waiting, !quiet else { return }; waiting = true; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, waiting else { return }; waiting = false; if !quiet { store.note(now(.open)) } } }
   /// The first moment. Gives back whether windows came back by themselves.
   func start(_ asked: String?) -> Bool {
-    link.start(); let old = store.past(), waits = Keeper.waits(room); guard let old else { if waits { Keeper.finish(room) }; return false }
+    link.start(); let old = store.past(), waits = Keeper.waits(room); if let old, old.end == .open { askAboutCrash(Date(timeIntervalSince1970: old.at - 1)) }; guard let old else { if waits { Keeper.finish(room) }; return false }
     let r = asked == nil || old.end != .quit, again = r && old.returns(store.settings.opens == "Last session") || waits && old.tries < 2; store.fresh(); if again { bring(old); return true }; past = old; return false
   }
   func again() { guard let p = past else { return }; bring(p); past = nil }
@@ -80,10 +80,12 @@ import NoktoCore
   /// Whether what runs goes on after Nokto closes: always after an update, otherwise as you said when you quit.
   var stay: Bool?; private var keeps: Bool { ending == .update || (ending == .quit && stay == true) }
   func lend(_ d: Deck) { d.spared = { [unowned self] in kept.removeValue(forKey: $0) }; d.hold = { [unowned self] in hold($0, $1) }; d.letGo = { [unowned self] in keeper?.drop($0); held.remove($0) } }
-  private var held = Set<String>()
+  private var held = Set<String>(), soon = Set<String>()
   private func hold(_ id: String, _ s: Session) {
     guard let k = keeper else { if !calling { calling = true; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.call() } }; return }
-    guard let t = s.terminal else { return }; if held.insert(id).inserted { k.add(id, t, s.note()) } else { k.note(id, s.note()) }
+    guard let t = s.terminal else { return }; if held.insert(id).inserted { k.add(id, t, s.note()) }
+    // A moment later the prompt is there, and many commands in a row cost one note.
+    guard soon.insert(id).inserted else { return }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self, weak s] in guard let self else { return }; soon.remove(id); if let s, held.contains(id), !quiet, s.terminal != nil { keeper?.note(id, s.note()) } }
   }
   /// Starts the helper a second after the first terminal, so that opening Nokto does not wait for it.
   private func call() { guard keeper == nil else { return }; let r = room; DispatchQueue.global(qos: .utility).async { let k = Self.made(r); DispatchQueue.main.async { [weak self] in guard let self, keeper == nil else { k?.end(); return }; keeper = k; if k != nil { tell() } } } }

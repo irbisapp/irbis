@@ -5,7 +5,7 @@ import NoktoCore
 @MainActor final class Shell: Pane {
   let base: Base, store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
   let deck: Deck, grips = [Grip(), Grip(), Grip()]; private(set) var browser: Browser?, offer: Offer?; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
-  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); let updateButton = Button("", .main) {}, news = News(); var palette: Palette?, talks: TalkSearch?, search: Talks?, ship: ShipSheet?, looking = false; private var toastView: Hint?, toastEnd: DispatchWorkItem?, gitless = false
+  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); let updateButton = Button("", .main) {}, news = News(); var palette: Palette?, talks: TalkSearch?, search: Talks?, ship: ShipSheet?, reporting: ReportSheet?, looking = false; private var toastView: Hint?, toastEnd: DispatchWorkItem?, gitless = false
   /// The first screen is in front. `loose` is a terminal without a project. `here` is the project you are looking at.
   var home = true; var here: Project? { home ? nil : project }
   /// You closed the window. What runs in it goes on.
@@ -77,7 +77,7 @@ import NoktoCore
     // The browser stands between them. Without room for all three it waits until the details close.
     if !on { browser?.isHidden = true }; if on, let v = browser { if c > 0 { c = min(c, max(280, (room - 2 * g) * 0.32)) }; b = min(max(280, CGFloat(store.settings.browserWidth)), room - (c > 0 ? c + g : 0) - g - 280); if b < 280 { b = 0 }; v.isHidden = b == 0; if b > 0 { v.frame = NSRect(x: w - g - (c > 0 ? c + g : 0) - b, y: 40, width: b, height: H) } }
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; details.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: g, y: 40, width: s, height: H) }; if c > 0 { details.frame = NSRect(x: w - g - c, y: 40, width: c, height: H) }
-    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; asking?.frame = bounds; putWish(); panel?.frame = bounds; palette?.frame = bounds; talks?.frame = bounds; ship?.frame = bounds
+    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; asking?.frame = bounds; putWish(); panel?.frame = bounds; palette?.frame = bounds; talks?.frame = bounds; ship?.frame = bounds; reporting?.frame = bounds
     grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[2].isHidden = b == 0; grips[2].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: w - g - c - g, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
     // Bottom left. With the panel closed you type there, so it waits at the top.
     let z = updateButton.wanted, low = s > 0 || home, pop = !news.isHidden && !updateButton.isHidden
@@ -151,7 +151,7 @@ import NoktoCore
     do { let p = try Project(path); project = p; loose = false; home = false; deck.runStrip.hint = !store.settings.pointed; store.settings.visited[p.path] = Date().timeIntervalSince1970; closeBrowser(); hideOffer(); closeDetails(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in guard let self else { return }; side.refresh(); count(); if case .change? = details.what { details.show(details.what!, project) } }; side.open(p); fill(p); place(); deck.open(p.path); count(); p.refresh() }
     catch { store.settings.projects.removeAll { $0 == path }; count(); say("\(error)", bad: true) }
   }
-  func focusTerm() { if let s = ship { s.focus() } else if home { welcome.focus() } else { deck.focus() } }
+  func focusTerm() { if let r = reporting { r.focus() } else if let s = ship { s.focus() } else if home { welcome.focus() } else { deck.focus() } }
 
   // ---- browser ----
 
@@ -159,8 +159,10 @@ import NoktoCore
   /// A server started in the terminal. Offered once, and only when it really answers.
   private func heard(_ l: [URL]) {
     guard let u = l.last, let p = u.port else { return }; served.removeAll { Address.place($0) == Address.place(u) }; served.append(u); let at = Address.place(u); guard !refusals.contains(at), browser?.sights.contains(where: { $0.site.address.map(Address.place) == at }) != true else { return }; refusals.insert(at)
-    DispatchQueue.global(qos: .utility).async { var up = false; for _ in 0..<20 { if Address.answers(p) { up = true; break }; usleep(250_000) }; DispatchQueue.main.async { [weak self] in guard let self else { return }; guard up else { refusals.remove(at); return }; hideOffer(); if let b = browser, b.empty { return b.go(u) }; let o = Offer("\(at) is running", open: { [weak self] in self?.openBrowser(u) }, no: { [weak self] in self?.hideOffer() }); offer = o; addSubview(o); putToast(); o.appear(); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: "\(at) is running. Browser in the View menu opens it."]); DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self, weak o] in if let self, offer === o { hideOffer() } } } }
+    DispatchQueue.global(qos: .utility).async { var up = false; for _ in 0..<20 { if Address.answers(p) { up = true; break }; usleep(250_000) }; DispatchQueue.main.async { [weak self] in guard let self else { return }; guard up else { refusals.remove(at); return }; hideOffer(); if let b = browser, b.empty { return b.go(u) }; put(Offer("\(at) is running", open: { [weak self] in self?.openBrowser(u) }, no: { [weak self] in self?.hideOffer() }), for: 30, "\(at) is running. Browser in the View menu opens it.") } }
   }
+  /// Something you may want to open, at the top for a while.
+  func put(_ o: Offer, for s: Double, _ said: String) { hideOffer(); offer = o; addSubview(o); putToast(); o.appear(); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: said]); DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self, weak o] in if let self, offer === o { hideOffer() } } }
   func hideOffer() { offer?.removeFromSuperview(); offer = nil }
   @discardableResult private func makeBrowser() -> Browser {
     if let b = browser { return b }; let b = Browser(); browser = b; addSubview(b, positioned: .below, relativeTo: grips[0]); b.close = { [unowned self] in closeBrowser() }; b.point = { [unowned self] in togglePoint($0) }; b.outside = { [unowned self] in deck.outside($0.absoluteString) }
@@ -260,7 +262,7 @@ import NoktoCore
 /// News with something to press: a web server is running.
 final class Offer: Pane {
   private let text: String, yes: Button, no: Button
-  init(_ t: String, open: @escaping () -> Void, no n: @escaping () -> Void) { text = t; yes = Button("Open", go: open); no = Button("", .ghost, picture: T.icon("x", T.dim), label: "Not now", go: n); super.init(); fill = T.float; layer?.cornerRadius = 10; yes.on = true; yes.setAccessibilityLabel("Open \(t)"); addSubview(yes); addSubview(no) }
+  init(_ t: String, yes y: String = "Open", open: @escaping () -> Void, no n: @escaping () -> Void) { text = t; yes = Button(y, go: open); no = Button("", .ghost, picture: T.icon("x", T.dim), label: "Not now", go: n); super.init(); fill = T.float; layer?.cornerRadius = 10; yes.on = true; yes.setAccessibilityLabel(y == "Open" ? "Open \(t)" : "\(y): \(t)"); addSubview(yes); addSubview(no) }
   required init?(coder: NSCoder) { fatalError() }
   private var words: NSAttributedString { T.str(text, T.ui(), T.text) }
   var wanted: NSSize { NSSize(width: words.size().width.rounded(.up) + 16 + 12 + yes.wanted.width + 4 + 26 + 6, height: 36) }

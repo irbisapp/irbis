@@ -25,6 +25,8 @@ prepare)
   for t in noise phone relay update; do node "$ROOT/tests/$t.mjs" "$OUT/shots-$t" > "$OUT/$t.log" 2>&1 & eval "p_$t=$!"; done
   for t in noise phone relay update; do p=p_$t; if wait "${!p}"; then echo "$t: good"; else echo "$t: FAILED, see $OUT/$t.log"; bad=1; fi; done; [ -z "$bad" ] || die "nothing was signed"
   "$BOX/native/dmg.sh" > "$OUT/dmg.log" 2>&1 || { tail -5 "$OUT/dmg.log"; die "no disk image"; }; tail -1 "$OUT/dmg.log"; cp "$BOX/native/build/Nokto-$V.dmg" "$D"; cp "$D" "$OUT/Nokto.dmg"
+  # The names of the functions, which the app itself does not have. where.sh reads a crash report with them. They hold folder names of this Mac, so they stay here.
+  rm -rf "$OUT/Nokto-$V.dSYM"; cp -R "$BOX/native/build/Nokto.dSYM" "$OUT/Nokto-$V.dSYM"
   echo "Signing. If macOS asks for your Keychain, press Always Allow."; SIG=$("$TOOL" --account nokto "$D")
   cat > "$OUT/appcast.xml" <<X
 <?xml version="1.0" encoding="utf-8"?>
@@ -33,7 +35,7 @@ X
   "$TOOL" --account nokto "$OUT/appcast.xml" > /dev/null; "$TOOL" --account nokto --verify "$OUT/appcast.xml"
   { cat "$N"; printf '\nSHA-256: `%s`\n' "$(sha "$D")"; } > "$OUT/notes.md"; git rev-parse HEAD > "$OUT/commit"; echo "Ready. Nothing is public yet. Next: ./release.sh publish $V" ;;
 publish)
-  [ -f "$D" ] && [ -f "$OUT/appcast.xml" ] || die "prepare $V first"; grep -q "<title>$V</title>" "$OUT/appcast.xml" || die "the list is for another version"; [ "$(cat "$OUT/commit")" = "$(git rev-parse HEAD)" ] || die "there are new commits, prepare again"
+  [ -f "$D" ] && [ -f "$OUT/appcast.xml" ] && [ -d "$OUT/Nokto-$V.dSYM" ] || die "prepare $V first"; grep -q "<title>$V</title>" "$OUT/appcast.xml" || die "the list is for another version"; [ "$(cat "$OUT/commit")" = "$(git rev-parse HEAD)" ] || die "there are new commits, prepare again"
   cat "$OUT/notes.md"; git log --oneline origin/main..HEAD; if [ "${3:-}" != --yes ]; then read -r -p "Push and publish Nokto $V for everyone? Type $V: " a; [ "$a" = "$V" ] || die "nothing was published"; fi
   git push -q origin main; gh release create "v$V" "$D" "$OUT/Nokto.dmg" "$OUT/appcast.xml" --repo $REPO --target "$(cat "$OUT/commit")" --title "Nokto $V" --notes-file "$OUT/notes.md" --latest
   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; for i in 1 2 3 4 5 6; do curl -sfL -o "$T/appcast.xml" $SITE/latest/download/appcast.xml && cmp -s "$T/appcast.xml" "$OUT/appcast.xml" && break; sleep 5; done

@@ -195,6 +195,7 @@ private final class Dragged: NSObject, NSDraggingInfo {
       if let p = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"), let i = unsafeBitCast(p, to: F.self)(.null, 8, UInt32(app.window.windowNumber), 1)?.takeRetainedValue() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: str)); say(["seen": [i.width, i.height]]) } else { say(["seen": []]) }; after(0)
     case "ran": let end = Date().addingTimeInterval(20); func look() { if self.v.session.lastCommand?.exit != nil { self.after(100) } else if Date() > end { self.say(["failed": "the command did not end"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
     // The Commit panel. `shipped` waits until it is not busy.
+    case "report": say(app.shell.reporting?.state ?? ["none": true, "offer": app.shell.offer != nil, "opened": app.shell.deck.opened, "toast": app.shell.toastText]); after(0)
     case "ship": say(app.shell.ship?.state ?? ["none": true, "toast": app.shell.toastText]); after(0)
     case "shipped": let end = Date().addingTimeInterval(30); func look() { if let v = self.app.shell.ship, v.state["busy"] as? Bool == false { self.after(60) } else if self.app.shell.ship == nil, !self.app.shell.looking { self.after(60) } else if Date() > end { self.say(["failed": "the panel is still busy"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() }
     case "tick": app.shell.ship?.tick(str); after(60)
@@ -245,6 +246,8 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "window": app.base.show(app.base.shells[Int(n[0])]); after(150)
     // As if the power went. Nothing is said goodbye to.
     case "crash": app.base.store.flush(); _exit(0)
+    // A crash that macOS writes a report about.
+    case "trap": app.base.store.flush(); let none: [Int] = []; _ = none[none.count + 1]
     case "ending": app.base.ending = Past.End(rawValue: str) ?? .quit; after(0)
     case "quit": app.base.stay = app.base.stay ?? false; app.quit(nil)
     // The same as Command Q, with its question.
