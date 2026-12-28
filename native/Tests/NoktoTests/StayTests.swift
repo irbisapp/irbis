@@ -23,6 +23,13 @@ extension AppTests {
     let (h, go) = place(); try Self.count.write(toFile: h + "/shop/count.sh", atomically: true, encoding: .utf8)
     _ = try go(h + "/shop", [prompt, ["type", "sh count.sh"], ["key", "return"], ["until", "tick 25"], ["crash"]]); let b = try go("", [["until", "tick [3-9][0-9]"], ["text"], ["ctrl", "c"], ["until", "% ?$"], ["type", "echo fine"], ["key", "return"], ["until", "\nfine\n"]]); XCTAssertGreaterThan(last(b[0]), 25)
   }
+  /// After a crash a terminal at its prompt looks as before, with what you were typing, and an editor draws itself again.
+  func testAPromptAndAnEditorComeBackAfterACrash() throws {
+    let (h, go) = place(); try "alpha\nbeta\n".write(toFile: h + "/shop/a.txt", atomically: true, encoding: .utf8)
+    _ = try go(h + "/shop", [prompt, ["type", "vim -u NONE a.txt"], ["key", "return"], ["until", "alpha\nbeta"], ["cmd", "t"], prompt, ["type", "echo earlier"], ["key", "return"], ["until", "\nearlier\n"], ["wait", 2600], ["type", "echo half"], ["wait", 200], ["crash"]])
+    let b = try go("", [["until", "earlier(.|\n)*% echo half"], ["wait", 400], ["text"], ["type", "way"], ["key", "return"], ["until", "\nhalfway\n"], ["cmd", "{"], ["until", "alpha\nbeta"], ["type", "onew"], ["key", "escape"], ["type", ":wq"], ["key", "return"], ["until", "% ?$"]])
+    let t = b[0]["text"] as! String; XCTAssertEqual(t.components(separatedBy: "echo half").count, 2, "the prompt is there once: \(t)"); XCTAssertEqual(try String(contentsOfFile: h + "/shop/a.txt", encoding: .utf8), "alpha\nnew\nbeta\n")
+  }
   /// You quit: Nokto asks, and does what you say.
   func testQuittingAsks() throws {
     let (h, go) = place(), mark = "72.\(getpid())\(Int.random(in: 1000...9999))", alive = ["shell", "pgrep -xf 'sleep \(mark)' | wc -l"]; func n(_ o: [String: Any]) -> Int { Int((o["shell"] as! String).trimmingCharacters(in: .whitespacesAndNewlines))! }

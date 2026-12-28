@@ -12,6 +12,12 @@ final class KeepTests: XCTestCase {
     var a: [[Cell]] = [], b: [[Cell]] = []; _ = s.frame(all: true) { _, c, _ in a.append(c) }; _ = n.frame(all: true) { _, c, _ in b.append(c) }; XCTAssertEqual(a.map { $0.map(\.fg) }, b.map { $0.map(\.fg) })
   }
   func testAShortScreenKeepsItsPlace() { let s = Session(cols: 30, rows: 8); s.feed("one\r\n\r\ntwo\r\n% "); let n = again(s); XCTAssertEqual(n.screen.rows, s.screen.rows); XCTAssertEqual(n.screen.y, 3); XCTAssertEqual(n.screen.x, 2) }
+  /// The small picture for after a crash is the screen and what is just above it.
+  func testTheSmallPictureIsTheEndOfTheBigOne() {
+    let s = Session(cols: 30, rows: 6); for i in 1...2000 { s.feed("line \(i)\r\n") }; s.feed("\u{1b}[31mred\u{1b}[0m\r\n$ ab\u{1b}[1D"); let t0 = Date(), d = s.note(), ms = Date().timeIntervalSince(t0) * 1000; let (t, p) = Session.opened(d)!, n = Session(cols: 30, rows: 6); p.withUnsafeBytes { n.feed($0) }; XCTAssertEqual(t.rough, true)
+    XCTAssertEqual(n.screen.rows, s.screen.rows); XCTAssertEqual(n.screen.x, s.screen.x); XCTAssertEqual(n.screen.y, s.screen.y); XCTAssertTrue(s.allText.hasSuffix(n.allText)); XCTAssertEqual(n.allText.components(separatedBy: "\n").count, 306); XCTAssertLessThan(d.count, 20_000); XCTAssertLessThan(ms, 20)
+    let v = Session(cols: 30, rows: 5); v.feed("% vim\r\n\u{1b}[?1049h\u{1b}[H\u{1b}[2Jfull\r\nscreen"); let (_, q) = Session.opened(v.note())!, w = Session(cols: 30, rows: 5); q.withUnsafeBytes { w.feed($0) }; XCTAssertTrue(v.alternateScreen, "the note changes nothing"); XCTAssertTrue(w.alternateScreen); XCTAssertEqual(w.screen.rows, v.screen.rows)
+  }
   /// A program that fills the screen: its picture is in front, and what was there before comes back when it ends.
   func testAProgramThatFillsTheScreen() {
     let s = Session(cols: 30, rows: 5); s.feed("before\r\n% vim\r\n\u{1b}[?1049h\u{1b}[H\u{1b}[2Jfull\r\nscreen\u{1b}[?1000h\u{1b}[?1006h"); let was = s.screen, n = again(s)

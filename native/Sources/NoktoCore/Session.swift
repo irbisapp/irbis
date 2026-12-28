@@ -103,13 +103,14 @@ public final class Session {
 
   /// What is known about a terminal besides its screen.
   public struct Trail: Codable, Equatable { public var pid: Int32, born: Double, cols: UInt16, rows: UInt16, folder: String?, title: String, ready: Bool, started: Int, command: String?, from: String?, at: Double?, exit: Int32?, /// What the terminal has in its environment, so that agents in it can still reach Nokto.
-    pass: [String: String] = [:] }
+    pass: [String: String] = [:], /// Written while Nokto was open, so it is a moment old.
+    rough: Bool? = nil }
   public private(set) var title = ""; /// Goes along with the terminal.
   public var pass: [String: String] = [:]
   public var terminal: Int32? { pty.flatMap { $0.pid > 0 ? $0.master : nil } }
   private func trail() -> Trail { let b = blocks.last, p = pty?.pid ?? 0; return Trail(pid: p, born: Pty.born(p) ?? 0, cols: cols, rows: rowCount, folder: folder, title: title, ready: ready, started: started, command: b?.command, from: b?.cwd, at: b?.at, exit: b?.exit, pass: pass) }
-  /// Without the screen. Good enough after a crash.
-  public func note() -> Data { Self.packed(locked { trail() }, Data()) }
+  /// For after a crash: how things are now, with the screen and a few hundred lines above it.
+  public func note() -> Data { locked { var t = trail(); t.rough = true; return Self.packed(t, modeNow(1049) || modeNow(1047) || modeNow(47) ? Data("\u{1b}[?1049h\u{1b}[H".utf8) + picture() : picture(above: 300)) } }
   /// The same with everything on the screen and above it. Stops reading, so nothing the programs print from now on is lost: the next one gets it.
   public func pack(most: Int = 8 << 20) -> Data {
     let t: Trail = locked { trail() }; pty?.release(); return locked {
@@ -130,15 +131,22 @@ public final class Session {
     guard k.terminal >= 0, !k.ended, let b = Pty.born(was.pid), abs(b - was.born) < 0.01 else { if k.terminal >= 0 { close(k.terminal) }; return DispatchQueue.main.async { [weak self] in self?.ended?(0) } }
     let p = Pty(kept: k.terminal, shell: was.pid, data: { [weak self] b in self?.feed(b) }, exit: { [weak self] c in DispatchQueue.main.async { self?.ended?(c) } }); pty = p
     // After a crash, or with a hole in the middle, the programs are asked to draw again: they do that when their size changes.
-    if d.isEmpty || k.lost { p.resize(cols: cols, rows: max(1, rowCount - 1), width: 0, height: 0); p.resize(cols: cols, rows: rowCount, width: 0, height: 0) }
+    // Both changes at once would look like none to them.
+    if was.rough == true || k.lost { p.resize(cols: cols, rows: max(1, rowCount - 1), width: 0, height: 0); DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in guard let self else { return }; p.resize(cols: cols, rows: rowCount, width: 0, height: 0) } }
   }
   private static func packed(_ t: Trail, _ d: Data) -> Data { let j = (try? JSONEncoder().encode(t)) ?? Data(); return withUnsafeBytes(of: UInt32(j.count).littleEndian) { Data($0) } + j + d }
   public static func opened(_ d: Data) -> (Trail, Data)? { guard d.count >= 4 else { return nil }; let d = Data(d), n = Int(d.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }); guard d.count >= 4 + n, let t = try? JSONDecoder().decode(Trail.self, from: d.subdata(in: 4..<(4 + n))) else { return nil }; return (t, d.subdata(in: (4 + n)..<d.count)) }
   private func write(_ s: String) { let b = Array(s.utf8); b.withUnsafeBytes { write($0, 0..<b.count) } }
   /// The screen as text that draws it again in another terminal of the same size. Without the colors, which are yours to change, and the folder, which the trail has.
-  private func picture() -> Data {
+  private func picture(above: Int? = nil) -> Data {
     var f: GhosttyFormatter?; guard ghostty_formatter_terminal_new(nil, &f, t) == GHOSTTY_SUCCESS, let f else { return Data() }; defer { ghostty_formatter_free(f) }
     var vt = GHOSTTY_FORMATTER_FORMAT_VT, yes = true, no = false, all = GhosttyFormatterExtras(GHOSTTY_FORMATTER_EXTRAS_ALL) & ~GhosttyFormatterExtras(GHOSTTY_FORMATTER_EXTRA_PALETTE | GHOSTTY_FORMATTER_EXTRA_PWD); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EMIT, &vt); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &yes); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_TRIM, &no); ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EXTRAS, &all)
+    if let above {
+      var s = GhosttySelection(), y = GhosttyPointCoordinate(), p = GhosttyPoint(); p.tag = GHOSTTY_POINT_TAG_SCREEN
+      guard ghostty_terminal_grid_ref(t, point(0, 0, GHOSTTY_POINT_TAG_ACTIVE), &s.start) == GHOSTTY_SUCCESS, ghostty_terminal_point_from_grid_ref(t, &s.start, GHOSTTY_POINT_TAG_SCREEN, &y) == GHOSTTY_SUCCESS else { return Data() }
+      p.value.coordinate = GhosttyPointCoordinate(x: 0, y: y.y > UInt32(above) ? y.y - UInt32(above) : 0); guard ghostty_terminal_grid_ref(t, p, &s.start) == GHOSTTY_SUCCESS, ghostty_terminal_grid_ref(t, point(Int(cols) - 1, Int(rowCount) - 1, GHOSTTY_POINT_TAG_ACTIVE), &s.end) == GHOSTTY_SUCCESS else { return Data() }
+      ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_SELECTION, &s)
+    }
     var p: UnsafeMutablePointer<UInt8>?, n = 0; guard ghostty_formatter_format_alloc(f, nil, &p, &n) == GHOSTTY_SUCCESS else { return Data() }; defer { ghostty_free(nil, p, n) }; return p.map { Data(bytes: $0, count: n) } ?? Data()
   }
   public var front: pid_t { pty?.front ?? 0 }; public var heard: Int { locked { bytesRead } }
