@@ -42,6 +42,15 @@ extension AppTests {
     // Twice in a row within seconds: then it waits for you.
     let e = try go("", [["wait", 300], ["windows"]]); XCTAssertEqual(rooms(e[0]), [[]]); XCTAssertEqual(e[0]["again"] as? String, "shop, Terminal, and 3 agents")
   }
+  /// A tab you closed while an agent was in it goes on with the same conversation, and another agent keeps its own.
+  func testAClosedTabBringsItsConversationBack() throws {
+    let shop = home(), house = (shop as NSString).deletingLastPathComponent, data = house + "/data"; for d in [data, house + "/bin"] { try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true) }
+    for (n, t) in [("bin/claude", Self.claude), ("bin/codex", Self.codex), (".zshrc", "PROMPT='%% '\npath=($HOME/bin $path); export STANDIN_DATA='\(data)'\n")] { try t.write(toFile: house + "/" + n, atomically: true, encoding: .utf8); chmod(house + "/" + n, 0o755) }
+    let say = { (w: String, said: String) -> [[Any]] in [["type", w], ["key", "return"], ["until", "\(w) started \\[\\]"], ["type", said], ["key", "return"], ["until", "heard \(said)"]] }
+    var steps: [[Any]] = [prompt] + say("claude", "one"); steps += [["cmd", "t"], prompt]; steps += say("codex", "two"); steps += [["wait", 1200], ["cmd", "w"], ["wait", 200], ["sheet", "Close"], ["wait", 200], ["tabs"], ["cmd", "T"], ["until", "codex started \\[resume [0-9a-f-]{36}\\]"]]
+    steps += [["cmd", "{"], ["wait", 100], ["cmd", "w"], ["wait", 200], ["sheet", "Close"], ["wait", 200], ["cmd", "T"], ["until", "claude started \\[--resume [0-9a-f-]{36}\\]"], ["type", "more"], ["key", "return"], ["until", "heard more"], ["tabs"]]
+    let o = try run(steps, env: ["HOME": house, "NOKTO_DATA": data, "NOKTO_PROJECT": shop]); XCTAssertEqual((o[0]["titles"] as? [String])?.count, 1); XCTAssertEqual((o.last?["titles"] as? [String])?.count, 2)
+  }
   /// Nokto's own agents go on where an update stopped them. After quitting they wait for you.
   func testAnAgentOfNoktosGoesOnAfterAnUpdate() throws {
     let shop = home(), house = (shop as NSString).deletingLastPathComponent, env = ["HOME": house, "NOKTO_DATA": house + "/data"]; try self.shop(house)

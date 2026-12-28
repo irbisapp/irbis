@@ -174,14 +174,14 @@ class Button: Pane {
 /// One line you can type in. Keys it does not use itself go to `key` first.
 final class Field: NSTextField, NSTextFieldDelegate {
   var hint = "" { didSet { if hint != oldValue { placeholderAttributedString = NSAttributedString(string: hint, attributes: [.font: font ?? T.ui(13), .foregroundColor: T.dim]) } } }
-  var key: ((Selector, NSEvent.ModifierFlags) -> Bool)?, typed: (() -> Void)?
+  var key: ((Selector, NSEvent.ModifierFlags) -> Bool)?, typed: (() -> Void)?, ended: (() -> Void)?
   init(_ hint: String, size: CGFloat = 13, label: String) {
     super.init(frame: .zero); isBordered = false; drawsBackground = false; focusRingType = .none; font = T.ui(size); textColor = T.text; usesSingleLineMode = true; cell?.isScrollable = true; cell?.wraps = false; delegate = self; setAccessibilityLabel(label); cell?.setAccessibilityLabel(label)
     placeholderAttributedString = NSAttributedString(string: hint, attributes: [.font: T.ui(size), .foregroundColor: T.dim])
   }
   required init?(coder: NSCoder) { fatalError() }
   func focus() { window?.makeFirstResponder(self); (currentEditor() as? NSTextView)?.insertionPointColor = T.text }
-  func controlTextDidChange(_ n: Notification) { typed?() }
+  func controlTextDidChange(_ n: Notification) { typed?() }; func controlTextDidEndEditing(_ n: Notification) { ended?() }
   func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool { key?(s, NSApp.currentEvent?.modifierFlags ?? []) ?? false }
 }
 

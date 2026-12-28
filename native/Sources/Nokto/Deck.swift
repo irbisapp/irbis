@@ -25,7 +25,7 @@ import NoktoCore
 
   init(_ s: Store, _ h: History, clip c: NSPasteboard, always a: Bool) {
     store = s; clip = c; always = a; history = h; super.init(); addSubview(strip); address.isHidden = true; addSubview(address); addSubview(runs); runs.isHidden = true; runs.hint = !s.settings.pointed; runs.jump = { [unowned self] at in guard let (id, _) = terms.first(where: { $0.value.session.jump(to: at) }) else { return false }; if let i = tabs.list.firstIndex(where: { $0.root.leaves.contains { $0.id == id } }), tabs.list[i].id != tabs.active { go(i) }; return true }
-    strip.pick = { [unowned self] in go($0) }; strip.close = { [unowned self] i in guard tabs.list.indices.contains(i) else { return }; let id = tabs.list[i].id; ask(tabs.list[i].root.leaves.map(\.id)) { [weak self] in if let n = self?.tabs.list.firstIndex(where: { $0.id == id }) { self?.closeTab(n) } } }; strip.add = { [unowned self] in newTab() }
+    strip.pick = { [unowned self] in go($0) }; strip.close = { [unowned self] i in guard tabs.list.indices.contains(i) else { return }; let id = tabs.list[i].id; ask(tabs.list[i].root.leaves.map(\.id)) { [weak self] in if let n = self?.tabs.list.firstIndex(where: { $0.id == id }) { self?.closeTab(n) } } }; strip.add = { [unowned self] in newTab() }; strip.rename = { [unowned self] in rename($0) }; strip.others = { [unowned self] in closeOthers($0) }; strip.reopen = { [unowned self] in lastGone == nil ? nil : bringBack }
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -82,13 +82,13 @@ import NoktoCore
     let set = store.settings, s = Session(cols: 80, rows: 24, theme: .named(set.colors, light: set.light), scrollbackBytes: set.scrollbackBytes); s.apply(set); let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
     let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
     v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } }
-    v.guested = { [weak self] in self?.guested() }; v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
+    v.guested = { [weak self] in self?.guested() }; v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.troubled = { [weak self] in self?.toast($0, true) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
     v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
     s.bell = { [weak self] in self?.rang() }
     s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in self?.told(id) }
     s.commandStarted = { [weak self] c, d, at in self?.history.start(id, c, d, at: at) }; s.commandEnded = { [weak self, weak v] in v?.spoke($0); self?.history.end(id, $0); if self?.tabs.pane == id { self?.recent() } }
     s.ended = { [weak self, weak v] code in
-      guard let self, self.terms[id] === v else { return }; self.history.end(id, nil)
+      guard let self, let v, self.terms[id] === v else { return }; self.history.end(id, nil)
       // The last terminal stays, and so does one that failed at once, so you can read why.
       if Date().timeIntervalSince(self.born[id] ?? .distantPast) > 1, let r = self.room(id), self.tabs(r)!.list.flatMap(\.root.leaves).count > 1 { self.close(id, quiet: true) } else { self.dead.insert(id); s.feed("\r\n\u{1b}[2mThe shell ended\(code == 0 ? "" : " with code \(code)"). Press Return for a new one.\u{1b}[0m") }
     }
@@ -102,7 +102,7 @@ import NoktoCore
   }
   /// Agents you started yourself, in the order of the tabs.
   var guested: () -> Void = {}
-  func guests(_ p: String? = nil) -> [AgentList.Visitor] { (tabs(p ?? project)?.list ?? []).flatMap(\.root.leaves).compactMap { l in terms[l.id].flatMap { v in v.guest.map { AgentList.Visitor(id: l.id, name: v.topic, tool: $0.name, logo: $0.logo, since: $0.since, working: v.pulse.working) } } } }
+  func guests(_ p: String? = nil) -> [AgentList.Visitor] { let l = tabs(p ?? project)?.list ?? [], named = l.reduce(into: [String: String]()) { if let n = $1.name, $1.root.leaves.count == 1 { $0[$1.root.leaves[0].id] = n } }; return l.flatMap(\.root.leaves).compactMap { l in terms[l.id].flatMap { v in v.guest.map { AgentList.Visitor(id: l.id, name: named[l.id] ?? v.topic, tool: $0.name, logo: $0.logo, since: $0.since, working: v.pulse.working) } } } }
   /// Brings a terminal to the front.
   func visit(_ id: String) { guard let i = tabs.at(id) else { return }; tabs.active = tabs.list[i].id; tabs.pane = id; show() }
   /// How the last command went before, from the history.
@@ -127,6 +127,8 @@ import NoktoCore
   private func ask(_ ids: [String], _ then: @escaping () -> Void) {
     let r = running(ids); guard store.settings.closeWarning, let c = r.first, let w = window else { return then() }; let a = NSAlert(); a.messageText = r.count == 1 ? "End \(c.prefix(60))?" : "End \(r.count) running commands?"; a.informativeText = "Closing this terminal stops what runs in it."; a.addButton(withTitle: "Close"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { if $0 == .alertFirstButtonReturn { then() } }
   }
+  /// Everything but this tab, after one question for all of it.
+  private func closeOthers(_ i: Int) { guard tabs.list.indices.contains(i) else { return }; let id = tabs.list[i].id; ask(tabs.list.filter { $0.id != id }.flatMap(\.root.leaves).map(\.id)) { [weak self] in while let self, let n = tabs.list.firstIndex(where: { $0.id != id }) { closeTab(n) } } }
   func closeByHand() { let id = tabs.pane; ask([id]) { [weak self] in self?.close(id) } }
 
   // ---- tabs and splits ----
@@ -137,7 +139,7 @@ import NoktoCore
   func focus() { if let t = term, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(t) } }
   func place() {
     // The run strip lies in the empty edge below the terminal, whose place never changes. So it can come and go without a resize.
-    let top: CGFloat = tabs.list.count > 1 ? 36 : 0; strip.isHidden = top == 0; strip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 36); runs.frame = NSRect(x: 0, y: bounds.height - RunStrip.height - 2, width: bounds.width, height: RunStrip.height); guard bounds.width > 60, bounds.height > 60, let i = tab else { return }
+    let top: CGFloat = tabs.list.count > 1 || naming || tabs.list.first?.name != nil ? 36 : 0; strip.isHidden = top == 0; strip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 36); runs.frame = NSRect(x: 0, y: bounds.height - RunStrip.height - 2, width: bounds.width, height: RunStrip.height); guard bounds.width > 60, bounds.height > 60, let i = tab else { return }
     let p = tabs.list[i].root.place(NSRect(x: 0, y: top, width: bounds.width, height: bounds.height - top - 12)), folders = Dictionary(uniqueKeysWithValues: tabs.list[i].root.leaves.map { ($0.id, $0.folder) })
     // Taken out of the window, not just hidden: macOS keeps the picture of a hidden view, about 10 MB each.
     for (id, v) in terms where folders[id] == nil && v.superview != nil { v.removeFromSuperview(); margins[id]?.removeFromSuperview() }
@@ -162,11 +164,38 @@ import NoktoCore
     let id = UUID().uuidString, f = v.session.cwd ?? project; tabs.list[i].root = tabs.list[i].root.map(tabs.pane) { .split(row: row, ratio: 0.5, a: $0, b: .term(id: id, folder: f)) } ?? tabs.list[i].root; tabs.pane = id; show()
   }
   /// `quiet` leaves the keyboard where it is, unless what you see was closed.
-  func close(_ id: String? = nil, quiet: Bool = false) {
-    let id = id ?? tabs.pane; guard let p = room(id), var t = tabs(p) else { return }; drop(id); let seen = p == project && t.at(id) == tab; t.remove(id) { fresh(p) }; guard p == project else { return put(t, p) }
+  func close(_ id: String? = nil, quiet: Bool = false, note: Bool = true) {
+    let id = id ?? tabs.pane; guard let p = room(id), var t = tabs(p) else { return }; if note { remember([id]) }; drop(id); let seen = p == project && t.at(id) == tab; t.remove(id) { let n = fresh(p); if gone.last?.ids.contains(id) == true { gone[gone.count - 1].stand = n.root.leaves[0].id }; return n }; guard p == project else { return put(t, p) }
     tabs = t; if let i = tab, let v = term { tabs.list[i].title = name(v) }; if seen || !quiet { show() } else { settle() }
   }
-  func closeTab(_ i: Int) { guard tabs.list.indices.contains(i) else { return }; for l in tabs.list[i].root.leaves { close(l.id) } }
+  func closeTab(_ i: Int) { guard tabs.list.indices.contains(i) else { return }; let l = tabs.list[i].root.leaves.map(\.id); remember(l); for id in l { close(id, note: false) } }
+
+  // ---- closed by accident ----
+
+  /// The last twenty tabs and splits that were closed, in memory only.
+  private var gone: [Gone] = []; var lastGone: String? { gone.last?.room }; /// Where Claude Code and Copilot note which conversation is where.
+    var homes: () -> (claude: String, copilot: String) = { ("", "") }, bringBack: () -> Void = {}
+  private func remember(_ ids: [String]) {
+    let h = homes(), t = ids.reduce(into: [String: Past.Talk]()) { m, id in if let x = talk[id] ?? terms[id]?.guest?.talk(claude: h.claude, copilot: h.copilot), x.command(alone: true) != nil { m[id] = x } }
+    guard let p = ids.first.flatMap(room), let now = tabs(p), let g = Gone(ids, room: p, tabs: now, talks: t) else { return }; gone = Array((gone + [g]).suffix(20))
+  }
+  func skipGone() { _ = gone.popLast() }
+  /// Brings the last one back: its place, its folders, its splits, its name, and the conversation of an agent that was in it. What ran in it has ended.
+  func reopen() {
+    guard let g = gone.last, g.room == project else { return }; skipGone(); let spare = g.stand.flatMap { s in tabs.list.first { $0.root.leaves.map(\.id) == [s] && $0.name == nil } != nil && terms[s]?.session.commands == 0 ? s : nil }
+    g.back(in: &tabs); if let spare { drop(spare); tabs.remove(spare) { fresh(project) } }; show(); guard !g.talks.isEmpty else { return }
+    // The other agents are asked about too, so that none of them loses its conversation to this one.
+    let h = homes(); talk.merge(g.talks) { $1 }; let w = Past.Window(frame: [], rooms: rooms, front: project, home: false, tabs: rooms.reduce(into: [:]) { $0[$1] = tabs($1) }, talks: talks(h.claude, h.copilot)), p = Past(at: 0, end: .quit, windows: [w], cards: [])
+    Task { [weak self] in let q = await Task.detached { p.resolved() }.value; self?.wake(q) }
+  }
+
+  // ---- names of your own ----
+
+  private var naming = false
+  func rename(_ i: Int? = nil) {
+    guard let i = i ?? tab, tabs.list.indices.contains(i) else { return }; closeFind(); let id = tabs.list[i].id; naming = true; place(); strip.show(tabs)
+    strip.edit(i) { [weak self] t, byKey in guard let self else { return }; naming = false; if let t, let n = tabs.list.firstIndex(where: { $0.id == id }) { tabs.list[n].call(t) }; if byKey { show() } else { settle(); guested() } }
+  }
   func go(_ i: Int) { guard tabs.list.indices.contains(i) else { return }; let t = tabs.list[i]; if t.id != tabs.active { tabs.active = t.id; tabs.pane = t.root.leaves[0].id }; show() }
   func step(_ n: Int) { if let i = tab { go((i + n + tabs.list.count) % tabs.list.count) } }
   func nextPane() { guard let i = tab else { return }; let l = tabs.list[i].root.leaves, k = l.firstIndex { $0.id == tabs.pane } ?? 0; if let v = terms[l[(k + 1) % l.count].id] { window?.makeFirstResponder(v) } }
@@ -199,22 +228,57 @@ final class Divider: Pane {
 }
 
 final class Strip: Pane {
-  var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }, add: () -> Void = {}
+  var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }, add: () -> Void = {}, rename: (Int) -> Void = { _ in }, others: (Int) -> Void = { _ in }, reopen: () -> (() -> Void)? = { nil }
+  private var editor: (id: String, box: NameBox, done: (String?, Bool) -> Void)?
   private var items: [(tab: Button, close: Button)] = [], now = Tabs(list: [], active: "", pane: ""), over = -1
   private lazy var plus = Button("", .ghost, label: "New tab") { [weak self] in self?.add() }
   override init() { super.init(); plus.picture = T.icon("plus", T.dim); plus.toolTip = "New tab  ⌘T"; addSubview(plus); setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityLabel("Terminal tabs") }
   required init?(coder: NSCoder) { fatalError() }
   func show(_ t: Tabs) {
     now = t; while items.count > t.list.count { let i = items.removeLast(); i.tab.removeFromSuperview(); i.close.removeFromSuperview() }
-    while items.count < t.list.count { let k = items.count, b = Button("", .row) { [unowned self] in pick(k) }, c = Button("", .ghost) { [unowned self] in close(k) }; c.picture = T.icon("x", T.dim, 12); b.hover = { [unowned self] in over = k; lay() }; b.unhover = { [unowned self] in if over == k { over = -1; lay() } }; b.setAccessibilityRole(.radioButton); addSubview(b); addSubview(c); items.append((b, c)) }
-    for (i, x) in t.list.enumerated() { let on = x.id == t.active; items[i].tab.title = x.title; items[i].tab.on = on && t.list.count > 1; items[i].tab.color = on ? T.text : T.dim; items[i].tab.setAccessibilityValue(on ? 1 : 0); items[i].close.setAccessibilityLabel("Close \(x.title)") }; lay()
+    while items.count < t.list.count { let k = items.count, b = Button("", .row) { [unowned self] in if let e = NSApp.currentEvent, e.type == .leftMouseUp, e.clickCount == 2 { rename(k) } else { pick(k) } }, c = Button("", .ghost) { [unowned self] in close(k) }; c.picture = T.icon("x", T.dim, 12); b.hover = { [unowned self] in over = k; lay() }; b.unhover = { [unowned self] in if over == k { over = -1; lay() } }; b.setAccessibilityRole(.radioButton); addSubview(b); addSubview(c); items.append((b, c)) }
+    for (i, x) in t.list.enumerated() { let on = x.id == t.active; items[i].tab.title = x.shown; items[i].tab.on = on && t.list.count > 1; items[i].tab.color = on ? T.text : T.dim; items[i].tab.setAccessibilityValue(on ? 1 : 0); items[i].close.setAccessibilityLabel("Close \(x.shown)") }; if let e = editor, !t.list.contains(where: { $0.id == e.id }) { finish(nil, false) }; lay()
   }
   private func lay() {
     let n = CGFloat(max(1, items.count)), w = max(44, min(180, ((bounds.width - 48) / n).rounded(.down))); var x: CGFloat = 6
     for (i, b) in items.enumerated() { b.tab.frame = NSRect(x: x, y: 5, width: w - 2, height: 26); b.close.frame = NSRect(x: x + w - 25, y: 8, width: 20, height: 20); b.close.isHidden = w < 70 || items.count == 1 || !(i == over || now.list.indices.contains(i) && now.list[i].id == now.active); x += w }
     plus.frame = NSRect(x: min(x + 2, bounds.width - 34), y: 5, width: 26, height: 26)
+    if let e = editor, let i = now.list.firstIndex(where: { $0.id == e.id }) { let f = items[i].tab.frame, n = min(max(160, f.width), bounds.width - 12); e.box.frame = NSRect(x: min(f.minX, bounds.width - n - 6), y: f.minY, width: n, height: f.height) }
+  }
+
+  // ---- your own name on a tab ----
+
+  /// You type right on the tab. Return and a click elsewhere keep it, Escape does not. An empty name gives the tab its automatic one back.
+  func edit(_ i: Int, _ done: @escaping (String?, Bool) -> Void) {
+    finish(nil, false); let t = now.list[i], b = NameBox(t.shown, hint: t.title); editor = (t.id, b, done); b.done = { [weak self] in self?.finish($0, $1) }; addSubview(b); lay(); b.begin()
+  }
+  private func finish(_ t: String?, _ byKey: Bool) { guard let e = editor else { return }; editor = nil; e.box.done = { _, _ in }; e.box.removeFromSuperview(); e.done(t, byKey) }
+  override func menu(for e: NSEvent) -> NSMenu? {
+    let p = convert(e.locationInWindow, from: nil); guard let i = items.firstIndex(where: { $0.tab.frame.contains(p) }) else { return nil }
+    let m = NSMenu(); m.addItem(Choose("Rename…") { [weak self] in self?.rename(i) }); if let r = reopen() { m.addItem(Choose("Reopen Closed Tab", r)) }; m.addItem(.separator()); m.addItem(Choose("Close") { [weak self] in self?.close(i) }); if items.count > 1 { m.addItem(Choose("Close Others") { [weak self] in self?.others(i) }) }; return m
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); lay() }
+}
+
+/// One entry of a menu that says itself what it does.
+final class Choose: NSMenuItem {
+  private var act: () -> Void = {}
+  convenience init(_ t: String, _ a: @escaping () -> Void) { self.init(title: t, action: #selector(run), keyEquivalent: ""); target = self; act = a }
+  @objc private func run() { act() }
+}
+/// The field on a tab while you name it.
+final class NameBox: Pane {
+  private let field: Field; var done: (String?, Bool) -> Void = { _, _ in }
+  init(_ now: String, hint: String) {
+    field = Field(hint, label: "Name of this tab"); super.init(); field.stringValue = now; addSubview(field)
+    field.key = { [unowned self] c, _ in switch c { case #selector(insertNewline(_:)), #selector(insertTab(_:)): done(field.stringValue, true); case #selector(cancelOperation(_:)): done(nil, true); default: return false }; return true }
+    field.ended = { [weak self] in guard let self else { return }; done(field.stringValue, false) }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  /// The whole name is selected, so that you can type a new one right away.
+  func begin() { field.focus() }
+  override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); field.frame = NSRect(x: 9, y: 5, width: max(20, n.width - 18), height: 17); needsDisplay = true }
+  override func draw(_ d: NSRect) { T.float.setFill(); bounds.round(6).fill(); T.text.setStroke(); let p = bounds.insetBy(dx: 0.5, dy: 0.5).round(6); p.lineWidth = 1; p.stroke() }
 }
 
 /// Searches one terminal, scrollback included. Enter goes back in time, Shift Enter forward.

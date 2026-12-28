@@ -122,7 +122,7 @@ import NoktoCore
     ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude"
     #endif
   }()
-  private var copilotHome: String {
+  var copilotHome: String {
     #if NOKTO_DRIVER
     store.home + "/copilot"
     #else

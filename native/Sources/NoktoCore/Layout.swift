@@ -28,7 +28,30 @@ public indirect enum Layout: Codable, Equatable {
     return second ? .split(row: row, ratio: r, a: a, b: b.resized(path.dropFirst(), to)) : .split(row: row, ratio: r, a: a.resized(path.dropFirst(), to), b: b)
   }
 }
-public struct Tab: Codable, Equatable { public var id: String, title: String, root: Layout; public init(id: String = UUID().uuidString, title: String, root: Layout) { self.id = id; self.title = title; self.root = root } }
+public struct Tab: Codable, Equatable {
+  /// `title` follows what runs. `name` is yours, and wins until you take it away.
+  public var id: String, title: String, name: String?, root: Layout
+  public init(id: String = UUID().uuidString, title: String, name: String? = nil, root: Layout) { self.id = id; self.title = title; self.name = name; self.root = root }
+  public var shown: String { name ?? title }
+  /// What you typed, on one line. Nothing typed, or just what the tab says anyway, means no name.
+  public mutating func call(_ s: String) { let t = String(s.unicodeScalars.map { $0.properties.generalCategory == .control || $0.properties.isWhitespace ? " " : Character($0) }).split(separator: " ").joined(separator: " "); name = t.isEmpty || t == title ? nil : String(t.prefix(60)) }
+}
+/// A tab or a split that was closed, as it was before. Kept in memory only, for the moment you want it back.
+public struct Gone {
+  public var room: String, at: Int, tab: Tab, ids: Set<String>, talks: [String: Past.Talk], /// The empty terminal that took the place of the last one.
+    stand: String?
+  public init?(_ ids: [String], room: String, tabs: Tabs, talks: [String: Past.Talk]) { guard let f = ids.first, let i = tabs.at(f) else { return nil }; self.room = room; at = i; tab = tabs.list[i]; self.ids = Set(ids); self.talks = talks }
+  /// Puts it back where it was. A split goes back into its tab when the rest of that is still the same, and else it gets a tab of its own.
+  public func back(in t: inout Tabs) {
+    let first = tab.root.leaves.map(\.id).first(where: ids.contains) ?? ""
+    if let i = t.list.firstIndex(where: { $0.id == tab.id }), t.list[i].root.leaves.count + ids.count == tab.root.leaves.count, Set(t.list[i].root.leaves.map(\.id)).union(ids) == Set(tab.root.leaves.map(\.id)) {
+      var r = tab.root; for l in t.list[i].root.leaves { r = r.map(l.id) { _ in .term(id: l.id, folder: l.folder) } ?? r }; t.list[i].root = r
+    } else {
+      var x = tab; for l in tab.root.leaves where !ids.contains(l.id) { x.root = x.root.map(l.id) { _ in nil } ?? x.root }; if t.list.contains(where: { $0.id == x.id }) { x.id = UUID().uuidString; x.name = nil }; t.list.insert(x, at: min(at, t.list.count))
+    }
+    if let i = t.at(first) { t.active = t.list[i].id; t.pane = first }
+  }
+}
 public struct Tabs: Codable, Equatable {
   public var list: [Tab], active: String, pane: String
   public init(list: [Tab], active: String, pane: String) { self.list = list; self.active = active; self.pane = pane }

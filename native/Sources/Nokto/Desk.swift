@@ -44,7 +44,7 @@ import NoktoCore
     case .read(let t, let n): let s = try mine(t, me), text = deck.terms[s]?.session.tail(n) ?? ""; return (true, text.isEmpty ? "\(t) is still empty." : text)
     case .wait(let t, let s): return try await wait(mine(t, me), t, s)
     case .stop(let t): let id = try mine(t, me); guard deck.terms[id]?.session.idle == false else { return (true, "Nothing runs in \(t).") }; deck.terms[id]?.session.send("\u{3}"); return (true, "Pressed Control-C in \(t).")
-    case .close(let t): let id = try mine(t, me); deck.close(id, quiet: true); return (true, "Closed \(t).")
+    case .close(let t): let id = try mine(t, me); deck.close(id, quiet: true, note: false); return (true, "Closed \(t).")
     }
   }
 
@@ -66,7 +66,7 @@ import NoktoCore
         let s = deck.terms[l.id]?.session, own = owns(me, l.id), end = s?.lastCommand?.exit
         // Of your own tabs an agent learns the name, as it is on the tab. What runs there stays between you and the tab.
         let state = l.id == me ? "you are here" : s == nil ? "not started" : !own ? "the user's" : s!.idle ? "yours, " + (end.map { "ended with exit code \($0)" } ?? "ready") : "yours, running"
-        return "  \(name(l.id))  \(l.id == me || own ? t.title : String(t.title.split(separator: " ").first ?? "Terminal"))  (\(state))"
+        return "  \(name(l.id))  \(l.id == me || own ? t.shown : String(t.title.split(separator: " ").first ?? "Terminal"))  (\(state))"
       } }
       return "\(Shell.called(p))  \(p)\(p == deck.front ? "  (in front)" : "")\n" + rows.joined(separator: "\n")
     }.joined(separator: "\n")
