@@ -41,6 +41,7 @@ import NoktoCore
   @objc func quit(_ s: Any?) { if let q = window?.attachedSheet { window.endSheet(q, returnCode: .cancel) }; DispatchQueue.main.async { NSApp.terminate(nil) } }
   @objc func update(_ s: Any?) { shell.updates?.check() }
   @objc func point(_ s: Any?) { shell.togglePoint() }; @objc func settings(_ s: Any?) { shell.settings() }; @objc func home(_ s: Any?) { if shell.home { shell.leaveHome() } else { shell.goHome() } }; @objc func openProject(_ s: Any?) { shell.openPanel() }; @objc func side(_ s: Any?) { shell.toggleSide() }; @objc func agents(_ s: Any?) { shell.toList() }; @objc func details(_ s: Any?) { shell.toggleDetails() }; @objc func jump(_ s: NSMenuItem) { shell.jump(s.tag) }
+  @objc func nextProject(_ s: Any?) { shell.turn(1) }; @objc func previousProject(_ s: Any?) { shell.turn(-1) }; @objc func closeProject(_ s: Any?) { shell.closePoint(); shell.shut() }
   @objc func browser(_ s: Any?) { shell.openBrowser() }; @objc func reloadPage(_ s: Any?) { shell.browser?.reload() }
   @objc func usage(_ s: Any?) { shell.usage() }; @objc func palette(_ s: Any?) { shell.togglePalette() }; @objc func shortcuts(_ s: Any?) { shell.settings(.keys) }
   @objc func larger(_ s: Any?) { shell.zoom(1) }; @objc func smaller(_ s: Any?) { shell.zoom(-1) }; @objc func normal(_ s: Any?) { shell.zoom(0) }
@@ -49,20 +50,20 @@ import NoktoCore
   private func deck(_ f: (Deck) -> Void) { shell.closePoint(); shell.focusTerm(); f(shell.deck) }
   func windowDidEndLiveResize(_ n: Notification) { keepFrame() }; func windowDidMove(_ n: Notification) { keepFrame() }
   private func keepFrame() { guard Self.driven == nil, let w = window, w.isVisible, !w.styleMask.contains(.fullScreen) else { return }; let f = w.frame, v = [f.minX, f.minY, f.width, f.height].map(Double.init); if shell.store.settings.frame != v { shell.store.settings.frame = v } }
-  func validateMenuItem(_ i: NSMenuItem) -> Bool { switch i.action { case #selector(update): return shell?.updates != nil; case #selector(reloadPage): return shell?.browser != nil; case #selector(point), #selector(browser(_:)), #selector(usage), #selector(side), #selector(agents): return shell?.here != nil; case #selector(splitRight), #selector(splitDown), #selector(nextPane), #selector(nextTab), #selector(previousTab), #selector(search): return shell?.home == false; case #selector(jump): return shell.map { !$0.home && $0.agents.listed.count >= i.tag } ?? false; case #selector(details): return shell.map { !$0.home && (!$0.agents.cards.isEmpty || $0.details.what != nil) } ?? false; default: return true } }
+  func validateMenuItem(_ i: NSMenuItem) -> Bool { switch i.action { case #selector(update): return shell?.updates != nil; case #selector(reloadPage): return shell?.browser != nil; case #selector(nextProject), #selector(previousProject): return (shell?.deck.rooms.count ?? 0) > 1; case #selector(closeProject): return shell?.deck.rooms.isEmpty == false; case #selector(point), #selector(browser(_:)), #selector(usage), #selector(side), #selector(agents): return shell?.here != nil; case #selector(splitRight), #selector(splitDown), #selector(nextPane), #selector(nextTab), #selector(previousTab), #selector(search): return shell?.home == false; case #selector(jump): return shell.map { !$0.home && $0.agents.listed.count >= i.tag } ?? false; case #selector(details): return shell.map { !$0.home && (!$0.agents.cards.isEmpty || $0.details.what != nil) } ?? false; default: return true } }
   func windowDidBecomeKey(_ n: Notification) { shell?.lights(); if let v = view, window.firstResponder === v { v.focus(true) } }
   func windowDidResignKey(_ n: Notification) { if Self.driven == nil { view?.focus(false) } }
   func windowDidChangeOcclusionState(_ n: Notification) { shell?.deck.visible.forEach { $0.visibilityChanged() } }
   func windowDidEnterFullScreen(_ n: Notification) { shell.bar.inset(true) }; func windowDidExitFullScreen(_ n: Notification) { shell.bar.inset(false); shell.lights() }
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ n: Notification) { shell?.browser?.stop(); shell?.link.stop(); shell?.phone.quit(); shell?.deck.quit(); shell?.manager.shutdown() }
+  func applicationWillTerminate(_ n: Notification) { shell?.browser?.stop(); shell?.link.stop(); shell?.phone.quit(); shell?.desk.stop(); shell?.deck.quit(); shell?.manager.shutdown() }
   func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
 }
 @MainActor func menu() -> NSMenu {
-  func item(_ t: String, _ a: Selector?, _ k: String, tag: Int = 0) -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.tag = tag; return i }
+  func item(_ t: String, _ a: Selector?, _ k: String, tag: Int = 0, also: NSEvent.ModifierFlags = []) -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.tag = tag; i.keyEquivalentModifierMask.formUnion(also); return i }
   let bar = NSMenu(); for (t, items) in [
     ("Nokto", [item("About Nokto", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), item("Check for Updates…", #selector(App.update(_:)), ""), item("Settings…", #selector(App.settings(_:)), ","), item("Hide Nokto", #selector(NSApplication.hide(_:)), "h"), item("Quit Nokto", #selector(App.quit(_:)), "q")]),
-    ("File", [item("Open a Project…", #selector(App.openProject(_:)), "o"), item("Close", #selector(App.close(_:)), "w")]),
+    ("File", [item("Open a Project…", #selector(App.openProject(_:)), "o"), item("Next Project", #selector(App.nextProject(_:)), "]", also: .control), item("Previous Project", #selector(App.previousProject(_:)), "[", also: .control), item("Close Project", #selector(App.closeProject(_:)), "W"), item("Close", #selector(App.close(_:)), "w")]),
     ("Edit", [item("Copy", #selector(TermView.copy(_:)), "c"), item("Paste", #selector(TermView.paste(_:)), "v"), item("Select All", #selector(NSResponder.selectAll(_:)), "a")]),
     ("Agents", [item("Point", #selector(App.point(_:)), "k")] + (1...9).map { item("Jump to Agent \($0)", #selector(App.jump(_:)), "\($0)", tag: $0) }),
     ("Terminal", [item("New Tab", #selector(App.newTab(_:)), "t"), item("Split Right", #selector(App.splitRight(_:)), "d"), item("Split Down", #selector(App.splitDown(_:)), "D"), item("Next Pane", #selector(App.nextPane(_:)), "]"), item("Next Tab", #selector(App.nextTab(_:)), "}"), item("Previous Tab", #selector(App.previousTab(_:)), "{"), item("Search…", #selector(App.search(_:)), "f")]),
@@ -79,6 +80,8 @@ if CommandLine.arguments.count > 1, CommandLine.arguments[1].hasPrefix("chrome-e
 }
 // `nokto browser …` from an agent. It never gets as far as a window.
 if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "browser" { exit(Hub.client(Array(CommandLine.arguments.dropFirst(2)))) }
+// `nokto tab …` and the like, from an agent in a terminal.
+if CommandLine.arguments.count > 1, Order.verbs.contains(CommandLine.arguments[1]), App.driven == nil || ProcessInfo.processInfo.environment["NOKTO_TERMINAL"] != nil { exit(Hub.client(Array(CommandLine.arguments.dropFirst()), terminal: true)) }
 // After a crash macOS would otherwise stop the launch to ask about reopening windows.
 UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
 signal(SIGTERM, SIG_IGN); let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main); term.setEventHandler { MainActor.assumeIsolated { delegate.quit(nil) } }; term.resume()

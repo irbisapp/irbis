@@ -80,6 +80,18 @@ final class Side: Pane {
 final class TopBar: Pane {
   private let name: Button; var openProject: () -> Void = {}, left: () -> Void = {}, right: () -> Void = {}; private var branch = "", counts = "", inset: CGFloat = 88, calls = false
   let meter = Meter()
+  /// The other open projects, after the one you see. A yellow dot waits for you, a blue one works.
+  struct Other: Equatable { var path: String, name: String, calls: Bool, works: Bool }
+  var others: [Other] = [] { didSet { if others != oldValue { stock() } } }; var go: (String) -> Void = { _ in }, shut: (String) -> Void = { _ in }; private var doors: [(open: Button, close: Button)] = [], rule: CGFloat?
+  private func stock() {
+    doors.forEach { $0.open.removeFromSuperview(); $0.close.removeFromSuperview() }
+    doors = others.map { o in
+      let b = Button(o.name, .ghost, picture: o.calls || o.works ? T.dot(o.calls ? T.yellow : T.blue) : nil) { [weak self] in self?.go(o.path) }, x = Button("", .ghost, picture: T.icon("x", T.dim, 12), label: "Close \(o.name)") { [weak self] in self?.shut(o.path) }
+      b.color = T.dim; b.toolTip = (o.path as NSString).abbreviatingWithTildeInPath; b.setAccessibilityLabel(o.name + (o.calls ? ", waits for you" : o.works ? ", working" : "")); x.isHidden = true; x.toolTip = "Close project"
+      // The cross shows while the mouse is on either of the two.
+      let see = { [weak b, weak x] in DispatchQueue.main.async { guard let b, let x else { return }; x.isHidden = !(b.over || x.over) } }; b.hover = see; b.unhover = see; x.hover = see; x.unhover = see; addSubview(b); addSubview(x); return (b, x)
+    }; place(); needsDisplay = true
+  }
   private lazy var l = Button("", .ghost, picture: T.icon("panel-left", T.dim), label: "Agents and files") { [weak self] in self?.left() }
   private lazy var r = Button("", .ghost, picture: T.icon("panel-right", T.dim), label: "Agent details") { [weak self] in self?.right() }
   override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; name.toolTip = "Home  ⇧⌘H"; l.toolTip = "Agents and files  ⌘B"; r.toolTip = "Agent details  ⌘I"; [name, l, r, meter].forEach { addSubview($0); $0.isHidden = true } }
@@ -93,12 +105,15 @@ final class TopBar: Pane {
   }
   func inset(_ full: Bool) { inset = full ? 12 : 84; place(); needsDisplay = true }
   private static let mark: CGFloat = 60
-  private func place() { let s = name.wanted, w = bounds.width; name.frame = NSRect(x: inset + Self.mark + 16, y: 8, width: min(s.width, 260), height: 24); r.frame = NSRect(x: w - 36, y: 7, width: 26, height: 26); l.frame = NSRect(x: w - 64, y: 7, width: 26, height: 26); meter.resized = { [weak self] in self?.needsDisplay = true }; meter.put(right: l.frame.minX - 12) }
+  private func place() { let s = name.wanted, w = bounds.width; name.frame = NSRect(x: inset + Self.mark + 16, y: 8, width: min(s.width, 260), height: 24); r.frame = NSRect(x: w - 36, y: 7, width: 26, height: 26); l.frame = NSRect(x: w - 64, y: 7, width: 26, height: 26); meter.resized = { [weak self] in self?.needsDisplay = true }; meter.put(right: l.frame.minX - 12)
+    var x = name.frame.maxX + 6 + (branch.isEmpty ? 0 : 22 + min(T.str(branch, T.ui(), T.dim).size().width.rounded(.up), 220)) + 14; rule = nil
+    for d in doors { let n = min(d.open.wanted.width, 180), ok = !name.isHidden && x + n + 34 < meter.frame.minX; d.open.isHidden = !ok; if !ok { d.close.isHidden = true; continue }; if rule == nil { rule = x; x += 10 }; d.open.frame = NSRect(x: x, y: 8, width: n, height: 24); d.close.frame = NSRect(x: x + n, y: 10, width: 20, height: 20); x += n + 22 }
+  }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place(); needsDisplay = true }
   override func draw(_ d: NSRect) {
     // The welcome screen has its own, larger wordmark.
-    guard !name.isHidden else { return }; let x = name.frame.maxX + 6; T.wordmark(Self.mark)?.at(inset + 8, 20 - Self.mark / 2)
-    if !branch.isEmpty { T.icon("git-branch", T.quiet)?.at(x, 12); T.draw(T.str(branch, T.ui(), T.dim), NSRect(x: x + 22, y: 10, width: max(0, meter.frame.minX - x - 38), height: 20)) }
+    guard !name.isHidden else { return }; let x = name.frame.maxX + 6; T.wordmark(Self.mark)?.at(inset + 8, 20 - Self.mark / 2); if let rule { T.border.setFill(); NSRect(x: rule, y: 13, width: 1, height: 14).fill() }
+    if !branch.isEmpty { T.icon("git-branch", T.quiet)?.at(x, 12); T.draw(T.str(branch, T.ui(), T.dim), NSRect(x: x + 22, y: 10, width: max(0, (rule ?? meter.frame.minX - 6) - x - 30), height: 20)) }
     if calls, !l.on { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: l.frame.minX - 8, y: 17, width: 6, height: 6)).fill() }
   }
   override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) } }

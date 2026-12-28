@@ -238,6 +238,26 @@ final class AppTests: XCTestCase {
     XCTAssertEqual(o.count, 12); for (i, x) in o.enumerated() { XCTAssertEqual(x["bad"] as? [String], [], "page \(i)") }; let first = o[0]["seen"] as! [String]
     XCTAssertTrue((o[0]["terminal"] as! String).contains("\nhello there\n")); XCTAssertEqual(o[0]["line"] as? String, "% ls"); XCTAssertTrue(first.contains { $0.hasPrefix("AXTextArea: Terminal") }, "\(first)"); XCTAssertTrue((o[5]["seen"] as! [String]).contains { $0.hasPrefix("AXPopUpButton: Font") }, "\(o[5])"); XCTAssertTrue((o[10]["seen"] as! [String]).contains("AXCheckBox: An agent is done"), "\(o[10])")
   }
+  /// An agent in a terminal opens a tab, a split and a project. Nothing it does takes your keyboard, and a command runs only after a yes.
+  private static let hand = "#!/bin/bash\necho agent ready; while read -r l; do eval \"$l\"; done\n"
+  private func hired(_ s: [[Any]]) throws -> [[String: Any]] {
+    try run([prompt, ["shell", "mkdir -p $HOME/bin $HOME/api; mv $HOME/claude $HOME/bin/claude; chmod +x $HOME/bin/claude"], ["type", "export PATH=$HOME/bin:$PATH; claude"], ["key", "return"], ["until", "agent ready"]] + s, home: ["claude": Self.hand]).filter { $0["shell"] == nil }
+  }
+  private func tells(_ t: String, _ until: String) -> [[Any]] { [["type", t], ["key", "return"], ["until", until]] }
+  func testAnAgentOpensTabsAndProjects() throws {
+    let o = try hired(tells("nokto tab; nokto split down; echo o''ne", "one") + [["tabs"]] + tells("nokto project api; nokto list; echo t''wo", "two") + [["wait", 300], ["tabs"], ["text"]] + tells("nokto close t2; nokto close t3; nokto close t1; nokto read t9; echo th''ree", "three") + [["tabs"], ["text"], shotUI("projects"), ["press", "api"], ["until", "% ?$"], ["tabs"], ["cmd", "W"], ["until", "three"], ["tabs"]])
+    XCTAssertEqual(o[0]["active"] as? Int, 0); XCTAssertEqual((o[0]["titles"] as! [String]).count, 2); XCTAssertEqual(o[0]["panes"] as? Int, 2); XCTAssertEqual(o[0]["pane"] as? Int, 0); XCTAssertEqual(o[0]["focus"] as? Bool, true); XCTAssertEqual(o[0]["shells"] as? Int, 3)
+    XCTAssertEqual((o[1]["rooms"] as! [String]).last, "api"); XCTAssertNotEqual(o[1]["front"] as? String, "api", "it stays behind"); XCTAssertEqual(o[1]["others"] as? [String], ["api"]); XCTAssertEqual(o[1]["shells"] as? Int, 4); let t = o[2]["text"] as! String; XCTAssertTrue(t.contains("(you are here)")); XCTAssertTrue(t.contains("(yours, ready)")); XCTAssertTrue(t.contains("Opened t4, the project api"), t)
+    XCTAssertEqual(o[3]["shells"] as? Int, 2); XCTAssertEqual(o[3]["panes"] as? Int, 1); XCTAssertEqual(o[3]["focus"] as? Bool, true); let u = o[4]["text"] as! String; XCTAssertTrue(u.contains("t1 is not a tab you opened"), u); XCTAssertTrue(u.contains("There is no tab t9"))
+    XCTAssertEqual(o[5]["front"] as? String, "api"); XCTAssertEqual((o[5]["others"] as! [String]).count, 1, "the first project is still open"); XCTAssertEqual(o[5]["shells"] as? Int, 2); XCTAssertNotEqual(o[6]["front"] as? String, "api"); XCTAssertEqual(o[6]["shells"] as? Int, 1); XCTAssertEqual(o[6]["others"] as? [String], [])
+  }
+  func testAnAgentAsksBeforeItRuns() throws {
+    let o = try hired([["type", "nokto tab --run 'touch no.txt'; echo o''ne"], ["key", "return"], ["want", "touch no.txt"], ["key", "return"], ["key", "return"], ["wait", 300], ["shell", "ls $HOME > $HOME/before"], shotUI("want"), ["press", "Don’t allow"], ["until", "one"], ["tabs"]]
+      + [["type", "nokto tab --run 'touch yes.txt; false' && nokto wait t2; echo t''wo"], ["key", "return"], ["want", "touch yes.txt; false"], ["press", "Allow for this agent"], ["until", "two"], ["text"]]
+      + tells("nokto run t2 'touch yes.txt; false'; nokto wait t2; nokto read t2; echo th''ree", "three") + [["type", "nokto run t2 'sudo ls'; echo fo''ur"], ["key", "return"], ["want", "sudo ls"], ["state"], ["press", "Don’t allow"], ["until", "four"], ["text"], ["shell", "ls $HOME > $HOME/after; cat $HOME/before > $HOME/both; echo - >> $HOME/both; cat $HOME/after >> $HOME/both"], ["type", "cat both"], ["key", "return"], ["until", "yes.txt"], ["text"]])
+    XCTAssertEqual((o[0]["titles"] as! [String]).count, 1, "a no leaves no tab behind"); let a = o[1]["text"] as! String; XCTAssertTrue(a.contains("The user said no. Nothing was run."), a); XCTAssertTrue(a.contains("Ended with exit code 1."), a)
+    let b = o[3]["text"] as! String; XCTAssertEqual(b.components(separatedBy: "Ended with exit code 1.").count, 3, "the same kind of command was not asked again: \(b)"); XCTAssertEqual(b.components(separatedBy: "The user said no").count, 3); let c = o[4]["text"] as! String; XCTAssertFalse(c.contains("no.txt\n"), "Return in the terminal is no answer: \(c)"); XCTAssertTrue(c.contains("yes.txt"))
+  }
   func testOpeningAFolderFromOutside() throws {
     let v = try XCTUnwrap(NSDictionary(contentsOfFile: Self.root + "/build/NoktoDriver.app/Contents/Info.plist")?["CFBundleShortVersionString"] as? String)
     let o = try run([prompt, ["shell", "mkdir -p $HOME/other; echo x > $HOME/other/f.txt"], ["open-url", "other/f.txt"], ["until", "% ?$"], ["type", "pwd"], ["key", "return"], ["until", "/other\n"], ["type", "nokto --version; nokto nowhere; which nokto"], ["key", "return"], ["until", "Nokto \(v)\nnokto: no folder at nowhere\n/.*/Resources/bin/nokto"], ["open-url", "other"], ["wait", 200], ["text"]])

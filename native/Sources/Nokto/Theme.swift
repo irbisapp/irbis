@@ -55,6 +55,8 @@ enum T {
     let p = c.usingColorSpace(.sRGB)!, hex = String(format: "#%02X%02X%02X", Int(p.redComponent * 255), Int(p.greenComponent * 255), Int(p.blueComponent * 255))
     return bake("\(n) \(hex)", w) { NSImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="\#(hex)" stroke-width="\#(1.5 * Icons.box / w)" stroke-linecap="round" stroke-linejoin="round">\#(Icons.shapes[n]!)</svg>"#.utf8)) }
   }
+  /// A small status dot, as wide as the text around it is high.
+  static func dot(_ c: NSColor) -> NSImage { let i = NSImage(size: NSSize(width: 8, height: 16), flipped: false) { r in c.setFill(); NSBezierPath(ovalIn: NSRect(x: 1, y: r.midY - 3, width: 6, height: 6)).fill(); return true }; i.cacheMode = .never; return i }
   /// "NOKTO", w points wide, in the middle of a square w points high. The drawing is one file: Resources/brand/wordmark.svg.
   static func wordmark(_ w: CGFloat) -> NSImage? { live(w) { bake("wordmark \(light)", w) { Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/wordmark.svg")) }.map { light ? tint($0, text) : $0 } } } }
   /// Company logos as they come, next to a model's name.
