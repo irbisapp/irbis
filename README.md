@@ -168,7 +168,7 @@ cd nokto/native
 ## Good to know
 
 - **Your files:** starting an agent never touches your branch, index, stash or files.
-- **Commits and pushes:** only a click on your Mac makes one. Agents and the phone cannot use the Commit panel, and Nokto never force-pushes or adds its own name.
+- **Commits and pushes:** Nokto makes one only when you press the button on your Mac, never from the phone. It never force-pushes or adds its own name.
 - **Secrets:** `.env` files, keys and credential files are left out of an agent's copy. If one was ever committed, an agent could still find it in git history.
 - **Old conversations:** Nokto reads them only while the search is open. It keeps no copy and sends nothing.
 - **Updates:** Nokto looks on GitHub every hour. When there is a new version, a white **Update** button appears in the bottom left. Nothing installs until you press it, and only a version signed with Nokto's own key does. You can turn the check off in Settings, Privacy and data.
