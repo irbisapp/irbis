@@ -67,6 +67,8 @@ public final class Tracked {
   }
   /// Ends every process this one started. Blocks until they are gone, so never call it on the main thread.
   public func stop() { scan(Procs.table()); lock.lock(); let f = family; lock.unlock(); Self.end(f, group: pid, mark: mark); Self.all.lock(); Self.live[ObjectIdentifier(self)] = nil; Self.all.unlock() }
+  /// When Nokto quits: a program that was only being asked something must not stay behind.
+  public static func stopAll() { all.lock(); let l = Array(live.values); all.unlock(); let g = DispatchGroup(); for t in l { DispatchQueue.global().async(group: g) { t.stop() } }; _ = g.wait(timeout: .now() + 4) }
   /// After a crash of Nokto itself: ends whatever an earlier run of this card left behind.
   public static func stop(owner: String) { end([:], group: nil, mark: "NOKTO_OWNER=\(owner):") }
 
