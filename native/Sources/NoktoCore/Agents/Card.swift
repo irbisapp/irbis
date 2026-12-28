@@ -44,6 +44,8 @@ public struct Card: Codable, Equatable {
   public var session: String? = nil, port: Int? = nil, createdAt: Double, startedAt: Double? = nil, doneAt: Double? = nil, decidedAt: Double? = nil, redirects: [String] = []
   /// Messages that wait until the agent can take them, and the ids of the last ones it was given, so none is given twice.
   public var outbox: [Message]? = nil, sentIds: [String]? = nil
+  /// Notes you wrote on lines of the change and did not send yet.
+  public var remarks: [Remark]? = nil
 }
 extension Card {
   /// What a card is called in one or two words, and its color.

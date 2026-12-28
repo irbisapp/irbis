@@ -157,16 +157,20 @@ final class Head: Pane {
 /// Everything below the panel's title, in one scrolling column: the head as a view, then change and log lines that are drawn only while you see them.
 final class Page: Rows {
   struct Line {
-    enum Kind { case head, section, step, file, fold, note, text, diff }
+    enum Kind { case head, section, step, file, fold, note, text, diff, remark, write }
     var kind: Kind, text = "", number: Int? = nil, color = T.text, diff: DiffLine? = nil
     /// What a click opens or folds, and whether it is open now.
     var key: String? = nil, open = false, detail = ""
     /// For a step: its icon, and whether the line runs on above and below it.
     var icon: String? = nil, tint = T.dim, up = false, down = false, code = false
+    /// A note you wrote, and the file a line is in.
+    var remark: Remark? = nil, path = ""
   }
-  private(set) var lines: [Line] = []; private var cells: [(line: Int, part: Int)] = [], picked: ClosedRange<Int>?, start = -1, dragged = false, cut: (line: Int, right: Bool, chars: [Character]) = (-1, false, []), laid: CGFloat = 0
+  private(set) var lines: [Line] = []; private(set) var cells: [(line: Int, part: Int)] = [], picked: ClosedRange<Int>?, start = -1, dragged = false, cut: (line: Int, right: Bool, chars: [Character]) = (-1, false, []), laid: CGFloat = 0
   let head: Head; var headH: CGFloat = 0, beside = false, unfold: (Int) -> Void = { _ in }, toggle: (String) -> Void = { _ in }; private let w = ("0" as NSString).size(withAttributes: [.font: T.mono()]).width
-  init(_ h: Head) { head = h; super.init(); addSubview(head); head.isHidden = true; bottom = 12 }
+  /// Notes on lines: `notes` when they can be written here now.
+  var notes = false, write: (Remark) -> Void = { _ in }, drop: (Remark) -> Void = { _ in }; let writer = Writer(); private var onRight = true
+  init(_ h: Head) { head = h; super.init(); addSubview(head); head.isHidden = true; addSubview(writer); writer.isHidden = true; bottom = 12; writer.grown = { [weak self] in self?.flow() } }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }
   private var numbered = false; private var half: CGFloat { (bounds.width / 2).rounded() }
@@ -179,30 +183,51 @@ final class Page: Rows {
     laid = bounds.width; cut.line = -1; cells = []; var h: [CGFloat] = []; cells.reserveCapacity(lines.count)
     for (i, l) in lines.enumerated() {
       func add(_ n: Int, _ v: CGFloat) { for p in 0..<n { cells.append((i, p)); h.append(v) } }
-      switch l.kind { case .head: add(1, headH); case .section: add(1, 52); case .step: add(1, 28); case .file: add(1, 34); case .fold: add(1, 24); case .note: add(1, 22)
+      switch l.kind { case .head: add(1, headH); case .section: add(1, 52); case .step: add(1, 28); case .file: add(1, 34); case .fold: add(1, 24); case .note: add(1, 22); case .remark: add(1, T.size(T.str(l.remark?.text ?? "", T.ui(), T.text, wrap: true), max(40, bounds.width - 116)).height + 22); case .write: add(1, writer.high(max(80, bounds.width - 56)) + 8)
       case .text: let c = room(l).cols; add(max(1, (l.text.count + c - 1) / c), 18)
       case .diff: let c = room(l).cols, n = max(l.diff?.left?.text.count ?? 0, l.diff?.right?.text.count ?? 0); add(max(1, (n + c - 1) / c), 18) }
     }
     set(heights: h); scrolled()
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); if n.width != laid, n.width > 0 { flow() } }
-  override func scrolled() { let on = lines.first?.kind == .head && !cells.isEmpty; head.isHidden = !on || rect(0).maxY < 0; if on { let r = rect(0); if head.frame != r { head.frame = r } } }
+  override func scrolled() { let on = lines.first?.kind == .head && !cells.isEmpty; head.isHidden = !on || rect(0).maxY < 0; if on { let r = rect(0); if head.frame != r { head.frame = r } }
+    if let n = lines.firstIndex(where: { $0.kind == .write }), let i = cells.firstIndex(where: { $0.line == n }) { let r = rect(i); writer.frame = NSRect(x: 40, y: r.minY + 2, width: max(80, r.width - 56), height: r.height - 8); writer.isHidden = false } else if !writer.isHidden { writer.isHidden = true } }
+  /// Shows the place where you write.
+  func toWriter() { if let n = lines.firstIndex(where: { $0.kind == .write }), let i = cells.firstIndex(where: { $0.line == n }) { reveal(i) } }
   private func piece(_ i: Int, _ s: String, _ p: Int, _ cols: Int, right: Bool) -> String {
     if cut.line != i || cut.right != right { cut = (i, right, Array(s)) }; let a = min(cut.chars.count, p * cols), b = min(cut.chars.count, a + cols); return String(cut.chars[a..<b])
   }
-  override func can(_ i: Int) -> Bool { let l = lines[cells[i].line]; return l.key != nil || l.kind == .fold && l.diff?.fold != nil }
-  override func open(_ i: Int) { guard !dragged else { return }; let l = lines[cells[i].line]; if let k = l.key { toggle(k) } else if let f = l.diff?.fold { unfold(f) } }
-  override func back(_ i: Int, _ r: NSRect) { if can(i), i == over { T.white(0.06).setFill(); (lines[cells[i].line].kind == .section ? NSRect(x: 8, y: r.minY + 15, width: r.width - 16, height: 32) : r.insetBy(dx: 8, dy: 1)).round(6).fill() } }
+  override func can(_ i: Int) -> Bool { let l = lines[cells[i].line]; return l.key != nil || l.kind == .fold && l.diff?.fold != nil || l.kind == .remark && notes || about(l, right: true) != nil || about(l, right: false) != nil }
+  /// What a note on this line would be about. Side by side, the half with the mouse decides.
+  private func about(_ l: Line, right: Bool) -> Remark? {
+    guard notes, l.kind == .diff, !l.path.isEmpty, let d = l.diff, let s = beside && !right ? d.left : d.right ?? (beside ? nil : d.left) else { return nil }
+    if beside, !right, s.kind == .same { return d.right.flatMap { r in r.number.map { Remark(path: l.path, line: $0, code: r.text) } } }; return s.number.map { Remark(path: l.path, line: $0, old: s.kind == .del, code: s.text) }
+  }
+  #if NOKTO_DRIVER
+  /// The row of a line, and where its number stands.
+  func spot(_ path: String, _ n: Int, old: Bool) -> (Int, CGFloat)? { cells.firstIndex { let l = lines[$0.line], d = l.diff; return $0.part == 0 && l.kind == .diff && l.path == path && (old ? d?.left?.kind == .del && d?.left?.number == n : d?.right?.number == n) }.map { ($0, beside && !old ? half + 20 : 28) } }
+  #endif
+  private func inHalf(_ e: NSEvent) -> Bool { !beside || convert(e.locationInWindow, from: nil).x >= half }
+  /// A click on the number of a line writes a note. The rest of the line is for selecting.
+  private func onNumber(_ e: NSEvent) -> Bool { let x = convert(e.locationInWindow, from: nil).x; return beside ? x.truncatingRemainder(dividingBy: half) < 48 : x < 62 }
+  override func mouseMoved(with e: NSEvent) { let r = inHalf(e); if r != onRight { onRight = r; needsDisplay = true }; super.mouseMoved(with: e) }
+  override func mouseUp(with e: NSEvent) {
+    let i = row(e); if i >= 0 { let l = lines[cells[i].line]; onRight = inHalf(e); if l.kind == .diff, !onNumber(e) { return }; if l.kind == .remark, notes, !dragged, let r = l.remark, convert(e.locationInWindow, from: nil).x > bounds.width - 44 { return drop(r) } }; super.mouseUp(with: e)
+  }
+  override func open(_ i: Int) { guard !dragged else { return }; let l = lines[cells[i].line]; if let r = l.kind == .remark ? l.remark : about(l, right: onRight) ?? about(l, right: !onRight) { write(r) } else if let k = l.key { toggle(k) } else if let f = l.diff?.fold { unfold(f) } }
+  override func back(_ i: Int, _ r: NSRect) { if can(i), i == over, ![.diff, .remark].contains(lines[cells[i].line].kind) { T.white(0.06).setFill(); (lines[cells[i].line].kind == .section ? NSRect(x: 8, y: r.minY + 15, width: r.width - 16, height: 32) : r.insetBy(dx: 8, dy: 1)).round(6).fill() } }
   private func words(_ i: Int) -> String {
-    let (n, p) = cells[i], l = lines[n]; guard l.kind == .diff, let d = l.diff else { return l.kind == .head ? "" : l.kind == .fold ? "\(d(l)) unchanged lines" : l.kind == .text ? piece(n, l.text, p, room(l).cols, right: false) : l.text }
+    let (n, p) = cells[i], l = lines[n]; if l.kind == .remark { return l.remark?.text ?? "" }; guard l.kind == .diff, let d = l.diff else { return l.kind == .head || l.kind == .write ? "" : l.kind == .fold ? "\(d(l)) unchanged lines" : l.kind == .text ? piece(n, l.text, p, room(l).cols, right: false) : l.text }
     let c = room(l).cols; return [d.left.map { piece(n, $0.text, p, c, right: false) }, d.right.map { piece(n, $0.text, p, c, right: true) }].compactMap { $0 }.joined(separator: beside ? "\t" : "")
     func d(_ l: Line) -> Int { l.diff?.hidden ?? 0 }
   }
-  override func label(_ i: Int) -> String { let l = lines[cells[i].line]; if l.key != nil { return [l.text, l.detail, l.open ? "open" : "closed"].filter { !$0.isEmpty }.joined(separator: ", ") }; guard l.kind == .diff, let d = l.diff else { return words(i) }; if beside { return words(i) }; let k = (d.right ?? d.left)!.kind; return (k == .add ? "Added: " : k == .del ? "Removed: " : "") + words(i) }
+  override func label(_ i: Int) -> String { let l = lines[cells[i].line]; if l.kind == .remark { return "Your note on line \(l.remark?.line ?? 0): \(l.remark?.text ?? "")" }; if l.key != nil { return [l.text, l.detail, l.open ? "open" : "closed"].filter { !$0.isEmpty }.joined(separator: ", ") }; guard l.kind == .diff, let d = l.diff else { return words(i) }; if beside { return words(i) }; let k = (d.right ?? d.left)!.kind; return (k == .add ? "Added: " : k == .del ? "Removed: " : "") + words(i) }
   override func drawRow(_ i: Int, _ r: NSRect) {
     let (n, p) = cells[i], l = lines[n]; if picked?.contains(i) == true { T.rgb(0x3A4A66).setFill(); r.fill() }
     switch l.kind {
-    case .head: return
+    case .head, .write: return
+    case .remark:
+      let b = NSRect(x: 40, y: r.minY + 2, width: r.width - 56, height: r.height - 8); T.white(i == over && notes ? 0.12 : 0.07).setFill(); b.round(8).fill(); T.icon("message-square", T.dim, 14)?.at(b.minX + 10, b.minY + 10); T.draw(T.str(l.text, T.ui(), T.text, wrap: true), NSRect(x: b.minX + 32, y: b.minY + 7, width: max(40, b.width - 60), height: b.height - 14)); if i == over, notes { T.icon("x", T.dim, 14)?.at(b.maxX - 22, b.minY + 10) }
     case .section:
       T.border.setFill(); NSRect(x: 16, y: r.minY + 8, width: r.width - 32, height: 1).fill(); let t = T.str(l.text, T.ui(13, medium: true), T.text), tw = t.size().width.rounded(.up) + 1; T.draw(t, NSRect(x: 16, y: r.minY + 21, width: tw, height: 20))
       T.draw(T.str(l.detail, T.ui(12), T.dim), NSRect(x: 24 + tw, y: r.minY + 21, width: max(0, r.width - tw - 60), height: 20)); T.icon(l.open ? "chevron-down" : "chevron-right", T.quiet, 12)?.at(r.width - 26, r.minY + 25)
@@ -219,7 +244,9 @@ final class Page: Rows {
     case .text: let (x, cols) = room(l); if l.down { T.white(0.14).setFill(); NSRect(x: 22.5, y: r.minY, width: 1, height: r.height).fill() }; if p == 0, let k = l.number { number(k, 44, r.minY) }; T.draw(T.str(piece(n, l.text, p, cols, right: false), T.mono(), l.color, line: 18), NSRect(x: x, y: r.minY, width: r.width - x, height: 18))
     case .diff:
       guard let d = l.diff else { return }; let sel = picked?.contains(i) == true
-      if beside { side(n, p, d.left, NSRect(x: 0, y: r.minY, width: half - 1, height: r.height), right: false, sel); side(n, p, d.right, NSRect(x: half + 1, y: r.minY, width: r.width - half - 1, height: r.height), right: true, sel) } else if let s = d.right ?? d.left { side(n, p, s, r, right: d.right != nil, sel) } }
+      if beside { side(n, p, d.left, NSRect(x: 0, y: r.minY, width: half - 1, height: r.height), right: false, sel); side(n, p, d.right, NSRect(x: half + 1, y: r.minY, width: r.width - half - 1, height: r.height), right: true, sel) } else if let s = d.right ?? d.left { side(n, p, s, r, right: d.right != nil, sel) }
+      // The number becomes a plus under the mouse.
+      if i == over, picked == nil, about(l, right: onRight) != nil { let b = NSRect(x: beside ? (onRight ? half + 1 : 0) + 17 : 26, y: r.minY, width: 18, height: 18); T.text.setFill(); b.round(5).fill(); T.icon("plus", T.paper, 14)?.at(b.minX + 2, b.minY + 2) } }
   }
   private func number(_ k: Int, _ to: CGFloat, _ y: CGFloat) { let s = T.str("\(k)", T.mono(11), T.quiet, line: 18), x = s.size().width; T.draw(s, NSRect(x: to - x, y: y, width: x + 2, height: 18)) }
   private func side(_ n: Int, _ p: Int, _ s: DiffLine.Side?, _ r: NSRect, right: Bool, _ sel: Bool) {
@@ -242,6 +269,8 @@ final class Details: Pane {
   enum What: Equatable { case agent(String), file(String), change(String), check(String), proof(String); var card: String? { switch self { case .agent(let c), .check(let c), .proof(let c): return c; default: return nil } }; var path: String? { switch self { case .file(let p), .change(let p): return p; default: return nil } } }
   private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page, head: Head; private let store: Store, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
   private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], steps: [LogStep] = [], folds: [String: Bool] = [:], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
+  /// The note you are writing, and those on your own files. The agents in your terminals can get them, or a new one.
+  private var writing: Remark?, loose: (project: String, list: [Remark])?; var visitors: () -> [AgentList.Visitor] = { [] }, hand: (String, String) -> Bool = { _, _ in false }, begin: (String) async -> Bool = { _ in false }
   var close: () -> Void = {}, toast: (String, Bool) -> Void = { _, _ in }, go: (What) -> Void = { _ in }, decided: (String) -> Void = { _ in }, tryIt: (String, Bool) -> Void = { _, _ in }, wide: () -> Void = {}
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close details") { [weak self] in self?.close() }
   private lazy var back = Button("", .ghost, picture: T.icon("chevron-left", T.dim), label: "Back to the agent") { [weak self] in self?.leave() }
@@ -254,6 +283,7 @@ final class Details: Pane {
   init(_ m: Manager) {
     manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, talk, foot, x, back, view, chat, clock].forEach(addSubview); chat.toolTip = "Show the chat"; talk.result = { [weak self] in self?.toggleTalk() }; talk.post = { [weak self] t in guard let self, let id = c?.id else { return }; Task { @MainActor in do { try await m.send(id, t) } catch { self.toast("\(error)", true) } } }; talk.now = { [weak self] in guard let self, let id = c?.id else { return }; do { try m.sendHeld(id) } catch { toast("\(error)", true) } }; foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }; page.toggle = { [weak self] in self?.fold($0) }
     head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
+    page.write = { [weak self] in self?.write($0) }; page.drop = { [weak self] r in var r = r; r.text = ""; self?.put(r) }; page.writer.cancel = { [weak self] in self?.stopWriting() }; page.writer.done = { [weak self] t in guard let self, var r = writing else { return }; r.text = t; if put(r) { stopWriting() } }
   }
   required init?(coder: NSCoder) { fatalError() }
   /// Escape: from an output back to its agent, and from there out.
@@ -263,7 +293,7 @@ final class Details: Pane {
   // ---- what it shows ----
 
   func show(_ w: What, _ p: Project?) {
-    let same = w == what; if !same { stopRedirect(); sure = false; turn += 1; diffs = []; opened = []; steps = []; raw = []; folds = [:]; body = []; loaded = nil; note = "Loading"; store.watchLog(nil) }; what = w; project = p; c = w.card.flatMap(manager.card)
+    let same = w == what; if !same { stopRedirect(); writing = nil; sure = false; turn += 1; diffs = []; opened = []; steps = []; raw = []; folds = [:]; body = []; loaded = nil; note = "Loading"; store.watchLog(nil) }; what = w; project = p; c = w.card.flatMap(manager.card)
     let t = turn
     func read(_ empty: String, _ f: @escaping () throws -> (String, String?), diff: Bool) {
       DispatchQueue.global(qos: .userInitiated).async { let r = Result { try f() }, text = (try? r.get()).flatMap { $0.1 == nil ? $0.0 : nil } ?? "", d = diff ? DiffRow.rows(text) : [], l = diff ? [] : Self.numbered(text)
@@ -291,10 +321,47 @@ final class Details: Pane {
       DispatchQueue.main.asyncAfter(deadline: .now() + (first ? 0 : 0.2)) { self.reading = false; guard self.turn == t else { self.again = false; if case .agent(let n)? = self.what { self.log(n) }; return }; let low = self.page.offset > 0 && self.page.atEnd; self.steps = l; self.raw = raw; self.draw(); if low { self.page.toEnd() }; if self.again { self.again = false; self.log(id) } } }
   }
   private func draw() {
-    var l: [Page.Line] = []; let d = Diff.lines(diffs, beside: page.beside, open: opened).map { d -> Page.Line in switch d.kind { case .file: return .init(kind: .file, text: d.text, diff: d); case .note: return .init(kind: .note, text: d.text); case .fold: return .init(kind: .fold, diff: d); case .line: return .init(kind: .diff, diff: d) } }
-    if case .agent? = what { l.append(.init(kind: .head)); l += changes(d); l += activity() } else { l = d + body }
+    var l: [Page.Line] = []; let d = Diff.lines(diffs, beside: page.beside, open: opened).map { d -> Page.Line in switch d.kind { case .file: return .init(kind: .file, text: d.text, diff: d); case .note: return .init(kind: .note, text: d.text); case .fold: return .init(kind: .fold, diff: d); case .line: return .init(kind: .diff, diff: d) } }, noted = withNotes(d)
+    page.notes = takes
+    if case .agent? = what { l.append(.init(kind: .head)); l += changes(noted); l += activity() } else { l = noted + body }
     let at = page.offset; page.put(l); page.scroll(to: at); view.isHidden = diffs.isEmpty || talks; if talks, let c { talk.show(c, ChatLine.of(c, raw)) }; needsDisplay = true
   }
+  // ---- notes on lines ----
+
+  private var takes: Bool { switch what { case .agent: return c?.takesNotes == true; case .change: return project != nil; default: return false } }
+  /// The notes that belong to what you see. Those on your own files are kept per project.
+  private var notes: [Remark] {
+    switch what { case .agent: return c?.takesNotes == true ? c?.remarks ?? [] : []
+    case .change: guard let p = project?.path else { return [] }; if loose?.project != p { loose = (p, store.remarks(p)) }; return loose?.list ?? []
+    default: return [] }
+  }
+  private func write(_ r: Remark) { guard takes, !waiting else { return }; let r = notes.first { $0.at(r) } ?? r; writing = r; draw(); page.writer.begin(r.text); page.toWriter() }
+  private func stopWriting() { guard writing != nil else { return }; writing = nil; window?.makeFirstResponder(page); draw() }
+  @discardableResult private func put(_ r: Remark) -> Bool {
+    switch what { case .agent(let id): do { try manager.remark(id, r) } catch { toast("\(error)", true); return false }
+    case .change: guard let p = project?.path else { return false }; let l = Remark.put(r, in: notes); loose = (p, l); store.save(l, p); layOut()
+    default: return false }; return true
+  }
+  /// Each note under its line. One whose line is folded away stands at the top of its file.
+  private func withNotes(_ d: [Page.Line]) -> [Page.Line] {
+    guard takes else { return d }; let all = notes; var out: [Page.Line] = [], path = "", left = all, top = 0; out.reserveCapacity(d.count + all.count + 1)
+    let row = { (r: Remark) -> Page.Line in r.id == self.writing?.id ? .init(kind: .write, remark: self.writing) : .init(kind: .remark, text: r.text, remark: r) }; func close() { let l = left.filter { $0.path == path }; if !l.isEmpty { out.insert(contentsOf: l.map(row), at: top); left.removeAll { $0.path == path } } }
+    for var x in d {
+      if x.kind == .file { close(); path = x.text; top = out.count + 1 }; x.path = path; out.append(x); guard x.kind == .diff, let l = x.diff else { continue }
+      let on = { (r: Remark) in r.path == path && (r.old ? l.left?.kind == .del && l.left?.number == r.line : l.right?.number == r.line) }
+      for r in left where on(r) { out.append(row(r)) }; left.removeAll(where: on); if let w = writing, on(w), !all.contains(where: { $0.id == w.id }) { out.append(.init(kind: .write, remark: w)) }
+    }; close(); return out
+  }
+  private func sendNotes() -> [Button] {
+    let l = notes, n = l.count == 1 ? "1 note" : "\(l.count) notes"; guard !l.isEmpty else { return [] }
+    if case .agent(let id)? = what { let m = manager; return [Button("Send \(n)", .main) { [unowned self] in act { [unowned self] in stopWriting(); try m.sendRemarks(id); decided(id) } }] }
+    guard let p = project?.path else { return [] }; let who = visitors(), text = Remark.message(l, code: true), sent = { [weak self] in self?.loose = (p, []); self?.store.save([], p); self?.stopWriting(); self?.layOut() }
+    let give = { [weak self] (v: AgentList.Visitor) in guard let self else { return }; if hand(v.id, text) { sent(); toast("Your notes are in \(v.tool). Press Return there to send them.", false) } else { toast("\(v.tool) is not open anymore.", true) } }
+    let new = Button("Start an agent with them", who.isEmpty ? .main : .plain) { [unowned self] in act { [unowned self] in if await begin(text) { sent() } } }; if who.isEmpty { return [Button("Give \(n) to a new agent", .main, go: new.go)] }
+    if who.count == 1 { return [Button("Send \(n) to \(who[0].tool)", .main) { give(who[0]) }, new] }
+    return [Button("Send \(n) to", .main) { [unowned self] in let m = NSMenu(); for v in who { m.addItem(Choose(v.name == v.tool ? v.tool : "\(v.tool), \(v.name)") { give(v) }) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }, new]
+  }
+
   private var talks: Bool { if talking, case .agent? = what, c != nil { return true }; return false }
   private func fold(_ k: String) { folds[k] = !(folds[k] ?? usual(k)); draw() }
   /// Open without asking: the changes while they are small, and the activity while there is no result yet.
@@ -318,7 +385,7 @@ final class Details: Pane {
     return l
   }
   /// The agent changed. Only its own panel cares.
-  func update(_ n: Card) { guard what?.card == n.id else { return }; if n.state != c?.state { sure = false }; if case .agent? = what { c = n; clock.card = n; change(); layOut() } }
+  func update(_ n: Card) { guard what?.card == n.id else { return }; if n.state != c?.state { sure = false; if !n.takesNotes { writing = nil } }; if case .agent? = what { c = n; clock.card = n; change(); layOut() } }
   func stop() { turn += 1; what = nil; c = nil; clock.card = nil; diffs = []; steps = []; body = []; stopRedirect(); store.watchLog(nil); page.put([]) }
   private func flip() { page.beside.toggle(); store.settings.beside = page.beside; look(); if page.beside { wide() }; draw() }
   private func look() { let b = page.beside; view.picture = T.icon(b ? "rows-2" : "columns-2", T.dim); let s = b ? "Show changes inline" : "Show changes side by side"; view.setAccessibilityLabel(s); view.toolTip = s; view.needsDisplay = true }
@@ -333,7 +400,7 @@ final class Details: Pane {
       head.waiting = waiting; page.headH = head.build(c, w); buttons = actions(c); f = 52; var bx: CGFloat = 12, y: CGFloat = redirect == nil ? 12 : 52; if buttons.first?.look != .main { bx = 6 }
       let edge = bx; for b in buttons { let s = b.wanted; if bx > edge, bx + s.width > w - 8 { bx = edge; y += 32; f += 32 }; b.frame = NSRect(x: bx, y: y, width: min(s.width, w - 16), height: 28); b.enabled = !waiting; foot.addSubview(b); bx += s.width + 4 }; if redirect != nil { f += 40 }
       let tw = T.str(c.look.1, T.ui(13, medium: true), T.text).size().width; clock.frame = NSRect(x: 44 + tw, y: 10, width: max(0, w - 148 - tw), height: 20)
-    } else { page.headH = 0 }
+    } else { page.headH = 0; if case .change? = what, !notes.isEmpty { buttons = sendNotes(); f = 52; var bx: CGFloat = 12, y: CGFloat = 12; for b in buttons { let s = b.wanted; if bx > 12, bx + s.width > w - 8 { bx = 12; y += 32; f += 32 }; b.frame = NSRect(x: bx, y: y, width: min(s.width, w - 24), height: 28); b.enabled = !waiting; foot.addSubview(b); bx += s.width + 4 } } }
     foot.isHidden = f == 0; foot.fill = T.white(0.04); foot.frame = NSRect(x: 0, y: H - f, width: w, height: f); box.isHidden = redirect == nil; box.frame = NSRect(x: 12, y: 12, width: w - 24, height: 32); redirect?.frame = NSRect(x: 20, y: 19, width: w - 40, height: 18); page.frame = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40 - f)); page.isHidden = talks; talk.isHidden = !talks; talk.frame = page.frame; draw()
   }
   override func setFrameSize(_ n: NSSize) { let old = bounds.size; super.setFrameSize(n); if n != old { layOut() } }
@@ -350,6 +417,10 @@ final class Details: Pane {
   /// Only for projects with a web server.
   private func seeing(_ c: Card) -> [Button] { guard let s = manager.canTry(c) else { return [] }; let a = Button("Try it") { [unowned self] in tryIt(c.id, false) }, b = Button("Compare") { [unowned self] in tryIt(c.id, true) }; a.toolTip = "Opens this agent's version in Nokto. Runs: \(s)"; b.toolTip = "Shows it next to yours. Runs: \(s)"; return [a, b] }
   private func actions(_ c: Card) -> [Button] {
+    // Notes that wait come first. Sending them is what the notes are for, so Keep steps back.
+    let l = decide(c); guard !notes.isEmpty else { return l }; l.forEach { if $0.look == .main { $0.look = .plain } }; return sendNotes() + l
+  }
+  private func decide(_ c: Card) -> [Button] {
     let m = manager, id = c.id, again = Button("Redirect") { [unowned self] in toggleRedirect() }
     let toss = Button(sure ? "Really toss?" : "Toss") { [unowned self] in if sure { act { [unowned self] in try await m.toss(id); decided(id) } } else { sure = true; layOut(); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if let self, sure { sure = false; layOut() } } } }
     switch c.state {

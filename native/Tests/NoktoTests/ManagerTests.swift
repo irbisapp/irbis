@@ -24,6 +24,14 @@ import XCTest
     XCTAssertTrue(prompts.contains("saw the same error, exit code 1")); XCTAssertTrue(prompts.contains("Full output, if you need more:")); XCTAssertEqual(c.model.name, "Claude Test 1"); XCTAssertEqual(c.usage?.output, 80); m.store.flush(); XCTAssertTrue(m.store.readLog(id).contains { $0.text.contains("Nokto is running again") })
     let r = try await m.keep(id); XCTAssertNil(r); XCTAssertTrue(file("app.js")!.contains("return \"hi\"")); XCTAssertEqual(try Git.text(dir, ["diff", "--cached", "--name-only"]), "", "Keep never stages"); try await m.undo(id); XCTAssertEqual(file("app.js"), Self.buggy["app.js"])
   }
+  func testNotesGoToTheAgentWithTheLineTheyAreAbout() async throws {
+    try open(); let id = try await ask("Change it [sub app.js user.name=>1]"); try await until(id, .done); let n = { (t: String) in Remark(path: "app.js", line: 4, text: t, code: "  return 1") }
+    try m.remark(id, n("Return the name [sub app.js 1=>user.name]")); m.store.flush(); XCTAssertEqual(m.store.cards().first?.card.remarks?.count, 1, "they are still there after quitting")
+    try m.sendRemarks(id); XCTAssertNil(m.card(id)?.remarks); XCTAssertThrowsError(try m.remark(id, n("late")), "it works already"); let c = try await until(id, .done); XCTAssertEqual(c.redirects.last, "app.js:4  Return the name [sub app.js 1=>user.name]")
+    XCTAssertTrue(prompts.contains("1. app.js, line 4\n   Return the name")); XCTAssertTrue(prompts.contains("app.js, line 4:\n  return 1")); XCTAssertThrowsError(try m.sendRemarks(id))
+    // A message takes what waits along, and Undo leaves nothing behind that no longer fits.
+    try m.remark(id, n("And a comment")); try m.redirect(id, "Shorter please"); try await until(id, .done); XCTAssertTrue(prompts.contains("Shorter please\n\nMy notes on the change.")); XCTAssertNil(m.card(id)?.remarks); XCTAssertEqual(m.card(id)?.redirects.last, "Shorter please\napp.js:4  And a comment")
+  }
   func testStillBrokenThenPartlyThenFixedByRedirect() async throws {
     try open(); let id = try await ask("Fix it [write other.txt x]", [error("node app.js", boom)]); var c = try await until(id, .done); XCTAssertEqual(c.proof?.state, .broken)
     try m.redirect(id, "Again [sub app.js user.name=>nope]"); c = try await until(id, .done); XCTAssertEqual(c.proof?.state, .partly); try m.redirect(id, "Again [sub app.js nope=>1]"); c = try await until(id, .done); XCTAssertEqual(c.proof?.state, .fixed)

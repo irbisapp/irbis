@@ -452,9 +452,11 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   /// The same, with something you pointed at in this agent's own version.
   func context(_ id: String, _ items: [Item]) async throws -> String { let dir = store.folder(id), i = try await background { try Self.tidy(items, dir) }; return Prompt.context(i) }
   public func redirect(_ id: String, _ message: String, _ items: [Item]) async throws { let dir = store.folder(id), i = try await background { try Self.tidy(items, dir) }; try redirect(id, message, more: Prompt.context(i)) }
+  /// Notes that wait on the change go with every message, because its lines are others after it.
   public func redirect(_ id: String, _ message: String, more: String = "") throws {
     let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .failed else { throw Problem("Wait for this agent to finish first.") }
-    a.own.message = more.isEmpty ? message : message + "\n\n" + more; if a.own.said == nil { a.own.said = [message] }; a.own.resume = a.card.session; self.more(a); set(a) { $0.redirects.append(Secrets.redact(message)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
+    let l = a.card.remarks ?? [], mine = Remark.said(l), full = { (p: [String]) in p.filter { !$0.isEmpty } }, said = full([message, mine]).joined(separator: "\n")
+    a.own.message = full([message, l.isEmpty ? "" : Remark.message(l, code: false), l.isEmpty ? "" : Prompt.context([Remark.item(l)]), more]).joined(separator: "\n\n"); if let s = a.own.said { a.own.said = full(s + [mine]) } else { a.own.said = [said] }; a.own.resume = a.card.session; self.more(a); set(a) { $0.remarks = nil; $0.redirects.append(Secrets.redact(said)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
   }
   public func resume(_ id: String) throws { let a = try must(id); guard !a.busy, let s = a.card.session else { return }; a.own.message = "You were interrupted. Continue the task from where you stopped."; a.own.resume = s; queue(a); pump() }
   /// Starts over from your current files.
@@ -462,7 +464,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let a = try must(id), own = a.own, home = store.worktrees, dir = store.folder(id); guard !a.busy, a.card.state == .failed else { return }; a.busy = true
     // Cleared before the queue moves on. Clearing it on the way out would mark the new run as not running.
     do { try await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); for f in ["change.patch", "change.diff"] where Disk.exists(dir + "/" + f) { try FileManager.default.removeItem(atPath: dir + "/" + f) } } } catch { a.busy = false; throw error }
-    a.busy = false; a.own.base = nil; a.own.result = nil; a.own.message = nil; a.own.resume = nil; more(a); set(a) { $0.files = []; $0.proof = nil; $0.visual = nil; $0.session = nil; $0.checks = CheckResult(); $0.summary = nil }; queue(a); pump()
+    a.busy = false; a.own.base = nil; a.own.result = nil; a.own.message = nil; a.own.resume = nil; more(a); set(a) { $0.files = []; $0.proof = nil; $0.visual = nil; $0.session = nil; $0.checks = CheckResult(); $0.summary = nil; $0.remarks = nil }; queue(a); pump()
   }
   /// A second agent fits the change onto the files as they are now.
   public func resolve(_ id: String) async throws -> Card {

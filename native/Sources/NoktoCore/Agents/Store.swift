@@ -69,6 +69,7 @@ public final class Store {
   // ---- terminal tabs, one file per project ----
 
   private func tabFile(_ project: String) -> String { home + "/tabs/" + SHA256.hash(data: Data(project.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".json" }
+  func noteFile(_ project: String) -> String { tabFile(project).replacingOccurrences(of: home + "/tabs/", with: home + "/notes/") }
   public func tabs(_ project: String) -> Tabs? { disk.sync {}; let t: Tabs? = Self.load(tabFile(project)); return t?.sound == true ? t : nil }
   public func save(_ t: Tabs, _ project: String) { write(t, tabFile(project)) }
 

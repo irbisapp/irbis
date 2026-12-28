@@ -113,6 +113,8 @@ import NoktoCore
   /// Agents you started yourself, in the order of the tabs.
   var guested: () -> Void = {}
   func guests(_ p: String? = nil) -> [AgentList.Visitor] { let l = tabs(p ?? project)?.list ?? [], named = l.reduce(into: [String: String]()) { if let n = $1.name, $1.root.leaves.count == 1 { $0[$1.root.leaves[0].id] = n } }; return l.flatMap(\.root.leaves).compactMap { l in terms[l.id].flatMap { v in v.guest.map { AgentList.Visitor(id: l.id, name: named[l.id] ?? v.topic, tool: $0.name, logo: $0.logo, since: $0.since, working: v.pulse.working) } } } }
+  /// Puts words into what an agent in a terminal has to type in, and goes there. You press Return yourself.
+  func hand(_ id: String, _ t: String) -> Bool { guard let v = terms[id], v.guest != nil else { return false }; visit(id); v.session.paste(v.session.pasteIsSafe(t) ? t : t.components(separatedBy: .newlines).joined(separator: " ")); v.window?.makeFirstResponder(v); return true }
   /// Brings a terminal to the front.
   func visit(_ id: String) { guard let i = tabs.at(id) else { return }; tabs.active = tabs.list[i].id; tabs.pane = id; show() }
   /// How the last command went before, from the history.
