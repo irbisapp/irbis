@@ -18,6 +18,7 @@ extension Shell {
     case .pull(let l):
       guard let p = following.pulls.first(where: { $0.link == l }) else { return Feed(title: "Pull request", tone: T.gray, body: [], note: "It is not open anymore.", buttons: [("See on GitHub", false, { [unowned self] in deck.outside(l) })]) }
       let n = told[l]?.news; var b = [Page.Line(kind: .note, text: p.title, color: T.text), .init(kind: .note, text: "\(p.repo), from \(p.branch)")]; if b[0].color == T.text { b[0] = Page.Line(kind: .step, text: p.title, icon: "git-pull-request") }
+      let chase = chasing(p); if let c = chase { b += c.body }
       if p.conflicts { b.append(.init(kind: .step, text: "It changes the same lines as the main branch", color: T.orange, icon: "git-branch", tint: T.orange)); b.append(.init(kind: .note, text: "Switch to \(p.branch) and pull the main branch into it.")) }
       if let n {
         if !n.checks.isEmpty { let bad = n.checks.filter { $0.state == .failed }.count; b.append(.init(kind: .section, text: "Checks", open: true, detail: bad > 0 ? "\(bad) failed" : n.checks.count == 1 ? "1" : "\(n.checks.count)")); b += n.checks.map { c in .init(kind: .step, text: c.name, key: c.link, detail: c.state == .failed ? "Failed" : c.state == .waiting ? "Running" : c.state == .none ? "Skipped" : "", icon: c.state == .passed ? "check" : c.state == .failed ? "x" : c.state == .waiting ? "flask-conical" : "minus", tint: c.state == .passed ? T.green : c.state == .failed ? T.red : c.state == .waiting ? T.blue : T.gray) } }
@@ -25,7 +26,7 @@ extension Shell {
         if n.checks.isEmpty, n.words.isEmpty { b.append(.init(kind: .note, text: "No checks and no comments yet.")) }
       }
       let see = ("See on GitHub", false, { [unowned self] in deck.outside(l) } as () -> Void), work = n.map { n in n.checks.contains { $0.state == .failed } || n.words.contains { $0.path != nil || $0.asks } } ?? false, mine = following.home(p) != nil
-      return Feed(title: "#\(p.number)  \(p.status.word)", tone: Self.ink(p.status.tone), body: b, note: n == nil ? "Asking GitHub" : "", buttons: work && mine ? [("Ask an agent to fix it", true, { [unowned self] in mend(p) }), see] : [see])
+      return Feed(title: "#\(p.number)  \(p.status.word)", tone: Self.ink(p.status.tone), body: b, note: n == nil ? "Asking GitHub" : "", buttons: arming == l && chase != nil || base.chaser.of(l)?.on == true ? chase!.buttons + (arming == l ? [] : [see]) : (work && mine ? [("Ask an agent to fix it", true, { [unowned self] in mend(p) })] : []) + (mine && !p.conflicts && [.failed, .waiting].contains(p.checks) && usual != nil ? [("Keep going until green", false, { [unowned self] in arming = l; details.fed() })] : []) + [see])
     case .issue(let n):
       guard let i = issues.first(where: { $0.number == n }) else { return nil }
       var b = [Page.Line(kind: .step, text: i.title, icon: "circle-dot"), .init(kind: .note, text: "\(i.repo), by \(i.who)" + (i.labels.isEmpty ? "" : ". " + i.labels.prefix(5).joined(separator: ", ")))]; if !i.body.isEmpty { b.append(.init(kind: .remark, text: i.body, remark: Remark(path: "", line: 0, text: i.body))) }
@@ -45,14 +46,24 @@ extension Shell {
   }
   /// An agent on the branch of the pull request, with what the failed checks printed and what the reviewers wrote.
   private func mend(_ p: Pull) {
-    guard let n = told[p.link]?.news, let h = URL(string: p.link)?.host?.lowercased(), let at = following.home(p) else { return }; let bad = n.checks.filter { $0.state == .failed }, words = n.words.filter { $0.path != nil || $0.asks }; say("Getting what the checks printed")
+    guard let n = told[p.link]?.news, let at = following.home(p) else { return }; say("Getting what the checks printed")
     send { [unowned self] m in
-      let logs = await Task.detached(priority: .userInitiated) { bad.prefix(4).map { c in (c, c.job.flatMap { GitHub.log(at.dir, host: h, repo: p.repo, job: $0) }) } }.value; hush()
-      var items = logs.map { c, l in Item(kind: .text, label: c.name, text: "The check \"\(c.name)\" failed on GitHub.\n\n\(l ?? "What it printed is not available. Find out from the project how to run it.")") }
-      items += words.prefix(30).map { w in Item(kind: .text, label: w.who, text: "A comment of the reviewer \(w.who)" + (w.path.map { " on \($0)" + (w.line.map { ", line \($0)" } ?? "") } ?? "") + ":\n\n" + ([w.text] + w.replies).joined(separator: "\n\n")) }
-      let todo = [bad.isEmpty ? nil : bad.count == 1 ? "make the failed check \(bad[0].name) pass" : "make the \(bad.count) failed checks pass", words.isEmpty ? nil : "do what the open comments of the reviewers ask for where they are right"].compactMap { $0 }.joined(separator: ", and ")
-      return try await manager.start(project: at.dir, request: "Fix pull request #\(p.number): \(todo)", items: items, model: m, onto: Onto(link: p.link, number: p.number, remote: at.remote, branch: p.branch, head: p.head))
+      let t = await Task.detached(priority: .userInitiated) { GitHub.task(p, n, dir: at.dir, words: true) }.value; hush()
+      return try await manager.start(project: at.dir, request: t.request, items: t.items, model: m, onto: Onto(link: p.link, number: p.number, remote: at.remote, branch: p.branch, head: p.head))
     }
+  }
+  /// Handing one over: what will happen, before it does.
+  private func chasing(_ p: Pull) -> (body: [Page.Line], buttons: [(name: String, main: Bool, go: () -> Void)])? {
+    let c = base.chaser.of(p.link), l = p.link
+    if arming == l, c?.on != true {
+      guard let m = usual else { return nil }; let n = Budget.name(max(1_000_000, store.settings.budget)), go = { [unowned self] (k: Int) in arming = nil; base.chaser.start(p, model: m, tries: k); base.allowNews() }
+      return ([.init(kind: .section, text: "Keep going until green", open: true), .init(kind: .step, text: "\(m.name) fixes what the checks complain about", icon: "wrench"), .init(kind: .step, text: "Nokto pushes each fix to \(p.branch) without asking you", icon: "git-pull-request"), .init(kind: .step, text: "It waits for the checks, and tries again if they fail", icon: "repeat"), .init(kind: .note, text: "It stops after your number of tries, or \(n) tokens."), .init(kind: .note, text: "It never merges, and never pushes changes to the checks."), .init(kind: .note, text: "Reviewers' comments are left for you.")],
+        [("Start, up to 3 tries", true, { go(3) }), ("Up to 5 tries", false, { go(5) }), ("Cancel", false, { [unowned self] in arming = nil; details.fed() })])
+    }
+    guard let c else { return nil }; let b = [Page.Line(kind: .section, text: c.on ? "Keeps going until green" : c.end == .green ? "Green" : "It stopped", open: true, detail: c.used == 0 ? "" : "Try \(c.used) of \(c.max)")]
+    if !c.on { return (b + [.init(kind: .step, text: c.why, icon: c.end == .green ? "check" : "circle-question-mark", tint: c.end == .green ? T.green : T.orange)], []) }
+    let a = c.card.flatMap(manager.card), now = a.map { $0.state == .needsMe ? "The agent has a question for you" : $0.state == .done ? "Pushing the fix" : "\(c.model.name) is fixing it" } ?? (p.checks == .failed && p.head != c.last ? "Reading what failed" : "Waiting for the checks")
+    var out: [(name: String, main: Bool, go: () -> Void)] = []; if let a { out.append(("See the agent", a.state == .needsMe, { [unowned self] in open(.agent(a.id)) })) }; return (b + [.init(kind: .step, text: now, icon: "repeat", tint: a?.state == .needsMe ? T.yellow : T.blue)], out + [("Stop", false, { [unowned self] in base.chaser.stop(l) })])
   }
 
   // ---- issues ----

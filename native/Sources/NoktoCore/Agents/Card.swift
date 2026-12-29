@@ -53,6 +53,8 @@ public struct Card: Codable, Equatable {
   public var issue: Int? = nil, onto: Onto? = nil
   /// How its pull request ended: merged or closed.
   public var ended: String? = nil
+  /// The race it is in with other models, and what another model said about its change.
+  public var race: String? = nil, opinion: Opinion? = nil
 }
 extension Card {
   /// What a card is called in one or two words, and its color.

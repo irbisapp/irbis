@@ -5,7 +5,8 @@ import NoktoCore
 @MainActor final class Shell: Pane {
   let base: Base, store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
   let deck: Deck, grips = [Grip(), Grip(), Grip()]; private(set) var browser: Browser?, offer: Offer?; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
-  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); let updateButton = Button("", .main) {}, news = News(); var palette: Palette?, talks: TalkSearch?, search: Talks?, ship: ShipSheet?, clash: ClashSheet?, reporting: ReportSheet?, looking = false; private var toastView: Hint?, toastEnd: DispatchWorkItem?, gitless = false
+  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); let updateButton = Button("", .main) {}, news = News(); var palette: Palette?, talks: TalkSearch?, search: Talks?, ship: ShipSheet?, racing: RaceSheet?, /// The pull request you are about to hand over.
+    arming: String?; var clash: ClashSheet?, reporting: ReportSheet?, looking = false; private var toastView: Hint?, toastEnd: DispatchWorkItem?, gitless = false
   /// The first screen is in front. `loose` is a terminal without a project. `here` is the project you are looking at.
   var home = true; /// The folder on a server, and what asks there again.
   var away: Project?, beat: Timer?; /// What GitHub said about each pull request you looked at, and when it was changed then.
@@ -24,7 +25,7 @@ import NoktoCore
     details.begin = { [unowned self] t in
       guard let p = workplace else { return false }; let all = able(store.tools.filter(\.signedIn).flatMap(\.models)); guard let m = all.first(where: { $0.key == store.settings.defaultModel ?? store.settings.model }) ?? all.first else { say(store.tools.first { !$0.signedIn }?.hint ?? (p.far.map { "On \($0) only Claude Code can work for now" } ?? "No agent is ready"), bad: true); return false }
       do { let c = try await manager.start(project: p.path, request: t, items: [], model: m); agents.put(manager.card(c.id) ?? c); side.show(.agents); open(.agent(c.id)); count(); return true } catch { say("\(error)", bad: true); return false } }
-    details.ship = { [unowned self] in ship($0) }; details.see = { [unowned self] in deck.outside($0) }; side.ship = { [unowned self] in ship() }
+    details.ship = { [unowned self] in ship($0) }; details.race = { [unowned self] in compare($0) }; details.win = { [unowned self] in await winner($0) }; details.see = { [unowned self] in deck.outside($0) }; side.ship = { [unowned self] in ship() }
     details.tryIt = { [unowned self] in tryIt($0, compare: $1) }; grips[2].moved = { [unowned self] x, end in store.settings.browserWidth = Double(max(280, (browser?.frame.maxX ?? 0) - x)); place(live: !end) }
     agents.show = { [unowned self] in open(.agent($0)) }; agents.recheck = { [unowned self] in base.findTools(force: true) }; side.tree.show = { [unowned self] in open($1 ? .change($0) : .file($0)) }; agents.leave = { [unowned self] in leave() }; side.tree.leave = { [unowned self] in leave() }
     details.close = { [unowned self] in closeDetails() }; details.go = { [unowned self] in open($0) }; details.decided = { [unowned self] id in if details.what == .agent(id) { if let n = upNext { open(.agent(n)) } else { closeDetails() } } }; details.wide = { [unowned self] in if details.bounds.width < 640 { width = 640; place() } }
@@ -40,7 +41,7 @@ import NoktoCore
 
   // ---- what the shared part tells ----
 
-  func changed(_ c: Card) { if holds(c) { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; count() }
+  func changed(_ c: Card) { if holds(c) { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; if racing?.about(c) == true { racing?.build() }; count() }
   func removed(_ id: String) { agents.remove(id); if details.what?.card == id { closeDetails() }; count() }
   func refill() { if let p = project { fill(p) } else if let r = room { agents.reset(manager.cards(r)) }; count(); followed() }
   func change(_ f: (inout Settings) -> Void) { base.change(f) }; func findTools(force: Bool = false) { base.findTools(force: force) }; func add(_ a: Added, icon: String? = nil) { base.add(a, icon: icon) }; func drop(_ id: String) { base.drop(id) }
@@ -79,7 +80,7 @@ import NoktoCore
     // The browser stands between them. Without room for all three it waits until the details close.
     if !on { browser?.isHidden = true }; if on, let v = browser { if c > 0 { c = min(c, max(280, (room - 2 * g) * 0.32)) }; b = min(max(280, CGFloat(store.settings.browserWidth)), room - (c > 0 ? c + g : 0) - g - 280); if b < 280 { b = 0 }; v.isHidden = b == 0; if b > 0 { v.frame = NSRect(x: w - g - (c > 0 ? c + g : 0) - b, y: 40, width: b, height: H) } }
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; details.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: g, y: 40, width: s, height: H) }; if c > 0 { details.frame = NSRect(x: w - g - c, y: 40, width: c, height: H) }
-    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; asking?.frame = bounds; putWish(); panel?.frame = bounds; palette?.frame = bounds; talks?.frame = bounds; ship?.frame = bounds; reporting?.frame = bounds
+    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; asking?.frame = bounds; putWish(); panel?.frame = bounds; palette?.frame = bounds; talks?.frame = bounds; ship?.frame = bounds; racing?.frame = bounds; reporting?.frame = bounds
     grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[2].isHidden = b == 0; grips[2].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: w - g - c - g, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
     // Bottom left. With the panel closed you type there, so it waits at the top.
     let z = updateButton.wanted, low = s > 0 || home, pop = !news.isHidden && !updateButton.isHidden
@@ -169,7 +170,7 @@ import NoktoCore
     do { let p = try Project(path); letGo(); project = p; loose = false; home = false; deck.runStrip.hint = !store.settings.pointed; store.settings.visited[p.path] = Date().timeIntervalSince1970; closeBrowser(); hideOffer(); closeDetails(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in guard let self else { return }; side.refresh(); count(); if case .change? = details.what { details.show(details.what!, project) } }; side.open(p); fill(p); place(); deck.open(p.path); count(); p.refresh() }
     catch { store.settings.projects.removeAll { $0 == path }; count(); say("\(error)", bad: true) }
   }
-  func focusTerm() { if let r = reporting { r.focus() } else if let s = ship { s.focus() } else if home { welcome.focus() } else { deck.focus() } }
+  func focusTerm() { if let r = reporting { r.focus() } else if let s = ship { s.focus() } else if let r = racing { window?.makeFirstResponder(r) } else if home { welcome.focus() } else { deck.focus() } }
 
   // ---- browser ----
 
@@ -213,7 +214,7 @@ import NoktoCore
     let new = details.what == nil, list = window?.firstResponder === side.list; if case .agent(let id) = w { upNext = agents.next(after: id) }; details.show(w, beside); agents.chosen = w.card; agents.seen = w.link; side.tree.chosen = w.path; if case .change = w { side.tree.changes = true } else { side.tree.changes = false }
     if new { place(); details.appear() } else { count() }; if !list { window?.makeFirstResponder(details.page) }
   }
-  func closeDetails() { guard details.what != nil else { return }; let inside = (window?.firstResponder as? NSView)?.isDescendant(of: details) ?? false; details.stop(); agents.chosen = nil; agents.seen = nil; side.tree.chosen = nil; place(); if inside { focusTerm() } }
+  func closeDetails() { guard details.what != nil else { return }; let inside = (window?.firstResponder as? NSView)?.isDescendant(of: details) ?? false || window?.firstResponder === window; details.stop(); agents.chosen = nil; agents.seen = nil; side.tree.chosen = nil; place(); if inside { focusTerm() } }
   /// The agent you are on, or the first one worth a look.
   func toggleDetails() { closePoint(); if details.what != nil { return closeDetails() }; if case .card(let id)? = agents.cells.indices.contains(agents.cursor) ? agents.cells[agents.cursor] : nil { return open(.agent(id)) }; if let c = Card.Group.allCases.lazy.compactMap({ self.agents.group($0).first }).first { open(.agent(c.id)) } }
   /// Escape in a list: first the details close, then the keyboard goes back to the terminal.
@@ -238,7 +239,7 @@ import NoktoCore
         if side.view == .files { let f = side.tree.rows[i]; if case .hidden = f.kind { continue }; t.append(.init(item: Item(kind: .path, label: f.entry.path, path: f.entry.path, dir: f.entry.dir), rect: at)) }
         else if case .card(let id) = agents.cells[i], let c = agents.cards[id], [.done, .kept].contains(c.state) { var i = Item(kind: .card, label: c.request, text: (try? String(contentsOfFile: store.folder(id) + "/change.diff", encoding: .utf8)).map { String($0.prefix(200_000)) } ?? c.answer ?? ""); i.card = id; i.request = c.request; t.append(.init(item: i, rect: at)) } } }
     var u = usable; if workplace?.far != nil, !u.0.isEmpty { u.0 = able(u.0); if u.0.isEmpty { u.1 = "Servers need Claude Code" } }; let v = Point(t, models: u.0, recents: store.settings.recents, wanted: store.settings.defaultModel ?? store.settings.model, none: u.1); v.experimental = { [unowned self] in store.settings.experimental($0) }; v.frame = bounds; v.close = { [unowned self] in closePoint() }
-    v.start = { [unowned self] text, items, model, from in Task { await launch(text, items, model, from) } }; point = v; addSubview(v)
+    v.start = { [unowned self] text, items, models, from in Task { await launch(text, items, models, from) } }; point = v; addSubview(v)
     if let web { let l = web.sights.filter { !$0.site.view.isHidden && $0.site.address != nil }; v.pages = l.map { s in let r = convert(s.site.view.bounds, from: s.site.view); return Point.Page(rect: r) { [weak self, weak s] p in guard let self, let s, let (i, at) = await s.site.at(s.site.view.convert(p, from: self)) else { return nil }; return .init(item: i, rect: self.convert(at, from: s.site.view)) } }; Task { [weak v] in for s in l { let f = await s.site.all(); v?.add(f.map { .init(item: $0.0, rect: self.convert($0.1, from: s.site.view)) }) } } }
     v.begin(); if !store.settings.pointed { store.settings.pointed = true; deck.pointed() }
     // A very tall error leaves no free place. The left panel makes one.
@@ -246,12 +247,12 @@ import NoktoCore
   }
   func closePalette() { guard let p = palette else { return }; palette = nil; p.removeFromSuperview(); focusTerm() }
   func closePoint() { closePalette(); guard let p = point else { return }; point = nil; p.tidy(); p.removeFromSuperview(); focusTerm() }
-  private func launch(_ text: String, _ items: [Item], _ model: Model, _ from: NSRect) async {
+  private func launch(_ text: String, _ items: [Item], _ models: [Model], _ from: NSRect) async {
     guard let p = workplace else { return }; var items = items; let sites = browser?.sights ?? []; for (n, i) in items.enumerated() where [.element, .console].contains(i.kind) && i.image == nil { if let s = sites.first(where: { $0.site.address?.absoluteString == i.url }) { items[n] = await s.site.finish(i) } }
     // Pointing at an agent's own version tells that agent. A new one would not have its changes.
     if let u = items.first?.url.flatMap(URL.init(string:)), let c = manager.owner(of: u) { closePoint(); do { if let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; await manager.endTry(c.id); try await manager.redirect(c.id, text, items); say("Sent to the agent that made this version"); open(.agent(c.id)) } catch { say("\(error)", bad: true) }; return }
     do {
-      let c = try await manager.start(project: p.path, request: text, items: items, model: model); store.settings.recents = Array(([text] + store.settings.recents.filter { $0 != text }).prefix(30)); store.settings.model = model.key; closePoint(); base.allowNews()
+      let model = models[0], all = models.count > 1 ? try await manager.race(project: p.path, request: text, items: items, models: models) : [try await manager.start(project: p.path, request: text, items: items, model: model)], c = all[0]; for o in all.dropFirst() { agents.put(manager.card(o.id) ?? o) }; store.settings.recents = Array(([text] + store.settings.recents.filter { $0 != text }).prefix(30)); store.settings.model = model.key; closePoint(); base.allowNews()
       agents.put(manager.card(c.id) ?? c, arriving: true); let to = side.isHidden ? nil : agents.place(c.id); if let to { Point.fly(from: from, to: convert(to, from: nil), over: self) { [weak self] in self?.agents.landed() } } else { agents.landed() }; count()
     } catch { say("\(error)", bad: true); point?.failed() }
   }

@@ -13,7 +13,7 @@ import NoktoCore
   private var watch: Watch?, minute: Timer?
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; manager = Manager(s); history = History(s.home + "/history.jsonl"); clip = c; always = a
-    manager.changed = { [unowned self] c in shells.forEach { $0.changed(c) }; tray.tick(); save() }; manager.removed = { [unowned self] id in shells.forEach { $0.removed(id) }; tray.tick() }; manager.filesChanged = { [unowned self] in shells.forEach { $0.beside?.refresh() } }; manager.limitsChanged = { [unowned self] in limits() }
+    manager.changed = { [unowned self] c in shells.forEach { $0.changed(c) }; tray.tick(); save(); chaser.tick() }; manager.removed = { [unowned self] id in shells.forEach { $0.removed(id) }; tray.tick() }; manager.filesChanged = { [unowned self] in shells.forEach { $0.beside?.refresh() } }; manager.limitsChanged = { [unowned self] in limits() }
     manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.note = { [unowned self] n in if NSApp.isActive || always { front?.say("\(n.title). \(n.body)") }; notes.add(n) }
     if let r = Bundle.main.resourceURL { manager.bin = r.path + "/bin"; manager.makePage = { Site(mine: false) } }
     watch = Watch(line.limits) { [unowned self] d, at in manager.terminal(d, at: at) }
@@ -42,8 +42,11 @@ import NoktoCore
 
   /// Your open pull requests.
   private(set) lazy var following: Following = { let f = Following(); f.on = store.settings.follow
-    f.changed = { [unowned self] in shells.forEach { $0.followed() }; tray.tick() }; f.turned = { [unowned self] p in tell(p, "Pull request #\(p.number): \(p.status.word.lowercased())", p.checks == .failed ? .failed : .needsMe) }
-    f.ended = { [unowned self] p, s in manager.ended(p.link, s); shells.forEach { if $0.details.what == .pull(p.link) { $0.closeDetails() } }; tell(p, "Pull request #\(p.number) was \(s)", .done) }; return f }()
+    f.changed = { [unowned self] in shells.forEach { $0.followed() }; tray.tick(); chaser.tick() }; f.turned = { [unowned self] p in tell(p, "Pull request #\(p.number): \(p.status.word.lowercased())", p.checks == .failed ? .failed : .needsMe) }
+    f.ended = { [unowned self] p, s in manager.ended(p.link, s); chaser.over(p.link); shells.forEach { if $0.details.what == .pull(p.link) { $0.closeDetails() } }; tell(p, "Pull request #\(p.number) was \(s)", .done) }; return f }()
+  /// The pull requests you handed over until they are green.
+  private(set) lazy var chaser: Chaser = { let c = Chaser(manager, following); c.changed = { [unowned self] in shells.forEach { if case .pull? = $0.details.what { $0.details.fed() } }; tray.tick() }
+    c.told = { [unowned self] c, t, k in if NSApp.isActive || always { front?.say(t, bad: false) }; notes.add(Note(k, t, c.end == nil ? c.title : c.why)) }; return c }()
   private func tell(_ p: Pull, _ t: String, _ k: Note.Kind) { if NSApp.isActive || always { front?.say(t, bad: k == .failed) }; notes.add(Note(k, t, p.title)) }
   /// The projects that are open somewhere. Plain terminals and servers have none.
   func follow() { following.watch(Set(shells.flatMap(\.deck.rooms).filter { $0 != Shell.den && Remote.name($0) == nil })) }

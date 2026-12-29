@@ -13,7 +13,7 @@ final class Head: Pane {
   private(set) var c: Card?; private let manager: Manager
   private var parts: [(NSAttributedString, NSRect)] = [], boxes: [(NSRect, NSColor)] = [], dots: [(NSColor, CGFloat, CGFloat)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], links: [(NSRect, Details.What)] = [], kids: [NSView] = [], over: Int?, answers: [String: String] = [:], fields: [(String, Field)] = []
   private var corners: [NSRect] = [], more = false; private func short(_ n: Int) -> String { n < 1000 ? "\(n)" : n < 1_000_000 ? "\(n / 1000)k" : String(format: "%.1fM", Double(n) / 1e6) }
-  var waiting = false, redo: () -> Void = {}, act: (@escaping @MainActor () async throws -> Void) -> Void = { _ in }, open: (Details.What) -> Void = { _ in }
+  var side: (String) -> Void = { _ in }; var waiting = false, redo: () -> Void = {}, act: (@escaping @MainActor () async throws -> Void) -> Void = { _ in }, open: (Details.What) -> Void = { _ in }
   init(_ m: Manager) { manager = m; super.init(); setAccessibilityElement(true); setAccessibilityRole(.group) }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -47,7 +47,7 @@ final class Head: Pane {
     let going = [.queued, .working, .needsMe].contains(c.state) || c.near == true && !settled; var room = W; if going { let v = Button("Budget", .ghost) { [unowned self] in budgets(c) }; v.toolTip = "Change how many tokens this agent may use"; let s = v.wanted; v.frame = NSRect(x: L + W - s.width + 8, y: y - 2, width: s.width, height: 24); v.enabled = !waiting; addSubview(v); kids.append(v); room -= s.width }
     if let i = T.logo(c.model, 14) { pics.append((i, L, y + 3)) }; let who = NSMutableAttributedString(attributedString: T.str(c.model.name, T.ui(12), T.text)); if let v = c.model.via { who.append(T.str("  via \(v)\(m.store.settings.experimental(c.model.tool) ? ", experimental" : "")", T.ui(12), T.dim)) }
     if let u = c.usage, u.total > 0 { let b = c.budget ?? 0; who.append(T.str("   \(short(u.total))" + (b > 0 && going ? " of \(Budget.name(b))" : "") + " tokens", T.ui(12), c.near == true && !settled ? T.orange : T.quiet)) }
-    parts.append((who, NSRect(x: L + 22, y: y, width: room - 22, height: 20))); y += 22
+    parts.append((who, NSRect(x: L + 22, y: y, width: room - 22, height: 20))); y += 22; let rivals = m.racers(id); if rivals.count > 1 { race(rivals) }
 
     // What came of it, in the agent's words. Long ones open on a click.
     if let s = c.summary, c.state != .working, c.state != .needsMe, c.answer == nil { y += 10; let r = Self.rich(s), h = T.size(r, W).height; text(r, max: more ? 1200 : 60); if h > 60 { y += 4; let b = Button(more ? "Show less" : "Show more", .ghost) { [unowned self] in more.toggle(); redo() }; b.frame = NSRect(x: L - 8, y: y, width: b.wanted.width, height: 24); addSubview(b); kids.append(b); y += 24 } }
@@ -67,6 +67,7 @@ final class Head: Pane {
     if [.done, .kept, .tossed].contains(c.state), c.kind != .explain { let k = c.checks; if c.proof == nil || k.status != .none { check(k) } }
     if !c.files.isEmpty, c.state == .working || c.state == .needsMe { title("Changed so far"); y += 4; for f in c.files.prefix(12) { if let i = T.icon(FileIcon.name(f.path), T.gray) { pics.append((i, L, y + 2)) }; parts.append((T.str(f.path, T.ui(), T.dim), NSRect(x: L + 24, y: y, width: W - 24, height: 20))); y += 22 }; if c.files.count > 12 { small("and \(c.files.count - 12) more") } }
     for s in c.checks.warnings { small(s, T.orange) }
+    if let o = c.opinion, !settled { opinion(o) }
     if !settled {
       for l in c.leftOut { small("Left out \(l.path) (\(l.why == .secret ? "may hold secrets" : l.why == .large ? "too large" : "separate repo"))"); if l.why == .secret, c.state == .working || c.state == .needsMe { row([Button("Give to agent") { [unowned self] in act { try await m.give(id, l.path) } }]) } }
       for n in c.notices where n != "Paused when Nokto closed" { small(n) }
@@ -89,6 +90,21 @@ final class Head: Pane {
       if let i = T.icon("arrow-right", T.dim) { pics.append((i, L + tw + (gap - 16) / 2, top + (th - 16) / 2)) }; if p.state == .fixed { corners.append(NSRect(x: L + tw + gap, y: top, width: tw, height: th)) }
       y += th + 4; line("terminal", T.dim, p.command, "", p.before == nil ? nil : .proof(id))
       if let n = p.note { let t = T.str(p.state == .notReproduced ? "Couldn't reproduce. \(n)" : n, T.ui(12), p.state == .notReproduced ? T.orange : T.dim, line: 16, wrap: true); text(t); y += 4 }
+    }
+    /// The others that got the same request. A click goes to that one.
+    func race(_ l: [Card]) {
+      y += 10; let top = y; for (n, r) in l.enumerated() {
+        let at = NSRect(x: L + 4, y: y + 4, width: W - 8, height: 28), me = r.id == id, (tone, word) = r.look; if me { boxes.append((at, T.white(0.07))) } else { links.append((at, .agent(r.id))) }; if let i = T.logo(r.model, 14) { pics.append((i, L + 12, y + 11)) }
+        let e = T.str([r.files.isEmpty ? "" : "+\(r.added) −\(r.gone)", word].filter { !$0.isEmpty }.joined(separator: "   "), T.ui(12), r.over && tone != T.gray ? tone : T.dim), ew = min(W * 0.6, e.size().width.rounded(.up) + 1); parts.append((e, NSRect(x: L + W - 14 - ew, y: y + 8, width: ew, height: 20))); parts.append((T.str(r.model.name, T.ui(12), me ? T.text : T.dim), NSRect(x: L + 34, y: y + 8, width: max(20, W - 34 - ew - 24), height: 20))); y += 28; _ = n }
+      y += 8; boxes.insert((NSRect(x: L, y: top, width: W, height: y - top), T.white(0.04)), at: 0); let b = Button("Side by side") { [unowned self] in side(id) }; row([b])
+    }
+    /// What another model said. Its notes stand on the lines below.
+    func opinion(_ o: Opinion) {
+      y += 16; if let i = o.state == .working ? T.logo(o.model, 14) : T.icon("eye", T.dim, 14) { pics.append((i, L, y + 3)) }
+      switch o.state {
+      case .working: text(T.str("\(o.model.name) is reading the change", T.ui(12), T.dim, line: 20), x: L + 22, w: W - 22); row([Button("Stop reading") { m.endOpinion(id) }])
+      case .failed: text(T.str("\(o.model.name) could not read it. \(o.words)", T.ui(12), T.orange, line: 18, wrap: true), x: L + 22, w: W - 22)
+      case .done: let k = c.remarks?.filter { $0.by != nil }.count ?? 0; text(T.str("Second opinion from \(o.model.name)" + (o.tokens > 0 ? "   \(short(o.tokens)) tokens" : ""), T.ui(12), T.dim, line: 20), x: L + 22, w: W - 22); y += 2; text(Self.rich(o.words.isEmpty ? "It found nothing to fix." : o.words), x: L + 22, w: W - 22); if k > 0 { y += 2; text(T.str(k == 1 ? "1 note stands on its line below. Remove it if it is wrong, or send it." : "\(k) notes stand on their lines below. Remove what is wrong, then send the rest.", T.ui(12), T.dim, line: 16, wrap: true), x: L + 22, w: W - 22) } }
     }
     /// One line with a command in it. A click shows what it printed.
     func line(_ icon: String, _ tone: NSColor, _ s: String, _ end: String, _ to: Details.What?) {
@@ -148,7 +164,7 @@ final class Head: Pane {
   override func accessibilityChildren() -> [Any]? {
     let f = { (r: NSRect) in NSRect(x: r.minX, y: self.bounds.height - r.maxY, width: r.width, height: r.height) }
     let words: [Any] = parts.map { (s: NSAttributedString, r: NSRect) -> Any in let e = NSAccessibilityElement(); e.setAccessibilityRole(.staticText); e.setAccessibilityValue(s.string); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(f(r)); return e }
-    let go: [Any] = links.map { (r: NSRect, w: Details.What) -> Any in let e = Rows.RowElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(f(r)); if case .check = w { e.setAccessibilityLabel("Show the check output") } else { e.setAccessibilityLabel("Show the proof") }; e.go = { [weak self] in self?.open(w) }; return e }
+    let go: [Any] = links.map { (r: NSRect, w: Details.What) -> Any in let e = Rows.RowElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(f(r)); if case .check = w { e.setAccessibilityLabel("Show the check output") } else if case .agent(let i) = w { e.setAccessibilityLabel("Go to \(self.manager.card(i)?.model.name ?? "the agent")") } else { e.setAccessibilityLabel("Show the proof") }; e.go = { [weak self] in self?.open(w) }; return e }
     let seen: [Any] = shots.enumerated().map { n, s -> Any in let e = Rows.RowElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityLabel("Open the picture from \(s.2.hasSuffix("before.png") ? "before" : "after")"); e.setAccessibilityFrameInParentSpace(f(s.1)); e.go = { [weak self] in self?.show(s.2) }; return e }
     return words + go + seen + kids as [Any] + fields.map(\.1)
   }
@@ -183,7 +199,7 @@ final class Page: Rows {
     laid = bounds.width; cut.line = -1; cells = []; var h: [CGFloat] = []; cells.reserveCapacity(lines.count)
     for (i, l) in lines.enumerated() {
       func add(_ n: Int, _ v: CGFloat) { for p in 0..<n { cells.append((i, p)); h.append(v) } }
-      switch l.kind { case .head: add(1, headH); case .section: add(1, 52); case .step: add(1, 28); case .file: add(1, 34); case .fold: add(1, 24); case .note: add(1, 22); case .remark: add(1, T.size(T.str(l.remark?.text ?? "", T.ui(), T.text, wrap: true), max(40, bounds.width - 116)).height + 22); case .write: add(1, writer.high(max(80, bounds.width - 56)) + 8)
+      switch l.kind { case .head: add(1, headH); case .section: add(1, 52); case .step: add(1, 28); case .file: add(1, 34); case .fold: add(1, 24); case .note: add(1, 22); case .remark: add(1, T.size(T.str(l.text, T.ui(), T.text, wrap: true), max(40, bounds.width - 116)).height + 22); case .write: add(1, writer.high(max(80, bounds.width - 56)) + 8)
       case .text: let c = room(l).cols; add(max(1, (l.text.count + c - 1) / c), 18)
       case .diff: let c = room(l).cols, n = max(l.diff?.left?.text.count ?? 0, l.diff?.right?.text.count ?? 0); add(max(1, (n + c - 1) / c), 18) }
     }
@@ -221,13 +237,13 @@ final class Page: Rows {
     let c = room(l).cols; return [d.left.map { piece(n, $0.text, p, c, right: false) }, d.right.map { piece(n, $0.text, p, c, right: true) }].compactMap { $0 }.joined(separator: beside ? "\t" : "")
     func d(_ l: Line) -> Int { l.diff?.hidden ?? 0 }
   }
-  override func label(_ i: Int) -> String { let l = lines[cells[i].line]; if l.kind == .remark { return "Your note on line \(l.remark?.line ?? 0): \(l.remark?.text ?? "")" }; if l.key != nil { return [l.text, l.detail, l.open ? "open" : "closed"].filter { !$0.isEmpty }.joined(separator: ", ") }; guard l.kind == .diff, let d = l.diff else { return words(i) }; if beside { return words(i) }; let k = (d.right ?? d.left)!.kind; return (k == .add ? "Added: " : k == .del ? "Removed: " : "") + words(i) }
+  override func label(_ i: Int) -> String { let l = lines[cells[i].line]; if l.kind == .remark { return "\(l.remark?.by.map { "Note of \($0)" } ?? "Your note") on line \(l.remark?.line ?? 0): \(l.remark?.text ?? "")" }; if l.key != nil { return [l.text, l.detail, l.open ? "open" : "closed"].filter { !$0.isEmpty }.joined(separator: ", ") }; guard l.kind == .diff, let d = l.diff else { return words(i) }; if beside { return words(i) }; let k = (d.right ?? d.left)!.kind; return (k == .add ? "Added: " : k == .del ? "Removed: " : "") + words(i) }
   override func drawRow(_ i: Int, _ r: NSRect) {
     let (n, p) = cells[i], l = lines[n]; if picked?.contains(i) == true { T.rgb(0x3A4A66).setFill(); r.fill() }
     switch l.kind {
     case .head, .write: return
     case .remark:
-      let b = NSRect(x: 40, y: r.minY + 2, width: r.width - 56, height: r.height - 8); T.white(i == over && notes ? 0.12 : 0.07).setFill(); b.round(8).fill(); T.icon("message-square", T.dim, 14)?.at(b.minX + 10, b.minY + 10); T.draw(T.str(l.text, T.ui(), T.text, wrap: true), NSRect(x: b.minX + 32, y: b.minY + 7, width: max(40, b.width - 60), height: b.height - 14)); if i == over, notes { T.icon("x", T.dim, 14)?.at(b.maxX - 22, b.minY + 10) }
+      let b = NSRect(x: 40, y: r.minY + 2, width: r.width - 56, height: r.height - 8); T.white(i == over && notes ? 0.12 : 0.07).setFill(); b.round(8).fill(); T.icon(l.remark?.by != nil ? "eye" : "message-square", T.dim, 14)?.at(b.minX + 10, b.minY + 10); T.draw(T.str(l.text, T.ui(), T.text, wrap: true), NSRect(x: b.minX + 32, y: b.minY + 7, width: max(40, b.width - 60), height: b.height - 14)); if i == over, notes { T.icon("x", T.dim, 14)?.at(b.maxX - 22, b.minY + 10) }
     case .section:
       T.border.setFill(); NSRect(x: 16, y: r.minY + 8, width: r.width - 32, height: 1).fill(); let t = T.str(l.text, T.ui(13, medium: true), T.text), tw = t.size().width.rounded(.up) + 1; T.draw(t, NSRect(x: 16, y: r.minY + 21, width: tw, height: 20))
       T.draw(T.str(l.detail, T.ui(12), T.dim), NSRect(x: 24 + tw, y: r.minY + 21, width: max(0, r.width - tw - 60), height: 20)); if l.key != nil { T.icon(l.open ? "chevron-down" : "chevron-right", T.quiet, 12)?.at(r.width - 26, r.minY + 25) }
@@ -273,7 +289,7 @@ final class Details: Pane {
   private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page, head: Head; private let store: Store, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
   private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], steps: [LogStep] = [], folds: [String: Bool] = [:], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
   /// The note you are writing, and those on your own files. The agents in your terminals can get them, or a new one.
-  var ship: (String) -> Void = { _ in }, see: (String) -> Void = { _ in }
+  var race: (String) -> Void = { _ in }, win: (String) async -> Bool = { _ in false }; var ship: (String) -> Void = { _ in }, see: (String) -> Void = { _ in }
   private var writing: Remark?, loose: (project: String, list: [Remark])?; var visitors: () -> [AgentList.Visitor] = { [] }, hand: (String, String) -> Bool = { _, _ in false }, begin: (String) async -> Bool = { _ in false }
   var close: () -> Void = {}, toast: (String, Bool) -> Void = { _, _ in }, go: (What) -> Void = { _ in }, decided: (String) -> Void = { _ in }, tryIt: (String, Bool) -> Void = { _, _ in }, wide: () -> Void = {}
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close details") { [weak self] in self?.close() }
@@ -286,8 +302,8 @@ final class Details: Pane {
   var chatWords: [String] { talking ? talk.words : [] }
   init(_ m: Manager) {
     manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, talk, foot, x, back, view, chat, clock].forEach(addSubview); chat.toolTip = "Show the chat"; talk.result = { [weak self] in self?.toggleTalk() }; talk.post = { [weak self] t in guard let self, let id = c?.id else { return }; Task { @MainActor in do { try await m.send(id, t) } catch { self.toast("\(error)", true) } } }; talk.now = { [weak self] in guard let self, let id = c?.id else { return }; do { try m.sendHeld(id) } catch { toast("\(error)", true) } }; foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }; page.toggle = { [weak self] in guard let self else { return }; if fed_ != nil { if $0.hasPrefix("https://") { see($0) } } else { fold($0) } }
-    head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
-    page.write = { [weak self] in self?.write($0) }; page.drop = { [weak self] r in var r = r; r.text = ""; self?.put(r) }; page.writer.cancel = { [weak self] in self?.stopWriting() }; page.writer.done = { [weak self] t in guard let self, var r = writing else { return }; r.text = t; if put(r) { stopWriting() } }
+    head.side = { [weak self] in self?.race($0) }; head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
+    page.write = { [weak self] in self?.write($0) }; page.drop = { [weak self] r in var r = r; r.text = ""; self?.put(r) }; page.writer.cancel = { [weak self] in self?.stopWriting() }; page.writer.done = { [weak self] t in guard let self, var r = writing else { return }; if r.text != t { r.by = nil }; r.text = t; if put(r) { stopWriting() } }
   }
   required init?(coder: NSCoder) { fatalError() }
   /// Escape: from an output back to its agent, and from there out.
@@ -350,7 +366,7 @@ final class Details: Pane {
   /// Each note under its line. One whose line is folded away stands at the top of its file.
   private func withNotes(_ d: [Page.Line]) -> [Page.Line] {
     guard takes else { return d }; let all = notes; var out: [Page.Line] = [], path = "", left = all, top = 0; out.reserveCapacity(d.count + all.count + 1)
-    let row = { (r: Remark) -> Page.Line in r.id == self.writing?.id ? .init(kind: .write, remark: self.writing) : .init(kind: .remark, text: r.text, remark: r) }; func close() { let l = left.filter { $0.path == path }; if !l.isEmpty { out.insert(contentsOf: l.map(row), at: top); left.removeAll { $0.path == path } } }
+    let row = { (r: Remark) -> Page.Line in r.id == self.writing?.id ? .init(kind: .write, remark: self.writing) : .init(kind: .remark, text: (r.by.map { $0 + ": " } ?? "") + r.text, remark: r) }; func close() { let l = left.filter { $0.path == path }; if !l.isEmpty { out.insert(contentsOf: l.map(row), at: top); left.removeAll { $0.path == path } } }
     for var x in d {
       if x.kind == .file { close(); path = x.text; top = out.count + 1 }; x.path = path; out.append(x); guard x.kind == .diff, let l = x.diff else { continue }
       let on = { (r: Remark) in r.path == path && (r.old ? l.left?.kind == .del && l.left?.number == r.line : l.right?.number == r.line) }
@@ -436,12 +452,21 @@ final class Details: Pane {
     case .done:
       if c.kind == .explain { return [Button("Done", .main) { [unowned self] in act { [unowned self] in try await m.toss(id); decided(id) } }, again] }
       if c.conflicts != nil { return [Button("Resolve with an agent", .main) { [unowned self] in act { [unowned self] in let n = try await m.resolve(id); go(.agent(n.id)) } }, again, toss] }
-      return (c.onto != nil && !c.files.isEmpty ? [out(c, .main)] : []) + (c.files.isEmpty ? [] : [Button("Keep", c.onto == nil ? .main : .plain) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty || Remote.server(c.project) != nil || project?.hosted != true || c.onto != nil ? [] : [out(c)]) + (c.files.isEmpty ? [] : seeing(c)) + [again, toss]
+      if manager.racers(id).contains(where: { $0.id != id && ![.kept, .tossed].contains($0.state) }), !c.files.isEmpty { return [Button("Keep this one", .main) { [unowned self] in act { [unowned self] in if await win(id) { decided(id) } } }] + seeing(c) + second(c) + [again, toss] }
+      return (c.onto != nil && !c.files.isEmpty ? [out(c, .main)] : []) + (c.files.isEmpty ? [] : [Button("Keep", c.onto == nil ? .main : .plain) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty || Remote.server(c.project) != nil || project?.hosted != true || c.onto != nil ? [] : [out(c)]) + (c.files.isEmpty ? [] : seeing(c)) + second(c) + [again, toss]
     case .failed: let retry = { (l: Button.Look) in Button("Retry", l) { [unowned self] in act { try await m.retry(id) } } }; let back = (c.failure?.kind == .interrupted || c.failure?.kind == .limit) && c.session != nil
       return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + other(c, c.failure?.kind == .limit) + [again, toss]
     case .kept: return (c.pull != nil ? [out(c)] : c.commit == nil && Remote.server(c.project) == nil ? [Button("Commit", .main) { [unowned self] in ship(id) }] : []) + [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]
     case .tossed: return (c.pull != nil ? [out(c)] : []) + (c.files.isEmpty && c.kind != .explain ? [] : [Button("Bring back") { [unowned self] in act { try await m.bringBack(id) } }]) }
   }
+  /// Every other model you have, those of other makers first. Where the agent works, they must be able to work too.
+  private func readers(_ c: Card) -> [Model] { let l = store.tools.filter(\.signedIn).flatMap(\.models).filter { $0.key != c.model.key && (Remote.server(c.project) == nil || Tools.far($0)) }; return l.filter { $0.maker != c.model.maker } + l.filter { $0.maker == c.model.maker } }
+  private func second(_ c: Card) -> [Button] {
+    guard manager.canOpine(c), !readers(c).isEmpty else { return [] }; let b = Button("Second opinion") { [unowned self] in let m = NSMenu(); for (n, x) in readers(c).prefix(40).enumerated() { let i = NSMenuItem(title: x.name, action: #selector(asked(_:)), keyEquivalent: ""); i.target = self; i.tag = n; i.image = T.logo(x); m.addItem(i) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }
+    b.toolTip = "Another model reads this change and writes notes on its lines. It changes nothing."; return [b]
+  }
+  @objc private func asked(_ i: NSMenuItem) { guard let c, readers(c).indices.contains(i.tag) else { return }; opine(readers(c)[i.tag]) }
+  func opine(_ x: Model) { guard let id = c?.id else { return }; let m = manager; Task { @MainActor [weak self] in do { try await m.opine(id, x) } catch { self?.toast("\(error)", true) } } }
   /// The pull request it is in, or a new one.
   private func out(_ c: Card, _ l: Button.Look = .plain) -> Button { let b = Button(c.pull != nil ? "See pull request" : c.onto.map { "Push to #\($0.number)" } ?? "Pull request", l) { [unowned self] in if let u = c.pull { see(u) } else { ship(c.id) } }; b.toolTip = c.pull ?? "Pushes this change by itself. Your folder stays as it is."; return b }
   /// Other models that a Claude limit does not stop. None are offered when none are set up.

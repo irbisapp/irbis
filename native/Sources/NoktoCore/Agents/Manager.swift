@@ -10,7 +10,9 @@ private func now() -> Double { Date().timeIntervalSince1970 }
 /// Every card and the agent behind it. State lives on the main thread, slow work does not.
 @MainActor public final class Manager {
   final class Agent { var card: Card, own: Private, run: AgentRun?, asks: [Ask] = [], busy = false, token = 0, poll: Timer?, gate: ((Bool) -> Void)?, keys: [String: String] = [:], loop = Loop(), pause: Ask?, force = false, gates: [String: (Bool) -> Void] = [:]; let web = Web(); init(_ c: Card, _ p: Private) { card = c; own = p } }
-  public enum Attention { case done, failed, needsMe, stuck, budget }
+  public enum Attention { case done, failed, needsMe, stuck, budget, raced }
+  /// The files each race starts from, and the models that read a change right now.
+  var starts: [String: Task<(String, [LeftOut]), Error>] = [:], eyes: [String: Eye] = [:]
   public let store: Store
   public var changed: ((Card) -> Void)?, removed: ((String) -> Void)?, attention: ((Card, Attention) -> Void)?, filesChanged: (() -> Void)?, limitsChanged: (() -> Void)?, note: ((Note) -> Void)?
   /// The same news for your phone, only set while that is on.
@@ -21,7 +23,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   func mark(_ a: Agent, _ q: Ask) -> String { Self.sum("\(a.card.id) \(a.token) \(q.id) \(q.kind) \(q.command) \(q.questions.map(\.question))") }
   private static func sum(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() }
   private func note(_ a: Agent, _ q: Ask, _ yes: Bool?) { if settled.count > 300 { settled = [:] }; settled[mark(a, q)] = Settled(yes: yes, at: now()) }
-  private func tell(_ a: Agent, _ x: Attention) { attention?(a.card, x); heard?(.attention(a.card, x)) }; private func drop(_ id: String) { removed?(id); heard?(.removed(id)) }
+  func tell(_ a: Agent, _ x: Attention) { attention?(a.card, x); heard?(.attention(a.card, x)) }; private func drop(_ id: String) { removed?(id); heard?(.removed(id)) }
   /// Makes the page an agent looks at, and the folder with the `nokto` command. Without them agents have no browser.
   public var makePage: (() -> AgentPage)?, bin: String?; private var hub: Hub?; var tries: [String: String] = [:]; var closed: Bool { closing }
   var agents: [String: Agent] = [:]; private var closing = false, baselines: [String: Int32] = [:]
@@ -43,6 +45,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       if a.card.state == .queued { a.own.paused = true; if !a.card.notices.contains(Self.paused) { a.card.notices.append(Self.paused) } }
       if let p = a.card.proof, [.waiting, .before, .after].contains(p.state) { a.card.proof!.state = .unproven; a.card.proof!.note = "Nokto closed before the rerun finished" }
       if let v = a.card.visual, [.before, .after].contains(v.state) { a.card.visual!.state = .unproven; a.card.visual!.note = "Nokto closed before the pictures were taken" }
+      if a.card.opinion?.state == .working { a.card.opinion = nil }
       if a.card.checks.status == .running { a.card.checks = CheckResult(); a.card.checks.note = "Nokto closed before the check finished" }
       agents[id] = a; save(a)
     }
@@ -75,13 +78,13 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       if let l = i.log.map(Secrets.redact) { let f = out + "/output-\(n + 1).txt"; try l.write(toFile: f, atomically: true, encoding: .utf8); i.log = nil; i.tail = Trim.output(l); i.logFile = f }
       if let from = i.image { let f = out + "/pointed-\(UUID().uuidString.prefix(6)).png"; i.image = (try? FileManager.default.moveItem(atPath: from, toPath: f)) == nil ? nil : f }; return i }
   }
-  public func start(project: String, request: String, items: [Item], model: Model, issue: Int? = nil, onto: Onto? = nil) async throws -> Card {
+  public func start(project: String, request: String, items: [Item], model: Model, issue: Int? = nil, onto: Onto? = nil, race: String? = nil, budget: Int? = nil) async throws -> Card {
     let kind = onto == nil ? Suggest.kind(request) : .fix, id = String(UInt64.random(in: 1 << 40...UInt64.max), radix: 36), dir = store.folder(id)
     let info = try await background { try RepoInfo.read(project) }; if info == nil, kind != .explain { throw Problem("Agents that edit files need a git repository.") }
     let ready = try await background { try Self.tidy(items, dir) }
     let far = Remote.server(project), work = try await background { try far.map(Remote.work) } ?? store.worktrees; if far != nil, info == nil { throw Problem("Agents on a server need a git repository.") }; if let far, Tools.find(model.tool)?.far != true { throw Problem("On \(far) only Claude Code can work for now. Pick one of its models.") }
-    let s = store.settings, model = s.saver && Saver.simple(request, kind) ? Saver.lighter(store.tools.filter(\.signedIn).flatMap(\.models), than: model) ?? model : model
-    let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: work + "/" + id)); a.card.budget = Budget.size(s); a.card.issue = issue; a.card.onto = onto; agents[id] = a; save(a); pump(); return a.card
+    let s = store.settings, model = s.saver && race == nil && Saver.simple(request, kind) ? Saver.lighter(store.tools.filter(\.signedIn).flatMap(\.models), than: model) ?? model : model
+    let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: work + "/" + id)); a.card.budget = budget ?? Budget.size(s); a.card.race = race; a.card.issue = issue; a.card.onto = onto; agents[id] = a; save(a); pump(); return a.card
   }
   func pump() {
     guard !closing else { return }; retry?.invalidate(); retry = nil; let waiting = agents.values.filter { $0.card.state == .queued && !$0.own.paused }.sorted { ($0.own.queued ?? $0.card.createdAt) < ($1.own.queued ?? $1.card.createdAt) }; var held = false
@@ -139,12 +142,12 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   private func reply(_ a: Agent, _ id: String, _ yes: Bool, _ note: String? = nil) { if a.run != nil { a.run?.decide(id, allow: yes, note: note) } else { early[a.card.id, default: []].append((id, yes, note)) } }
 
   /// Makes the agent's own copy, or finds the one it already has. Returns the folder to work in.
-  private func prepare(_ a: Agent, _ info: RepoInfo?, _ token: Int) async throws -> String {
-    let own = a.own, id = a.card.id, onto = a.card.onto, saved = store.folder(id) + "/change.patch"
+  func prepare(_ a: Agent, _ info: RepoInfo?, _ token: Int) async throws -> String {
+    let own = a.own, id = a.card.id, onto = a.card.onto, saved = store.folder(id) + "/change.patch", shared = Disk.has(own.worktree + "/.git") ? nil : try await common(a)
     let made = try await background { () throws -> (String, [LeftOut])? in
       if Disk.exists(own.worktree + "/.git") { return nil }
       if let b = own.base, try Git.raw(own.root, ["cat-file", "-e", b]).code == 0 { try Worktree.add(own.root, dir: own.worktree, commit: own.result ?? b); return nil }
-      let s = try onto.map { try Worktree.branch(own.root, id: id, $0) } ?? Worktree.snapshot(own.root, id: id); try Worktree.add(own.root, dir: own.worktree, commit: s.base)
+      let s = try onto.map { try Worktree.branch(own.root, id: id, $0) } ?? shared.map { try Git.text(own.root, ["update-ref", Worktree.ref(id, "base"), $0.0]); return (base: $0.0, leftOut: $0.1) } ?? Worktree.snapshot(own.root, id: id); try Worktree.add(own.root, dir: own.worktree, commit: s.base)
       if let p = FileManager.default.contents(atPath: saved), !p.isEmpty, try Git.raw(own.worktree, ["apply", "--binary", "--whitespace=nowarn", "-"], input: p).code != 0 { throw Problem("The saved change no longer fits your current files.") }
       return s
     }
@@ -157,7 +160,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     return folder(a)
   }
   /// Dependencies on a server, and first the copies of agents you were done with while there was no connection.
-  private func deps(_ a: Agent, _ far: String, _ token: Int) async throws {
+  func deps(_ a: Agent, _ far: String, _ token: Int) async throws {
     let own = a.own, home = Self.home(own, store), old = (agents.values.filter { [.kept, .tossed].contains($0.card.state) }.map(\.own) + gone.values.map(\.more)).filter { Remote.server($0.worktree) == far && $0.worktree != own.worktree }
     let had = try await background { () throws -> Bool in
       if !old.isEmpty { let there = Set(String(decoding: try Remote.must(far, "ls -1 \(Remote.quoted(Remote.plain(home)))"), as: UTF8.self).split(separator: "\n").map(String.init)); for o in old where there.contains((o.worktree as NSString).lastPathComponent) { try? Worktree.remove(o.root, dir: o.worktree, home: home) } }
@@ -302,7 +305,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
 
   // ---- guardrails ----
 
-  private func got(_ info: [String: Any]) { took(Limits.read(info, at: now(), before: store.limits)) }
+  func got(_ info: [String: Any]) { took(Limits.read(info, at: now(), before: store.limits)) }
   /// The same limits, heard from Claude Code in one of your terminals.
   public func terminal(_ d: Data, at: Double) { took(Limits.terminal(d, at: at, before: store.limits)) }
   private func took(_ l: Limits?) {
@@ -371,7 +374,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   }
 
   /// Done. Messages that waited for this go out now, so there is nothing to look at yet.
-  private func landed(_ a: Agent) { if a.card.outbox?.isEmpty == false, (try? deliver(a)) != nil { return }; tell(a, .done) }
+  private func landed(_ a: Agent) { if a.card.outbox?.isEmpty == false, (try? deliver(a)) != nil { return }; if !finished(a) { tell(a, .done) } }
 
   func show(_ a: Agent) { let first = a.card.ask == nil && !a.asks.isEmpty; set(a) { if let q = a.asks.first { $0.state = .needsMe; $0.ask = q } else { $0.state = .working; $0.ask = nil; $0.action = "Working" } }; if first { tell(a, .needsMe) } }
   public enum Decision { case once, always, deny }
@@ -394,13 +397,13 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   }
   /// Marks cards that edit the same file of the same repository. A finished card counts until it is kept or tossed.
   private func overlaps(_ of: Agent) {
-    let all = agents.values.filter { $0.own.root == of.own.root }, live = all.filter { [.working, .needsMe, .done].contains($0.card.state) }; var n: [String: Int] = [:]
+    let all = agents.values.filter { $0.own.root == of.own.root }, live = all.filter { [.working, .needsMe, .done].contains($0.card.state) }; var n: [String: Set<String>] = [:] // the models of one race change the same files on purpose
     let touched = { (a: Agent) in Set(a.card.files.flatMap { [$0.path, $0.oldPath].compactMap { $0 } }) }
-    for a in live { for f in touched(a) { n[f, default: 0] += 1 } }
-    for a in all { let o = live.contains { $0 === a } ? touched(a).filter { n[$0]! > 1 }.sorted() : []; set(a) { $0.overlaps = o } }
+    for a in live { for f in touched(a) { n[f, default: []].insert(a.card.race ?? a.card.id) } }
+    for a in all { let o = live.contains { $0 === a } ? touched(a).filter { n[$0]!.count > 1 }.sorted() : []; set(a) { $0.overlaps = o } }
   }
   private func settle(_ a: Agent) { a.poll?.invalidate(); a.poll = nil; a.busy = false; a.asks = []; early[a.card.id] = nil; a.gate?(false); closeWeb(a); if let r = a.run { a.run = nil; DispatchQueue.global().async { r.stop() } } }
-  private func fail(_ a: Agent, _ f: Failure) { settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.failure = f }; overlaps(a); tell(a, .failed); pump() }
+  private func fail(_ a: Agent, _ f: Failure) { settle(a); set(a) { $0.state = .failed; $0.action = nil; $0.ask = nil; $0.doneAt = now(); $0.failure = f }; overlaps(a); if !finished(a) { tell(a, .failed) }; pump() }
 
   public func stop(_ id: String) async {
     guard let a = agents[id], a.busy else { return }; if a.card.action == "Compacting" { a.gate?(false); return }; a.token += 1; let token = a.token, r = a.run; a.run = nil; set(a) { $0.action = "Stopping" }
@@ -439,7 +442,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
 
   /// Puts the change in your folder, or names the files that moved on.
   public func keep(_ id: String) async throws -> [String]? {
-    let a = try must(id); guard a.card.state == .done, a.card.kind != .explain, !a.busy else { throw Problem("Only a finished change can be kept.") }; a.busy = true; defer { a.busy = false }; await endWeb(a); let dir = store.folder(id), own = a.own, home = Self.home(own, store)
+    let a = try must(id); guard a.card.state == .done, a.card.kind != .explain, !a.busy else { throw Problem("Only a finished change can be kept.") }; endOpinion(id); a.busy = true; defer { a.busy = false }; await endWeb(a); let dir = store.folder(id), own = a.own, home = Self.home(own, store)
     let r = try await background { try Keep.keep(own.root, patch: FileManager.default.contents(atPath: dir + "/change.patch") ?? Data(), backup: dir) }
     switch r {
     case .conflict(let f, _): set(a) { $0.conflicts = f.isEmpty ? ["unknown files"] : f }; return a.card.conflicts
@@ -451,14 +454,14 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   }
   /// Stops everything and puts the card away. Its change can come back for 7 days.
   public func toss(_ id: String) async throws {
-    let a = try must(id); a.token += 1; let token = a.token, r = a.run, own = a.own, home = Self.home(own, store), dir = store.folder(id); a.run = nil
+    let a = try must(id); endOpinion(id); a.token += 1; let token = a.token, r = a.run, own = a.own, home = Self.home(own, store), dir = store.folder(id); a.run = nil
     if a.busy { try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token) }; settle(a); set(a) { $0.ask = nil; $0.action = nil; $0.position = nil; $0.waitsForMemory = nil; $0.conflicts = nil; $0.overlaps = [] }; store.save(a.card, a.own); store.flush()
     try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir + "/change.patch") { try TossBin(home: (dir as NSString).deletingLastPathComponent).toss(id) } else { try Data(String(now()).utf8).write(to: URL(fileURLWithPath: dir + "/tossed")) } }
     agents[id] = nil; if a.card.startedAt == nil { drop(id) } else { a.card.state = .tossed; a.card.decidedAt = now(); gone[id] = Store.Saved(card: a.card, more: a.own); changed?(a.card); heard?(.changed(a.card)) }; overlaps(a); pump()
   }
   /// Every agent of every project, its copy of the files and its saved change. What you kept stays in your projects.
   public func clear(_ away: @escaping (URL) throws -> Void) async throws {
-    guard !agents.values.contains(where: \.busy) else { throw Problem("Stop the agents that are working first.") }; store.flush(); let mine = store.worktrees, all = agents.values.map { ($0.card.id, $0.own) } + gone.values.map { ($0.card.id, $0.more) }; for a in agents.values { a.token += 1; settle(a); a.busy = true }
+    guard !agents.values.contains(where: \.busy), eyes.isEmpty else { throw Problem("Stop the agents that are working first.") }; store.flush(); let mine = store.worktrees, all = agents.values.map { ($0.card.id, $0.own) } + gone.values.map { ($0.card.id, $0.more) }; for a in agents.values { a.token += 1; settle(a); a.busy = true }
     for (id, own) in all { let dir = store.folder(id); do { try await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: Self.home(own, mine)) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir) { try away(URL(fileURLWithPath: dir)) } } } catch { for a in agents.values { a.busy = false }; throw error }; agents[id] = nil; gone[id] = nil; drop(id) }
   }
   /// A tossed card returns with its change, ready to review again.
@@ -478,8 +481,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   /// Notes that wait on the change go with every message, because its lines are others after it.
   public func redirect(_ id: String, _ message: String, more: String = "") throws {
     let a = try must(id); guard !a.busy, a.card.state == .done || a.card.state == .failed else { throw Problem("Wait for this agent to finish first.") }
-    let l = a.card.remarks ?? [], mine = Remark.said(l), full = { (p: [String]) in p.filter { !$0.isEmpty } }, said = full([message, mine]).joined(separator: "\n")
-    a.own.message = full([message, l.isEmpty ? "" : Remark.message(l, code: false), l.isEmpty ? "" : Prompt.context([Remark.item(l)]), more]).joined(separator: "\n\n"); if let s = a.own.said { a.own.said = full(s + [mine]) } else { a.own.said = [said] }; a.own.resume = a.card.session; self.more(a); set(a) { $0.remarks = nil; $0.redirects.append(Secrets.redact(said)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
+    endOpinion(id); let l = a.card.remarks ?? [], mine = Remark.said(l), full = { (p: [String]) in p.filter { !$0.isEmpty } }, said = full([message, mine]).joined(separator: "\n")
+    a.own.message = full([message, l.isEmpty ? "" : Remark.message(l, code: false), l.isEmpty ? "" : Prompt.context([Remark.item(l)]), more]).joined(separator: "\n\n"); if let s = a.own.said { a.own.said = full(s + [mine]) } else { a.own.said = [said] }; a.own.resume = a.card.session; self.more(a); set(a) { $0.remarks = nil; $0.opinion = nil; $0.redirects.append(Secrets.redact(said)); $0.checks = CheckResult(); $0.answer = nil }; queue(a); pump()
   }
   public func resume(_ id: String) throws { let a = try must(id); guard !a.busy, let s = a.card.session else { return }; a.own.message = a.own.message ?? "You were interrupted. Continue the task from where you stopped."; a.own.resume = s; queue(a); pump() }
   /// Starts over from your current files.

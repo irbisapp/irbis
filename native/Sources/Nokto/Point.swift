@@ -18,7 +18,7 @@ final class Point: Pane {
   private func track(_ p: NSPoint) { next = p; guard !probing else { return }; probing = true; Task { while let q = next { next = nil; if let i = await aim(q), picks.isEmpty || say != nil { hot = i; mark() } }; probing = false } }
   private var targets: [Target]; private(set) var hot = -1, picks: [Int] = []; private let shade = CAShapeLayer(), marked = CAShapeLayer(), brackets = CAShapeLayer(), hint = Hint(); private var say: Say?
   var sayFrame: NSRect? { say?.frame }
-  var close: () -> Void = {}, start: (String, [Item], Model, NSRect) -> Void = { _, _, _, _ in }; private var models: [Model], none: String?; private let recents: [String], wanted: String?
+  var close: () -> Void = {}, start: (String, [Item], [Model], NSRect) -> Void = { _, _, _, _ in }; private var models: [Model], none: String?; private let recents: [String], wanted: String?
   /// The first time, the box may be open before your agents are found.
   func know(_ m: [Model], none x: String?) { guard models.isEmpty else { return }; models = m; none = x; say?.know(m, wanted: wanted, none: x) }
   static func path(_ r: NSRect) -> CGPath {
@@ -70,7 +70,7 @@ final class Point: Pane {
   /// Pictures of a request that was never started are not kept.
   func tidy() { if !sent { for b in brought { if let f = targets[b.target].item.image { try? FileManager.default.removeItem(atPath: f) } } } }
   var menuLines: [String] { say?.lines() ?? [] }
-  func choose(_ name: String) -> Bool { say?.choose(name) ?? false }
+  func choose(_ name: String) -> Bool { say?.choose(name) ?? false }; func race(_ l: [String]) -> Bool { say?.race(l) ?? false }
   func failed() { sent = false; say?.failed() }; var covers: Bool { say.map { s in picks.contains { targets[$0].rect.intersects(s.frame) } } ?? false }; var labels: [String] { targets.map(\.item.label) }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 53: close(); case 123...126: step(e.keyCode); case 48: if !targets.isEmpty { hot = (hot + (e.modifierFlags.contains(.shift) ? -1 : 1) + targets.count) % targets.count; mark() }; case 36, 76: if hot >= 0 { pick(hot, e.modifierFlags.contains(.shift)) }; default: break }
@@ -99,10 +99,12 @@ final class Hint: Pane {
 /// The request box: what you picked, what should happen, who does it, and three quick ideas.
 final class Say: Pane {
   private let input = Field("What should happen?", size: 15, label: "Request"), recents: [String]; private var models: [Model], none: String?, eager = false; private var ideas: [Button] = [], names: [String] = [], n = 0, idea = 0, recent = -1, context = ""
-  private lazy var who = Button("", .ghost) { [weak self] in self?.menuUp() }; private lazy var enter = Button("", .ghost, picture: T.icon("corner-down-left", T.dim), label: "Start") { [weak self] in self?.send() }
-  var experimental: (String) -> Bool = { _ in false }, go: (String, Model) -> Void = { _, _ in }, leave: () -> Void = {}, move: (UInt16) -> Void = { _ in }, add: () -> Void = {}
+  /// The models of a race, or none. All of them get the same request.
+  private var racers: [Int] = []; private lazy var cup = Button("", .ghost, picture: T.icon("trophy", T.dim), label: "Race: give it to several models") { [weak self] in self?.raceUp() }
+  private lazy var who = Button("", .ghost) { [weak self] in guard let self else { return }; if self.racers.isEmpty { self.menuUp() } else { self.raceUp() } }; private lazy var enter = Button("", .ghost, picture: T.icon("corner-down-left", T.dim), label: "Start") { [weak self] in self?.send() }
+  var experimental: (String) -> Bool = { _ in false }, go: (String, [Model]) -> Void = { _, _ in }, leave: () -> Void = {}, move: (UInt16) -> Void = { _ in }, add: () -> Void = {}
   init(models m: [Model], recents r: [String], wanted: String?, none x: String?) {
-    models = m; recents = r; none = x; super.init(); fill = T.float; layer?.cornerRadius = 10; layer?.shadowOpacity = 0.5; layer?.shadowRadius = 18; layer?.shadowOffset = CGSize(width: 0, height: 6); n = m.firstIndex { $0.key == wanted } ?? 0; [input, who, enter].forEach(addSubview); who.isHidden = m.isEmpty; model()
+    models = m; recents = r; none = x; super.init(); fill = T.float; layer?.cornerRadius = 10; layer?.shadowOpacity = 0.5; layer?.shadowRadius = 18; layer?.shadowOffset = CGSize(width: 0, height: 6); n = m.firstIndex { $0.key == wanted } ?? 0; [input, who, cup, enter].forEach(addSubview); cup.toolTip = "Race: give it to several models and keep the best"; who.isHidden = m.isEmpty; model()
     input.typed = { [unowned self] in recent = -1; eager = false; light(typing ? -1 : 0) }
     input.key = { [unowned self] s, f in
       let shift = f.contains(.shift)
@@ -120,12 +122,12 @@ final class Say: Pane {
   private var words: String { input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }; private var typing: Bool { !words.isEmpty }
   private func light(_ i: Int) { idea = i; for (k, b) in ideas.enumerated() { b.on = k == i }; if names.indices.contains(i), window != nil { NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: names[i], .priority: NSAccessibilityPriorityLevel.medium.rawValue]) } }
   private func put(_ s: String) { input.stringValue = s; input.currentEditor()?.selectedRange = NSRange(location: s.utf16.count, length: 0) }
-  private func model() { guard models.indices.contains(n) else { return }; who.picture = T.logo(models[n]); who.toolTip = "Tab picks the next model"; who.setAccessibilityLabel("Model: \(models[n].name)"); place() }
+  private func model() { cup.isHidden = models.count < 2; cup.on = !racers.isEmpty; guard models.indices.contains(n) else { return }; if !racers.isEmpty { who.picture = nil; who.toolTip = racers.map { models[$0].name }.joined(separator: ", "); who.setAccessibilityLabel("Race: \(racers.map { models[$0].name }.joined(separator: ", "))"); return place() }; who.picture = T.logo(models[n]); who.toolTip = "Tab picks the next model"; who.setAccessibilityLabel("Model: \(models[n].name)"); place() }
   /// The highlighted idea, or else what you typed.
-  private func send() { let t = names.indices.contains(idea) ? names[idea] : words; if models.isEmpty { eager = none == nil && !t.isEmpty; return }; if !t.isEmpty, enter.enabled { enter.enabled = false; go(t, models[n]) } }
+  private func send() { let t = names.indices.contains(idea) ? names[idea] : words; if models.isEmpty { eager = none == nil && !t.isEmpty; return }; if !t.isEmpty, enter.enabled { enter.enabled = false; go(t, racers.count > 1 ? racers.map { models[$0] } : [models[n]]) } }
   func choose(_ name: String) -> Bool { guard let i = models.firstIndex(where: { $0.name == name }) else { return false }; n = i; model(); return true }
   /// Return before the models were there counts as soon as they are.
-  func know(_ m: [Model], wanted: String?, none x: String?) { models = m; none = x; n = m.firstIndex { $0.key == wanted } ?? 0; who.isHidden = m.isEmpty; model(); place(); if eager { eager = false; send() } }
+  func know(_ m: [Model], wanted: String?, none x: String?) { racers = []; models = m; none = x; n = m.firstIndex { $0.key == wanted } ?? 0; who.isHidden = m.isEmpty; model(); place(); if eager { eager = false; send() } }
   /// The menu in words, for the driver.
   func lines(_ m: NSMenu? = nil, _ d: String = "") -> [String] {
     var out: [String] = []; for i in (m ?? menu()).items where !i.isSeparatorItem { var t = d + i.title; if i.image != nil { t += " [logo]" }; if i.state == .on { t += " [on]" }; out.append(t); if let s = i.submenu { out += lines(s, d + "  ") } }; return out
@@ -133,19 +135,29 @@ final class Say: Pane {
   func failed() { enter.enabled = true; focus() }
   func focus() { if input.currentEditor() == nil { input.focus() } }
   @objc private func chose(_ i: NSMenuItem) { n = i.tag; model(); focus() }
+  /// The first press takes the model you have and one of each other agent. The menu stays until you are done picking.
+  private func raceUp() {
+    if racers.isEmpty { racers = [n]; for i in models.indices where racers.count < 3 && !racers.contains(where: { models[$0].tool == models[i].tool }) { racers.append(i) }; if racers.count < 2, let i = models.indices.first(where: { $0 != n }) { racers.append(i) }; model() }
+    let was = racers, m = menu(race: true), h = NSMenuItem(title: "The same task for up to \(Manager.most) models", action: nil, keyEquivalent: ""); h.isEnabled = false; m.insertItem(h, at: 0); m.addItem(.separator()); let off = NSMenuItem(title: "No race", action: #selector(noRace(_:)), keyEquivalent: ""); off.target = self; m.addItem(off)
+    m.popUp(positioning: nil, at: NSPoint(x: cup.frame.minX, y: cup.frame.maxY + 6), in: self); DispatchQueue.main.async { [weak self] in guard let self, window != nil else { return }; if racers != was, !racers.isEmpty { raceUp() } else { focus() } }
+  }
+  @objc private func noRace(_ i: NSMenuItem) { racers = []; model() }
+  @objc private func joined(_ i: NSMenuItem) { if let k = racers.firstIndex(of: i.tag) { if racers.count > 1 { racers.remove(at: k) } } else if racers.count < Manager.most { racers.append(i.tag) }; model() }
+  /// By name, for the driver.
+  func race(_ l: [String]) -> Bool { let i = l.compactMap { x in models.firstIndex { $0.name == x } }; guard i.count == l.count else { return false }; racers = i; model(); return true }
   /// Tools by name, when there is more than one. A long list of an added agent gets a menu of its own.
   private func menuUp() { menu().popUp(positioning: nil, at: NSPoint(x: who.frame.minX, y: who.frame.maxY + 6), in: self) }
-  func menu() -> NSMenu {
+  func menu(race: Bool = false) -> NSMenu {
     let m = NSMenu(), tools = models.reduce(into: [String]()) { if !$0.contains($1.tool) { $0.append($1.tool) } }; m.autoenablesItems = false
     for t in tools {
       let l = models.enumerated().filter { $0.element.tool == t }, title = (Tools.find(t)?.name ?? t) + (experimental(t) ? ", experimental" : ""); var to = m
-      if tools.count > 1 { if t != tools[0] { m.addItem(.separator()) }; let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); m.addItem(h); if t.hasPrefix(Added.mark), l.count > 6 { to = NSMenu(); to.autoenablesItems = false; h.submenu = to; h.image = T.logo(l[0].element); h.state = models[n].tool == t ? .on : .off } else { h.isEnabled = false } }
-      for (i, x) in l { let it = NSMenuItem(title: x.name, action: #selector(chose(_:)), keyEquivalent: ""); it.target = self; it.tag = i; it.image = T.logo(x); it.state = i == n ? .on : .off; let pays = x.billing == .subscription ? "Your plan" : x.billing == .perUse ? "Billed per use" : "Billing: check provider"; if #available(macOS 14.4, *) { it.subtitle = pays } else { it.toolTip = pays }; to.addItem(it) }
+      if tools.count > 1 { if t != tools[0] { m.addItem(.separator()) }; let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); m.addItem(h); if t.hasPrefix(Added.mark), l.count > 6 { to = NSMenu(); to.autoenablesItems = false; h.submenu = to; h.image = T.logo(l[0].element); h.state = race ? racers.contains { models[$0].tool == t } ? .on : .off : models[n].tool == t ? .on : .off } else { h.isEnabled = false } }
+      for (i, x) in l { let it = NSMenuItem(title: x.name, action: race ? #selector(joined(_:)) : #selector(chose(_:)), keyEquivalent: ""); it.target = self; it.tag = i; it.image = T.logo(x); it.state = (race ? racers.contains(i) : i == n) ? .on : .off; let pays = x.billing == .subscription ? "Your plan" : x.billing == .perUse ? "Billed per use" : "Billing: check provider"; if #available(macOS 14.4, *) { it.subtitle = pays } else { it.toolTip = pays }; to.addItem(it) }
     }
     return m
   }
   /// Tab goes through your models. An added agent may have hundreds, so only its own first choice takes part.
-  private func next() { let l = models.indices.filter { i in !models[i].tool.hasPrefix(Added.mark) || i == n || models.firstIndex { $0.tool == models[i].tool } == i }; n = l[((l.firstIndex(of: n) ?? -1) + 1) % l.count]; model() }
+  private func next() { racers = []; let l = models.indices.filter { i in !models[i].tool.hasPrefix(Added.mark) || i == n || models.firstIndex { $0.tool == models[i].tool } == i }; n = l[((l.firstIndex(of: n) ?? -1) + 1) % l.count]; model() }
   /// Below what you picked, or above it, or beside it. False when every place would cover it.
   func show(_ items: [Item], near r: NSRect, avoid: [NSRect], in s: NSSize) -> Bool {
     context = (items.count > 1 ? "\(items.count) items: " : "") + items.map(\.label).joined(separator: ", "); let now = Suggest.ideas(items); if now != names { names = now; ideas.forEach { $0.removeFromSuperview() }; ideas = names.enumerated().map { i, t in let b = Button(t, .row) { [unowned self] in light(i); send() }; b.glows = false; b.hover = { [unowned self] in light(i) }; return b }; ideas.forEach(addSubview); light(typing ? -1 : 0) }
@@ -155,8 +167,8 @@ final class Say: Pane {
     frame = good ?? NSRect(x: x, y: s.height - h - 16, width: w, height: h); layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 10, cornerHeight: 10, transform: nil); place(); needsDisplay = true; return good != nil
   }
   private func place() {
-    let w = bounds.width; guard w > 0 else { return }; enter.frame = NSRect(x: w - 36, y: 40, width: 26, height: 24); if models.indices.contains(n) { who.title = w < 400 ? "" : models[n].name }; input.hint = w < 400 ? "Say what you want" : "What should happen?"; let mw = models.isEmpty ? 0 : who.wanted.width + 4; who.frame = NSRect(x: enter.frame.minX - 2 - mw, y: 40, width: mw, height: 24)
-    input.frame = NSRect(x: 14, y: 42, width: max(60, (models.isEmpty ? w - 230 : who.frame.minX) - 20), height: 20); for (i, b) in ideas.enumerated() { b.frame = NSRect(x: 6, y: 76 + CGFloat(i) * 30, width: w - 12, height: 30) }; needsDisplay = true
+    let w = bounds.width; guard w > 0 else { return }; enter.frame = NSRect(x: w - 36, y: 40, width: 26, height: 24); if models.indices.contains(n) { who.title = !racers.isEmpty ? "Race of \(racers.count)" : w < 400 ? "" : models[n].name }; input.hint = w < 400 ? "Say what you want" : "What should happen?"; let mw = models.isEmpty ? 0 : who.wanted.width + 4; who.frame = NSRect(x: enter.frame.minX - 2 - mw, y: 40, width: mw, height: 24); cup.frame = NSRect(x: who.frame.minX - 28, y: 40, width: 26, height: 24)
+    input.frame = NSRect(x: 14, y: 42, width: max(60, (models.isEmpty ? w - 230 : cup.isHidden ? who.frame.minX : cup.frame.minX) - 20), height: 20); for (i, b) in ideas.enumerated() { b.frame = NSRect(x: 6, y: 76 + CGFloat(i) * 30, width: w - 12, height: 30) }; needsDisplay = true
   }
   override func draw(_ d: NSRect) {
     T.draw(T.str(context, T.ui(12), T.dim, line: 18), NSRect(x: 16, y: 12, width: bounds.width - 32, height: 18))

@@ -305,7 +305,7 @@ import Foundation
   static let words = ["needs": ("Needs you", "An agent has a question for you"), "ready": ("Ready", "A result is ready to look at"), "failed": ("Failed", "An agent could not finish")]
   static func payload(_ kind: String, _ card: String, _ origin: String) -> Data { let (t, b) = words[kind]!; return (try? JSONSerialization.data(withJSONObject: ["web_push": 8030, "notification": ["title": t, "body": b, "navigate": origin + "/#a=" + card, "tag": card]] as [String: Any], options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data() }
   private func news(_ c: Card, _ a: Manager.Attention) {
-    let kind: String; switch a { case .needsMe, .stuck: kind = "needs"; case .done: kind = "ready"; case .failed: kind = "failed"; case .budget: return }
+    let kind: String; switch a { case .needsMe, .stuck: kind = "needs"; case .done, .raced: kind = "ready"; case .failed: kind = "failed"; case .budget: return }
     for d in saved.devices where d.ok && !d.mute.contains(kind) { guard let p = d.push, Push.fine(p), let u = URL(string: p.endpoint), let sealed = try? Push.seal(Self.payload(kind, c.id, place.origin), p), let t = try? token(u) else { continue }
       var r = URLRequest(url: u); r.httpMethod = "POST"; r.httpBody = sealed; for (k, v) in ["TTL": "3600", "Urgency": "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "Topic": Self.short(c.id), "Authorization": "vapid t=\(t), k=\(vapid.publicKey.x963Representation.url64)"] { r.setValue(v, forHTTPHeaderField: k) }
       Task { [post] in if let n = try? await post(r), n == 404 || n == 410 { self.change(d.id) { if $0.push == p { $0.push = nil } } } } }

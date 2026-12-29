@@ -119,8 +119,9 @@ public enum GitHub {
     for p in gone { let d = hosts[host(p)] ?? "/"; DispatchQueue.global(qos: .utility).async { let n = GitHub.news(d, host: host(p), repo: p.repo, number: p.number); DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { if let s = n?.state, s != "open" { self?.ended(p, s) } } } } }
     if again { again = false; return look() }; plan()
   }
-  static var quick = 60.0, slow = 300.0
-  private func plan() { timer?.invalidate(); let live = pulls.contains { $0.checks == .waiting }, t = Timer(timeInterval: live ? Self.quick : Self.slow, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }; t.tolerance = 5; RunLoop.main.add(t, forMode: .common); timer = t }
+  /// Somebody waits for the checks, so ask often.
+  var eager: () -> Bool = { false }; static var quick = 60.0, slow = 300.0
+  private func plan() { timer?.invalidate(); let live = pulls.contains { $0.checks == .waiting } || eager(), t = Timer(timeInterval: live ? Self.quick : Self.slow, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }; t.tolerance = 5; RunLoop.main.add(t, forMode: .common); timer = t }
   /// Nokto came to the front. What is older than a minute is asked again.
   public func wake() { if Date().timeIntervalSince(last) > 60 { look() } }
 }

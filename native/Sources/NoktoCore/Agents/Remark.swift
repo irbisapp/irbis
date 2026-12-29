@@ -3,7 +3,8 @@ import Foundation
 /// Something you wrote on a line of a change. It waits there until you send all of them together.
 public struct Remark: Codable, Equatable {
   /// `old` is a line that the change took out, with the number it had. `code` is what stands in the line.
-  public var id: String, path: String, line: Int, old: Bool, text: String, code: String
+  public var id: String, path: String, line: Int, old: Bool, text: String, code: String, /// The model that wrote it. Nil for your own.
+    by: String? = nil
   public init(id: String = UUID().uuidString, path: String, line: Int, old: Bool = false, text: String = "", code: String = "") { self.id = id; self.path = path; self.line = line; self.old = old; self.text = text; self.code = code }
   public func at(_ o: Remark) -> Bool { path == o.path && line == o.line && old == o.old }
   private var place: String { "\(Self.plain(path)), line \(line)" + (old ? ", which was removed" : "") }
@@ -15,8 +16,8 @@ public struct Remark: Codable, Equatable {
   public static func said(_ l: [Remark]) -> String { l.map { "\(($0.path as NSString).lastPathComponent):\($0.line)  \($0.text.components(separatedBy: "\n").joined(separator: " "))" }.joined(separator: "\n") }
   /// The same for the agent. `code` puts the line itself next to each note, for an agent that gets it in no other way.
   public static func message(_ l: [Remark], code: Bool) -> String {
-    "My notes on the change. Do what they ask, and leave the rest as it is.\n\n" + l.enumerated().map { n, r in
-      let c = Secrets.redact(plain(r.code).trimmingCharacters(in: .whitespaces)).prefix(200); return "\(n + 1). \(r.place)\(code && !c.isEmpty ? ": `\(c.replacingOccurrences(of: "`", with: "'"))`" : "")\n   \(r.text.replacingOccurrences(of: "\n", with: "\n   "))" }.joined(separator: "\n")
+    (l.allSatisfy { $0.by != nil } ? "Another model looked at the change and wrote these notes. Check each one yourself. Fix what is right, skip what is wrong, and leave the rest as it is.\n\n" : l.contains { $0.by != nil } ? "Notes on the change. Do what mine ask. Those of a reviewer come from another model: check them first, and skip what is wrong. Leave the rest as it is.\n\n" : "My notes on the change. Do what they ask, and leave the rest as it is.\n\n") + l.enumerated().map { n, r in
+      let c = Secrets.redact(plain(r.code).trimmingCharacters(in: .whitespaces)).prefix(200); return "\(n + 1). \(r.place)\(r.by.map { " (reviewer \($0))" } ?? "")\(code && !c.isEmpty ? ": `\(c.replacingOccurrences(of: "`", with: "'"))`" : "")\n   \(r.text.replacingOccurrences(of: "\n", with: "\n   "))" }.joined(separator: "\n")
   }
   /// The lines themselves are data, not something you asked for.
   static func item(_ l: [Remark]) -> Item { Item(kind: .text, label: "Lines with notes", text: l.map { "\($0.place):\n\(plain($0.code).prefix(400))" }.joined(separator: "\n\n")) }
