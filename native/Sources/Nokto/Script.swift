@@ -219,8 +219,8 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "race": let l = s.dropFirst().compactMap { $0 as? String }; if app.shell.point?.race(l) != true { say(["failed": "no race of \(l)"]); return app.quit(nil) }; after(30)
     case "tour": say(app.shell.tour?.state ?? ["none": true]); after(0)
     // You were gone for so many seconds, and are back now.
-    case "leave": app.base.leaves(); after(0)
-    case "return": app.base.left = Date().timeIntervalSince1970 - n[0]; app.base.returns(); after(250)
+    case "look-away": app.base.leaves(); after(0)
+    case "look-back": app.base.left = Date().timeIntervalSince1970 - n[0]; app.base.returns(); after(250)
     case "recap": say(app.shell.recapped?.state ?? ["none": true]); after(0)
     case "race-sheet": say(app.shell.racing?.state ?? ["closed": true]); after(0)
     // The menu of the button is macOS's own, so the driver says which model it would have been.
