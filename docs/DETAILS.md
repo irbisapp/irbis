@@ -25,6 +25,28 @@ Commit is in the Files list, on a kept change, and under File (<kbd>⌥</kbd> <k
 - Files that may hold secrets are not ticked. If a line looks like a real key, Nokto names it and asks again. It works by pattern, so it can miss one.
 - Nokto never force-pushes. If a push fails the commit stays, and the next try does only the rest.
 
+## Branches, pull and conflicts
+
+Click the branch in the top bar, or press <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>B</kbd>. You get your branches, the newest first, then those that are only on the server. Type a name that does not exist to make a new branch.
+
+- **Switching** takes edits you did not commit along when they fit. When git would write over something, it stays where it is and tells you which files.
+- **Pull** (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>) follows your git settings for merge or rebase. Without a setting it merges. **Fetch** only looks what is new.
+- **Conflicts** open a panel by themselves. For each file you see what you have and what they have at the first place, and keep yours, take theirs, or open the file and fix it. **Ask an agent** lets one solve them in its copy, and Keep brings that into your folder. **Stop** puts everything back as it was before.
+- In a rebase git swaps the words "ours" and "theirs". Nokto does not: Mine is always your work.
+
+## Your own Claude setup
+
+In Settings, Agents, off until you turn it on. Agents on Claude Code then get your skills, your own `CLAUDE.md` and your MCP servers.
+
+- Every command, web page and MCP tool still asks you, whatever your settings allow. Only plain reading, such as `ls` or `git status` inside the agent's copy, needs no question.
+- Your hooks stay off, because a hook can say yes in your place. So do commands that run inside a skill.
+- MCP servers are programs of yours. They run as you, outside the agent's copy, so read what a tool wants before you allow it. Those questions can only be answered on your Mac, not from the phone.
+- Agents that only read get your `CLAUDE.md` and nothing else.
+
+## In the menu bar
+
+While Nokto is open, its mark is in the menu bar with the number of agents that need you. The menu shows the command they want to run, with Allow Once and Deny below it. A command too long to read there can only be decided in the window. Below that are agents that work, changes to review, your servers and whether they are connected, and your limits. Turn it off in Settings, Notifications.
+
 ## Web pages
 
 - Start your web server in the terminal and Nokto offers to open it beside it. ⌘L opens the browser at any time. ⌘K works on the page: pick a button or a console error.
@@ -70,7 +92,9 @@ The first time, Nokto asks if it may put a small helper on the server, `~/.nokto
 - A click on a `localhost` link opens that port through the connection, only for your Mac. The server has to allow it (`AllowTcpForwarding`).
 - To see or end what runs there without Nokto: `~/.nokto/keep-1 list` and `~/.nokto/keep-1 end ID`. To remove it all, end the terminals and delete `~/.nokto`.
 
-Not there yet: pointing at things, the file list, changes and notes, and Nokto's own agents with Keep and Toss work only on your Mac. On a server you start agents yourself in a tab, and the Agents list shows if they work or wait for you.
+The file list beside the terminal follows you: `cd` into a project and you see its files, what changed since the last commit, and the change of each file. Click a line number to write a note, then send the notes to the agent you started there, or copy them. Nokto only reads there, and looks again every few seconds while you look at it. It needs `git` and `find` on the server.
+
+Not there yet: pointing at things, commits from the panel, and Nokto's own agents with Keep and Toss work only on your Mac. On a server you start agents yourself in a tab, and the Agents list shows if they work or wait for you.
 
 ## Reporting a problem
 
@@ -87,7 +111,7 @@ ln -s /Applications/Nokto.app/Contents/Resources/bin/nokto /usr/local/bin/nokto
 ## Known limits
 
 - `.env` files, keys and credential files are left out of an agent's copy. If one was committed, an agent could still find it in git history.
-- Your personal Claude settings, hooks, skills and MCP servers are not loaded in Nokto runs. The project `CLAUDE.md` is.
+- Hooks and allow rules from your Claude settings are never used in Nokto runs, also not with your own Claude setup turned on. The project `CLAUDE.md` always is.
 - Codex runs in its own sandbox: it can write only in its copy and has no network. When the sandbox blocks a command, Nokto asks you. If you allow it, Nokto runs it outside the sandbox and gives Codex the output. Your Codex settings and rules are not loaded.
 - Agents you add in Settings, Agents speak the Agent Client Protocol. They work in their own copy and Nokto runs the proof. A macOS sandbox keeps them from changing your projects. It also closes `.env` files, keychains, most of `~/Library` and the hidden folders of your home, except the agent's own login and the tools and caches a project needs. They can still read your other files and use the network, they load their own settings, and they decide themselves when to ask. They say "experimental" until one of their fixes is proven on your Mac.
 - The Commit panel takes whole files, not single lines of one. It does not pull, merge or solve conflicts.

@@ -108,8 +108,11 @@ Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never
 - **Redirect:** change an agent's direction while it works, or after
 - **Notes on lines:** click the number of a changed line, write what should be different, and send all your notes back to the agent at once
 - **From fix to pull request:** commit with <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>C</kbd>, push, or open a pull request with the proof already in it. Your name, your hooks, and nothing leaves until you press the button
+- **The rest of git:** click the branch at the top to switch, make a new one or pull (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>B</kbd>). When two people changed the same lines, you see both versions and pick, or ask an agent
+- **Your own Claude setup,** if you turn it on: your skills, `CLAUDE.md` and MCP servers, while every command still asks you
 - **Point from Chrome** with the extension that comes with the app
 - **Notifications** when an agent is done, stuck or needs you
+- **In your menu bar:** how many agents need you, with Allow and Deny right there, what works, your servers and your limits
 
 ## Opens before you blink
 
