@@ -230,7 +230,7 @@ final class Page: Rows {
       let b = NSRect(x: 40, y: r.minY + 2, width: r.width - 56, height: r.height - 8); T.white(i == over && notes ? 0.12 : 0.07).setFill(); b.round(8).fill(); T.icon("message-square", T.dim, 14)?.at(b.minX + 10, b.minY + 10); T.draw(T.str(l.text, T.ui(), T.text, wrap: true), NSRect(x: b.minX + 32, y: b.minY + 7, width: max(40, b.width - 60), height: b.height - 14)); if i == over, notes { T.icon("x", T.dim, 14)?.at(b.maxX - 22, b.minY + 10) }
     case .section:
       T.border.setFill(); NSRect(x: 16, y: r.minY + 8, width: r.width - 32, height: 1).fill(); let t = T.str(l.text, T.ui(13, medium: true), T.text), tw = t.size().width.rounded(.up) + 1; T.draw(t, NSRect(x: 16, y: r.minY + 21, width: tw, height: 20))
-      T.draw(T.str(l.detail, T.ui(12), T.dim), NSRect(x: 24 + tw, y: r.minY + 21, width: max(0, r.width - tw - 60), height: 20)); T.icon(l.open ? "chevron-down" : "chevron-right", T.quiet, 12)?.at(r.width - 26, r.minY + 25)
+      T.draw(T.str(l.detail, T.ui(12), T.dim), NSRect(x: 24 + tw, y: r.minY + 21, width: max(0, r.width - tw - 60), height: 20)); if l.key != nil { T.icon(l.open ? "chevron-down" : "chevron-right", T.quiet, 12)?.at(r.width - 26, r.minY + 25) }
     case .step:
       T.white(0.14).setFill(); if l.up { NSRect(x: 22.5, y: r.minY, width: 1, height: 5).fill() }; if l.down { NSRect(x: 22.5, y: r.minY + 23, width: 1, height: r.height - 23).fill() }
       if let n = l.icon, !n.isEmpty { T.icon(n, l.tint, 14)?.at(16, r.minY + 7) } else { l.tint.setFill(); NSBezierPath(ovalIn: NSRect(x: 20, y: r.minY + 11, width: 6, height: 6)).fill() }
@@ -266,7 +266,10 @@ final class Page: Rows {
 
 /// The right panel: one agent, or one file. The decision buttons stay at the bottom.
 final class Details: Pane {
-  enum What: Equatable { case agent(String), file(String), change(String), check(String), proof(String); var card: String? { switch self { case .agent(let c), .check(let c), .proof(let c): return c; default: return nil } }; var path: String? { switch self { case .file(let p), .change(let p): return p; default: return nil } } }
+  enum What: Equatable { case agent(String), file(String), change(String), check(String), proof(String), pull(String), issue(Int); var link: String? { if case .pull(let l) = self { return l }; return nil }; var card: String? { switch self { case .agent(let c), .check(let c), .proof(let c): return c; default: return nil } }; var path: String? { switch self { case .file(let p), .change(let p): return p; default: return nil } } }
+  /// What a pull request or an issue shows. The window knows them.
+  var feed: (What) -> Feed? = { _ in nil }; private var fed_: Feed?
+  func fed() { guard let w = what, let f = feed(w) else { return }; fed_ = f; title = f.title; body = f.body; note = ""; layOut() }
   private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page, head: Head; private let store: Store, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
   private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], steps: [LogStep] = [], folds: [String: Bool] = [:], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
   /// The note you are writing, and those on your own files. The agents in your terminals can get them, or a new one.
@@ -282,7 +285,7 @@ final class Details: Pane {
   func toggleTalk() { talking.toggle(); stopRedirect(); let l = talking ? "Show the result" : "Show the chat"; chat.picture = T.icon(talking ? "file" : "message-square", T.dim); chat.setAccessibilityLabel(l); chat.toolTip = l; layOut(); if talking { talk.focus() } }
   var chatWords: [String] { talking ? talk.words : [] }
   init(_ m: Manager) {
-    manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, talk, foot, x, back, view, chat, clock].forEach(addSubview); chat.toolTip = "Show the chat"; talk.result = { [weak self] in self?.toggleTalk() }; talk.post = { [weak self] t in guard let self, let id = c?.id else { return }; Task { @MainActor in do { try await m.send(id, t) } catch { self.toast("\(error)", true) } } }; talk.now = { [weak self] in guard let self, let id = c?.id else { return }; do { try m.sendHeld(id) } catch { toast("\(error)", true) } }; foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }; page.toggle = { [weak self] in self?.fold($0) }
+    manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, talk, foot, x, back, view, chat, clock].forEach(addSubview); chat.toolTip = "Show the chat"; talk.result = { [weak self] in self?.toggleTalk() }; talk.post = { [weak self] t in guard let self, let id = c?.id else { return }; Task { @MainActor in do { try await m.send(id, t) } catch { self.toast("\(error)", true) } } }; talk.now = { [weak self] in guard let self, let id = c?.id else { return }; do { try m.sendHeld(id) } catch { toast("\(error)", true) } }; foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }; page.toggle = { [weak self] in guard let self else { return }; if fed_ != nil { if $0.hasPrefix("https://") { see($0) } } else { fold($0) } }
     head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
     page.write = { [weak self] in self?.write($0) }; page.drop = { [weak self] r in var r = r; r.text = ""; self?.put(r) }; page.writer.cancel = { [weak self] in self?.stopWriting() }; page.writer.done = { [weak self] t in guard let self, var r = writing else { return }; r.text = t; if put(r) { stopWriting() } }
   }
@@ -295,13 +298,14 @@ final class Details: Pane {
 
   func show(_ w: What, _ p: Project?) {
     let same = w == what; if !same { stopRedirect(); writing = nil; sure = false; turn += 1; diffs = []; opened = []; steps = []; raw = []; folds = [:]; body = []; loaded = nil; note = "Loading"; store.watchLog(nil) }; what = w; project = p; c = w.card.flatMap(manager.card)
-    let t = turn
+    fed_ = nil; let t = turn
     func read(_ empty: String, _ f: @escaping () throws -> (String, String?), diff: Bool) {
       DispatchQueue.global(qos: .userInitiated).async { let r = Result { try f() }, text = (try? r.get()).flatMap { $0.1 == nil ? $0.0 : nil } ?? "", d = diff ? DiffRow.rows(text) : [], l = diff ? [] : Self.numbered(text)
         DispatchQueue.main.async { guard self.turn == t else { return }; switch r { case .success(let v): self.note = v.1 ?? (text.isEmpty ? empty : ""); case .failure(let e): self.note = "\(e)" }; self.diffs = d; self.body = l; self.draw(); if !same { self.page.scroll(to: 0) } } }
     }
     let part = { (n: String, r: RunFacts?) in r.map { "\(n), exit code \($0.exitCode)\n\n\($0.output.isEmpty ? "It printed nothing." : $0.output)" } }
     switch w {
+    case .pull, .issue: note = ""; if let f = feed(w) { fed_ = f; title = f.title; body = f.body }
     case .agent(let id): title = ""; note = ""; if !same { store.watchLog(id) { [weak self] in self?.log(id) }; log(id) }; change()
     case .file(let f): title = f; read("This file is empty.", { try p?.read(f) ?? ("", nil) }, diff: false)
     case .change(let f): title = f; read("No difference to show.", { (try p?.diff(f) ?? "", nil) }, diff: true)
@@ -403,14 +407,14 @@ final class Details: Pane {
       head.waiting = waiting; page.headH = head.build(c, w); buttons = actions(c); f = 52; var bx: CGFloat = 12, y: CGFloat = redirect == nil ? 12 : 52; if buttons.first?.look != .main { bx = 6 }
       let edge = bx; for b in buttons { let s = b.wanted; if bx > edge, bx + s.width > w - 8 { bx = edge; y += 32; f += 32 }; b.frame = NSRect(x: bx, y: y, width: min(s.width, w - 16), height: 28); b.enabled = !waiting; foot.addSubview(b); bx += s.width + 4 }; if redirect != nil { f += 40 }
       let tw = T.str(c.look.1, T.ui(13, medium: true), T.text).size().width; clock.frame = NSRect(x: 44 + tw, y: 10, width: max(0, w - 148 - tw), height: 20)
-    } else { page.headH = 0; if case .change? = what, !notes.isEmpty { buttons = sendNotes(); f = 52; var bx: CGFloat = 12, y: CGFloat = 12; for b in buttons { let s = b.wanted; if bx > 12, bx + s.width > w - 8 { bx = 12; y += 32; f += 32 }; b.frame = NSRect(x: bx, y: y, width: min(s.width, w - 24), height: 28); b.enabled = !waiting; foot.addSubview(b); bx += s.width + 4 } } }
+    } else { page.headH = 0; if let l = fed_?.buttons { buttons = l.map { b in Button(b.name, b.main ? .main : .plain, go: b.go) } } else if case .change? = what, !notes.isEmpty { buttons = sendNotes() }; if !buttons.isEmpty { f = 52; var bx: CGFloat = 12, y: CGFloat = 12; for b in buttons { let s = b.wanted; if bx > 12, bx + s.width > w - 8 { bx = 12; y += 32; f += 32 }; b.frame = NSRect(x: bx, y: y, width: min(s.width, w - 24), height: 28); b.enabled = !waiting; foot.addSubview(b); bx += s.width + 4 } } }
     foot.isHidden = f == 0; foot.fill = T.white(0.04); foot.frame = NSRect(x: 0, y: H - f, width: w, height: f); box.isHidden = redirect == nil; box.frame = NSRect(x: 12, y: 12, width: w - 24, height: 32); redirect?.frame = NSRect(x: 20, y: 19, width: w - 40, height: 18); page.frame = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40 - f)); page.isHidden = talks; talk.isHidden = !talks; talk.frame = page.frame; draw()
   }
   override func setFrameSize(_ n: NSSize) { let old = bounds.size; super.setFrameSize(n); if n != old { layOut() } }
   override func draw(_ d: NSRect) {
     let w = bounds.width
     if title.isEmpty, let c { let (tone, word) = c.look; tone.setFill(); NSBezierPath(ovalIn: NSRect(x: 16, y: 17, width: 6, height: 6)).fill(); T.draw(T.str(word, T.ui(13, medium: true), c.state == .done || c.group == .settled ? T.text : tone), NSRect(x: 30, y: 10, width: w - 100, height: 20)) }
-    else if let p = what?.path { T.icon(FileIcon.name(p), T.dim)?.at(16, 12); T.draw(T.str(title, T.ui(), T.text), NSRect(x: 40, y: 10, width: w - 110, height: 20)) } else { T.draw(T.str(title, T.ui(), T.text), NSRect(x: 40, y: 10, width: w - 110, height: 20)) }
+    else if let p = what?.path { T.icon(FileIcon.name(p), T.dim)?.at(16, 12); T.draw(T.str(title, T.ui(), T.text), NSRect(x: 40, y: 10, width: w - 110, height: 20)) } else if let f = fed_ { f.tone.setFill(); NSBezierPath(ovalIn: NSRect(x: 16, y: 17, width: 6, height: 6)).fill(); T.draw(T.str(title, T.ui(13, medium: true), T.text), NSRect(x: 30, y: 10, width: w - 100, height: 20)); if !f.note.isEmpty { T.draw(T.str(f.note, T.ui(), T.dim, center: true), NSRect(x: 16, y: bounds.midY - 10, width: w - 32, height: 20)) } } else { T.draw(T.str(title, T.ui(), T.text), NSRect(x: 40, y: 10, width: w - 110, height: 20)) }
     if !note.isEmpty { T.draw(T.str(note, T.ui(), T.dim, wrap: true, center: true), NSRect(x: 16, y: bounds.midY - 20, width: w - 32, height: 60)) }
   }
 
@@ -433,14 +437,14 @@ final class Details: Pane {
     case .done:
       if c.kind == .explain { return [Button("Done", .main) { [unowned self] in act { [unowned self] in try await m.toss(id); decided(id) } }, again] }
       if c.conflicts != nil { return [Button("Resolve with an agent", .main) { [unowned self] in act { [unowned self] in let n = try await m.resolve(id); go(.agent(n.id)) } }, again, toss] }
-      return (c.files.isEmpty ? [] : [Button("Keep", .main) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty || project?.hosted != true ? [] : [out(c)]) + (c.files.isEmpty ? [] : seeing(c)) + [again, toss]
+      return (c.onto != nil && !c.files.isEmpty ? [out(c, .main)] : []) + (c.files.isEmpty ? [] : [Button("Keep", c.onto == nil ? .main : .plain) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty || project?.hosted != true || c.onto != nil ? [] : [out(c)]) + (c.files.isEmpty ? [] : seeing(c)) + [again, toss]
     case .failed: let retry = { (l: Button.Look) in Button("Retry", l) { [unowned self] in act { try await m.retry(id) } } }; let back = (c.failure?.kind == .interrupted || c.failure?.kind == .limit) && c.session != nil
       return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + other(c, c.failure?.kind == .limit) + [again, toss]
     case .kept: return (c.pull != nil ? [out(c)] : c.commit == nil ? [Button("Commit", .main) { [unowned self] in ship(id) }] : []) + [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]
     case .tossed: return (c.pull != nil ? [out(c)] : []) + (c.files.isEmpty && c.kind != .explain ? [] : [Button("Bring back") { [unowned self] in act { try await m.bringBack(id) } }]) }
   }
   /// The pull request it is in, or a new one.
-  private func out(_ c: Card) -> Button { let b = Button(c.pull == nil ? "Pull request" : "See pull request") { [unowned self] in if let u = c.pull { see(u) } else { ship(c.id) } }; b.toolTip = c.pull ?? "Pushes this change by itself. Your folder stays as it is."; return b }
+  private func out(_ c: Card, _ l: Button.Look = .plain) -> Button { let b = Button(c.pull != nil ? "See pull request" : c.onto.map { "Push to #\($0.number)" } ?? "Pull request", l) { [unowned self] in if let u = c.pull { see(u) } else { ship(c.id) } }; b.toolTip = c.pull ?? "Pushes this change by itself. Your folder stays as it is."; return b }
   /// Other models that a Claude limit does not stop. None are offered when none are set up.
   private func others(_ c: Card) -> [Model] { store.tools.filter(\.signedIn).flatMap(\.models).filter { $0.maker != c.model.maker || $0.via != c.model.via } }
   private func other(_ c: Card, _ on: Bool) -> [Button] { on && !others(c).isEmpty ? [Button("Other model") { [unowned self] in let m = NSMenu(); for (n, x) in others(c).enumerated() { let i = NSMenuItem(title: x.name, action: #selector(moved(_:)), keyEquivalent: ""); i.target = self; i.tag = n; i.image = T.logo(x); m.addItem(i) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }] : [] }

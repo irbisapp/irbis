@@ -49,11 +49,16 @@ public struct Card: Codable, Equatable {
   public var remarks: [Remark]? = nil
   /// The commit you made of it, and the pull request it is in.
   public var commit: String? = nil, pull: String? = nil
+  /// The issue it started from, and the open pull request its work goes to.
+  public var issue: Int? = nil, onto: Onto? = nil
+  /// How its pull request ended: merged or closed.
+  public var ended: String? = nil
 }
 extension Card {
   /// What a card is called in one or two words, and its color.
   public enum Tone: String { case green, red, orange, yellow, blue, gray }
   public var status: (tone: Tone, word: String) {
+    if [.kept, .tossed].contains(state), pull != nil, let e = ended { return (.gray, e == "merged" ? "Merged" : "Closed") }
     switch state { case .needsMe: return (.yellow, ask?.kind == .stuck ? "May be stuck" : ask?.kind == .budget ? "Budget used" : "Needs you"); case .failed: return (.red, failure?.kind == .stopped ? "Stopped" : "Failed"); case .working: return (.blue, "Working"); case .queued: return (.gray, "Queued"); case .kept: return (.gray, pull != nil ? "Pull request" : commit != nil ? "Committed" : "Kept"); case .tossed: return (.gray, pull != nil ? "Pull request" : commit != nil ? "Pushed" : kind == .explain ? "Read" : "Tossed"); case .done: break }
     if conflicts != nil { return (.orange, "Conflict") }; if kind == .explain { return (.gray, "Answered") }; if proof?.state == .broken { return (.red, "Still broken") }; if proof?.state == .partly { return (.orange, "Partly fixed") }; if visual?.state == .broken { return (.red, "Still broken") }
     if checks.status == .failed { return (.red, "Check failed") }; if proof?.state == .fixed || visual?.state == .fixed { return (.green, "Fixed") }; if visual?.state == .changed { return (.blue, "Check the look") }; return checks.status == .passed ? (.green, "Done") : (.gray, "Done, not verified")

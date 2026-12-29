@@ -49,7 +49,7 @@ public enum Ship {
     if !h.contains("."), h != "localhost", let r = try? Exec.run("/usr/bin/ssh", ["-G", "--", h], cwd: "/", env: ShellEnv.clean(), timeout: 5), let l = String(decoding: r.out, as: UTF8.self).components(separatedBy: "\n").first(where: { $0.hasPrefix("hostname ") }) { h = String(l.dropFirst(9)) }
     while p.hasPrefix("/") { p.removeFirst() }; if p.hasSuffix("/") { p.removeLast() }; if p.hasSuffix(".git") { p.removeLast(4) }; return Remote(name: name, host: h.lowercased(), path: p)
   }
-  private static func remote(_ root: String, _ n: String) -> Remote { remote(n, line(root, ["remote", "get-url", "--push", n])) ?? remote(n, line(root, ["remote", "get-url", n])) ?? Remote(name: n, host: nil, path: nil) }
+  static func remote(_ root: String, _ n: String) -> Remote { remote(n, line(root, ["remote", "get-url", "--push", n])) ?? remote(n, line(root, ["remote", "get-url", n])) ?? Remote(name: n, host: nil, path: nil) }
   /// Reads everything the panel shows. Nothing is fetched, and nothing changes. Blocks.
   public static func look(_ dir: String) throws -> Place {
     guard let g = try RepoInfo.read(dir) else { throw Problem("There is no git repository here.") }; let root = g.root, f = try files(root), branch = g.detached ? nil : g.branch, all = (line(root, ["remote"]) ?? "").components(separatedBy: "\n").filter { !$0.isEmpty }
@@ -75,9 +75,9 @@ public enum Ship {
     if let b = branch, let d = gh(p.root, ["pr", "list", "--repo", "\(h)/\(i.repo)", "--head", b, "--state", "open", "--json", "url,number,headRepositoryOwner"]), let l = try? JSONDecoder().decode([Pull].self, from: d), let x = l.first(where: { $0.headRepositoryOwner?.login.lowercased() == one.nameWithOwner.split(separator: "/")[0].lowercased() }), safe(x.url, h) { i.open = .init(link: x.url, number: x.number) }
     return i
   }
-  private static func gh(_ root: String, _ a: [String]) -> Data? { guard let g = LoginEnv.which("gh"), let r = try? Exec.run(g, a, cwd: root, env: quiet(root), timeout: 20), r.code == 0 else { return nil }; return r.out }
+  static func gh(_ root: String, _ a: [String], limit: TimeInterval = 20) -> Data? { guard let g = LoginEnv.which("gh"), let r = try? Exec.run(g, a, cwd: root, env: quiet(root), timeout: limit), r.code == 0 else { return nil }; return r.out }
   private static func quiet(_ root: String) -> [String: String] { env(root).merging(["GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1"]) { $1 } }
-  private static func safe(_ u: String, _ host: String) -> Bool { guard let x = URL(string: u) else { return false }; return x.scheme == "https" && x.host?.lowercased() == host && x.user == nil }
+  static func safe(_ u: String, _ host: String) -> Bool { guard let x = URL(string: u) else { return false }; return x.scheme == "https" && x.host?.lowercased() == host && x.user == nil }
 
   // ---- keys that should not leave ----
 
@@ -114,7 +114,7 @@ public enum Ship {
     var t = me.replace(one, ""), body = all; if t != one { t = t.prefix(1).uppercased() + t.dropFirst() }; while let l = t.last, ".:!,;".contains(l) { t.removeLast() }
     if t.isEmpty { t = here(c.request).components(separatedBy: "\n")[0] } else if t.count <= 72, let r = all.range(of: one) { body = String(all[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) }
     if t.count > 72 { t = String(t.prefix(73)); t = t.lastIndex(of: " ").map { String(t[..<$0]) } ?? String(t.prefix(72)) }
-    return (t, [body, proof(c).map(here).joined(separator: "\n")].filter { !$0.isEmpty }.joined(separator: "\n\n"))
+    return (t, [body, c.issue.map { "Closes #\($0)" } ?? "", proof(c).map(here).joined(separator: "\n")].filter { !$0.isEmpty }.joined(separator: "\n\n"))
   }
   /// Only what Nokto ran itself.
   static func proof(_ c: Card) -> [String] {
@@ -128,6 +128,11 @@ public enum Ship {
   public static func ground(_ p: Place, patch: Data) -> (ref: String, main: Bool)? {
     for (r, m) in [(p.remote.flatMap { r in p.main.map { "refs/remotes/\(r.name)/\($0)" } }, true), ("HEAD", false)] { if let r, let sha = line(p.root, ["rev-parse", "--verify", "-q", r + "^{commit}"]), fits(p.root, sha, patch) { return (sha, m) } }; return nil
   }
+  /// The same for an open pull request: its branch as it is on the server right now. Blocks.
+  public static func ground(_ p: Place, patch: Data, onto o: Onto, card: String) throws -> String? {
+    let r = Worktree.ref(card, "onto"), f = try run(p.root, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", o.remote, "+refs/heads/\(o.branch):\(r)"], limit: 120); guard f.code == 0 else { throw Stuck(words: "Nokto could not get \(o.branch) from \(o.remote). Check your connection, then try again.") }
+    guard let sha = line(p.root, ["rev-parse", "--verify", "-q", r + "^{commit}"]) else { return nil }; return fits(p.root, sha, patch) ? sha : nil
+  }
   private static func fits(_ root: String, _ sha: String, _ patch: Data) -> Bool {
     let t = NSTemporaryDirectory() + "nokto-fits-" + UUID().uuidString; guard (try? FileManager.default.createDirectory(atPath: t, withIntermediateDirectories: true)) != nil else { return false }; defer { try? FileManager.default.removeItem(atPath: t) }; let e = ["GIT_INDEX_FILE": t + "/index"]
     return (try? Git.raw(root, ["read-tree", sha], env: e))?.code == 0 && (try? Git.raw(root, ["apply", "--cached", "--check", "--whitespace=nowarn"], env: e, input: patch))?.code == 0
@@ -138,8 +143,8 @@ public enum Ship {
 public final class Trip {
   /// `patch` is the change of an agent. It is committed in a copy of its own, and your folder, branch and index stay as they are.
   public struct Plan {
-    public var files: [String], title: String, body: String, goal: Ship.Goal, branch: String?, draft = false, into: Ship.Into? = nil, patch: (data: Data, on: String, dir: String, home: String)? = nil
-    public init(files: [String] = [], title: String, body: String = "", goal: Ship.Goal, branch: String? = nil, draft: Bool = false, into: Ship.Into? = nil, patch: (data: Data, on: String, dir: String, home: String)? = nil) { self.files = files; self.title = title; self.body = body; self.goal = goal; self.branch = branch; self.draft = draft; self.into = into; self.patch = patch }
+    public var files: [String], title: String, body: String, goal: Ship.Goal, branch: String?, draft = false, into: Ship.Into? = nil, patch: (data: Data, on: String, dir: String, home: String)? = nil, onto: Onto? = nil
+    public init(files: [String] = [], title: String, body: String = "", goal: Ship.Goal, branch: String? = nil, draft: Bool = false, into: Ship.Into? = nil, patch: (data: Data, on: String, dir: String, home: String)? = nil, onto: Onto? = nil) { self.onto = onto; self.files = files; self.title = title; self.body = body; self.goal = goal; self.branch = branch; self.draft = draft; self.into = into; self.patch = patch }
   }
   public struct Done { public var branch: String; public var commit: String?, pull: String?, number: Int?, page: String? }
   public let place: Ship.Place; public private(set) var commit: String?, branch: String?, pushed = false; private var target = "", offered: String?
@@ -152,6 +157,10 @@ public final class Trip {
     if branch == nil {
       if p.patch != nil || !p.files.isEmpty { say("Committing") }; if p.patch != nil { try apart(p) } else { try here(p) }
       target = p.patch == nil && p.branch == nil ? place.target : branch!
+    }
+    if let o = p.onto {
+      if !pushed { say("Pushing"); target = o.branch; let x = try Ship.run(root, ["push", o.remote, "\(commit!):refs/heads/\(o.branch)"]); guard x.code == 0 else { throw Ship.stuck(x, "push", place, target) }; pushed = true }
+      return Done(branch: o.branch, commit: commit, pull: o.link, number: o.number)
     }
     var out = Done(branch: branch!, commit: commit); guard p.goal != .commit, let r = place.remote else { return out }
     if !pushed {
@@ -180,8 +189,8 @@ public final class Trip {
     branch = p.branch ?? place.branch ?? ""
   }
   private func apart(_ p: Plan) throws {
-    let x = p.patch!, b = p.branch!; var made = false; if Disk.exists(x.dir) { try Worktree.remove(root, dir: x.dir, home: x.home) }; do {
-      try git(["worktree", "add", "-q", "-b", b, x.dir, x.on]); made = true; _ = try? Clone.modules(from: root, to: x.dir); try Git.text(x.dir, ["apply", "--index", "--whitespace=nowarn"], input: x.data)
+    let x = p.patch!, b = p.onto?.branch ?? p.branch!; var made = false; if Disk.exists(x.dir) { try Worktree.remove(root, dir: x.dir, home: x.home) }; do {
+      try git(p.onto == nil ? ["worktree", "add", "-q", "-b", b, x.dir, x.on] : ["worktree", "add", "-q", "--detach", x.dir, x.on]); made = p.onto == nil; _ = try? Clone.modules(from: root, to: x.dir); try Git.text(x.dir, ["apply", "--index", "--whitespace=nowarn"], input: x.data)
       let r = try Ship.run(x.dir, ["commit", "-q", "--cleanup=whitespace", "-F", "-"], input: Data(Self.message(p).utf8)); if r.code != 0 { throw Ship.stuck(r, "commit", place, b) }; commit = try Git.text(x.dir, ["rev-parse", "HEAD"])
     } catch { try? Worktree.remove(root, dir: x.dir, home: x.home); if made { _ = try? Git.raw(root, ["branch", "-D", b]) }; throw error }
     try? Worktree.remove(root, dir: x.dir, home: x.home); branch = b

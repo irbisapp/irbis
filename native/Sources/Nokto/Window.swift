@@ -8,7 +8,8 @@ import NoktoCore
   private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); let updateButton = Button("", .main) {}, news = News(); var palette: Palette?, talks: TalkSearch?, search: Talks?, ship: ShipSheet?, clash: ClashSheet?, reporting: ReportSheet?, looking = false; private var toastView: Hint?, toastEnd: DispatchWorkItem?, gitless = false
   /// The first screen is in front. `loose` is a terminal without a project. `here` is the project you are looking at.
   var home = true; /// The folder on a server, and what asks there again.
-  var away: Project?, beat: Timer?; var here: Project? { home ? nil : project }
+  var away: Project?, beat: Timer?; /// What GitHub said about each pull request you looked at, and when it was changed then.
+  var told: [String: (at: String, news: PullNews)] = [:], reading = Set<String>(), issues: [Issue] = [], sending = false; var here: Project? { home ? nil : project }
   /// You closed the window. What runs in it goes on.
   var closed = false
   var phone: Phone { base.phone }; var link: Link { base.link }; var line: StatusLine { base.line }; var guide: Guide { base.guide }; var updates: Updater? { base.updates }
@@ -18,7 +19,7 @@ import NoktoCore
     bar.meter.feed = { [unowned b] in (b.agents, b.store.settings.bars) }; bar.meter.go = { [unowned self] in usage($0) }; bar.meter.tick(); deck.saved = { [unowned b] in b.save() }; b.lend(deck); news.moved = { [unowned self] in base.later = news.later; base.updated(base.updates?.state ?? .none) }
     let toast = { [unowned self] (t: String, bad: Bool) in say(t, bad: bad) }; details.toast = toast; side.toast = toast; deck.toast = toast; deck.homes = { [unowned b] in (b.claudeHome, b.copilotHome) }; deck.bringBack = { [unowned self] in reopenTab() }; deck.titled = { [unowned self] t in window?.title = t.isEmpty ? deck.front.isEmpty ? "Nokto" : Self.called(deck.front) : t }; desk.taken = { [unowned self] in base.has($0, but: self) != nil }; deck.point = { [unowned self] in togglePoint($0, at: $1) }; deck.served = { [unowned self] in heard($0) }; deck.local = { [unowned self] in openBrowser($0) }
     deck.guested = { [unowned self] in agents.guests = deck.guests(); side.visited = !agents.guests.isEmpty; count(); base.save() }; deck.wandered = { [unowned self] in track() }; desk.changed = { [unowned self] in wish(); base.tray.tick() }; desk.say = { [unowned self] in say($0) }; desk.asks = { [unowned self] w in base.notes.add(Note(.needsMe, "\(w.who) needs you", "It wants to run a command in \(w.place).")); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: "\(w.who) wants to run a command", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
-    desk.opened = { [unowned self] p in store.settings.projects = Array((store.settings.projects.filter { $0 != p } + [p]).suffix(12)); store.settings.visited[p] = Date().timeIntervalSince1970; count() }; bar.go = { [unowned self] in turn(to: $0) }; bar.shut = { [unowned self] in shut($0) }; agents.visit = { [unowned self] in closePoint(); deck.visit($0) }
+    desk.opened = { [unowned self] p in store.settings.projects = Array((store.settings.projects.filter { $0 != p } + [p]).suffix(12)); store.settings.visited[p] = Date().timeIntervalSince1970; count() }; bar.go = { [unowned self] in turn(to: $0) }; bar.shut = { [unowned self] in shut($0) }; agents.visit = { [unowned self] in closePoint(); deck.visit($0) }; agents.see = { [unowned self] in see(pull: $0) }; details.feed = { [unowned self] in feed($0) }
     details.visitors = { [unowned self] in deck.guests() }; details.hand = { [unowned self] id, t in deck.hand(id, t) }
     details.begin = { [unowned self] t in
       guard let p = project else { return false }; let all = store.tools.filter(\.signedIn).flatMap(\.models); guard let m = all.first(where: { $0.key == store.settings.defaultModel ?? store.settings.model }) ?? all.first else { say(store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready", bad: true); return false }
@@ -41,7 +42,7 @@ import NoktoCore
 
   func changed(_ c: Card) { if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; count() }
   func removed(_ id: String) { agents.remove(id); if details.what?.card == id { closeDetails() }; count() }
-  func refill() { if let p = project { fill(p) }; count() }
+  func refill() { if let p = project { fill(p) }; count(); followed() }
   func change(_ f: (inout Settings) -> Void) { base.change(f) }; func findTools(force: Bool = false) { base.findTools(force: force) }; func add(_ a: Added, icon: String? = nil) { base.add(a, icon: icon) }; func drop(_ id: String) { base.drop(id) }
   func testNews() { base.testNews() }; func newsBlocked(_ f: @escaping (Bool) -> Void) { base.newsBlocked(f) }
   func teach(_ on: Bool) { do { if on { try guide.add(); say("Added. New sessions of Claude Code and Codex know it") } else { try guide.remove(); say("Removed") } } catch { say("\(error)", bad: true) } }
@@ -209,10 +210,10 @@ import NoktoCore
 
   private var upNext: String?
   func open(_ w: Details.What) {
-    let new = details.what == nil, list = window?.firstResponder === side.list; if case .agent(let id) = w { upNext = agents.next(after: id) }; details.show(w, beside); agents.chosen = w.card; side.tree.chosen = w.path; if case .change = w { side.tree.changes = true } else { side.tree.changes = false }
+    let new = details.what == nil, list = window?.firstResponder === side.list; if case .agent(let id) = w { upNext = agents.next(after: id) }; details.show(w, beside); agents.chosen = w.card; agents.seen = w.link; side.tree.chosen = w.path; if case .change = w { side.tree.changes = true } else { side.tree.changes = false }
     if new { place(); details.appear() } else { count() }; if !list { window?.makeFirstResponder(details.page) }
   }
-  func closeDetails() { guard details.what != nil else { return }; let inside = (window?.firstResponder as? NSView)?.isDescendant(of: details) ?? false; details.stop(); agents.chosen = nil; side.tree.chosen = nil; place(); if inside { focusTerm() } }
+  func closeDetails() { guard details.what != nil else { return }; let inside = (window?.firstResponder as? NSView)?.isDescendant(of: details) ?? false; details.stop(); agents.chosen = nil; agents.seen = nil; side.tree.chosen = nil; place(); if inside { focusTerm() } }
   /// The agent you are on, or the first one worth a look.
   func toggleDetails() { closePoint(); if details.what != nil { return closeDetails() }; if case .card(let id)? = agents.cells.indices.contains(agents.cursor) ? agents.cells[agents.cursor] : nil { return open(.agent(id)) }; if let c = Card.Group.allCases.lazy.compactMap({ self.agents.group($0).first }).first { open(.agent(c.id)) } }
   /// Escape in a list: first the details close, then the keyboard goes back to the terminal.

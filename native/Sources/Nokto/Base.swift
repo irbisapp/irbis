@@ -40,6 +40,13 @@ import NoktoCore
   /// The window that has this project open. It is never open twice, except for plain terminals.
   func has(_ p: String, but me: Shell? = nil) -> Shell? { p == Shell.den ? nil : shells.first { $0 !== me && $0.deck.rooms.contains(p) } }
 
+  /// Your open pull requests.
+  private(set) lazy var following: Following = { let f = Following(); f.on = store.settings.follow
+    f.changed = { [unowned self] in shells.forEach { $0.followed() }; tray.tick() }; f.turned = { [unowned self] p in tell(p, "Pull request #\(p.number): \(p.status.word.lowercased())", p.checks == .failed ? .failed : .needsMe) }
+    f.ended = { [unowned self] p, s in manager.ended(p.link, s); shells.forEach { if $0.details.what == .pull(p.link) { $0.closeDetails() } }; tell(p, "Pull request #\(p.number) was \(s)", .done) }; return f }()
+  private func tell(_ p: Pull, _ t: String, _ k: Note.Kind) { if NSApp.isActive || always { front?.say(t, bad: k == .failed) }; notes.add(Note(k, t, p.title)) }
+  /// The projects that are open somewhere. Plain terminals and servers have none.
+  func follow() { following.watch(Set(shells.flatMap(\.deck.rooms).filter { $0 != Shell.den && Remote.name($0) == nil })) }
   /// The mark in the menu bar.
   private(set) lazy var tray = Tray(self)
   /// The terminal that drops down over any app.
@@ -54,7 +61,7 @@ import NoktoCore
   /// The window you used last is the last in the list, so it comes back on top.
   private func now(_ e: Past.End) -> Past { Past(at: Date().timeIntervalSince1970, end: e, windows: (shells.filter { $0 !== front } + [front].compactMap { $0 }).compactMap { $0.past(claudeHome, copilotHome) }, cards: manager.every.filter { [.working, .needsMe, .queued].contains($0.state) }.map(\.id), quick: quick.deck?.tabs(Shell.den)) }
   /// A moment after something opened, closed or moved. Not right after bringing things back, so that what was saved outlives a crash.
-  func save() { guard !waiting, !quiet else { return }; waiting = true; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, waiting else { return }; waiting = false; if !quiet { store.note(now(.open)) } } }
+  func save() { follow(); guard !waiting, !quiet else { return }; waiting = true; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, waiting else { return }; waiting = false; if !quiet { store.note(now(.open)) } } }
   /// The first moment. Gives back whether windows came back by themselves.
   func start(_ asked: String?) -> Bool {
     link.start(); let old = store.past(), waits = Keeper.waits(room); if let old, old.end == .open { askAboutCrash(Date(timeIntervalSince1970: old.at - 1)) }; guard let old else { if waits { Keeper.finish(room) }; return false }
@@ -115,7 +122,7 @@ import NoktoCore
     let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.light != was.light { Shell.wear(n.light) }; if n.see != was.see || n.light != was.light { shells.forEach { $0.glass() }; quick.glass() }; if n.updates != was.updates { updates?.auto(n.updates) }; if n.keys != was.keys { Shortcuts.apply(n.keys) }
     let style = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, "\(s.looks)", s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if style(n) != style(was) { shells.forEach { $0.restyle() }; quick.restyle() }
     if n.quick != was.quick || n.quickCode != was.quickCode, !quick.listen() { front?.say("macOS does not allow these keys here. Try others.", bad: true) }
-    if n.tray != was.tray { tray.tick() }; if n.bars != was.bars { limits(); if n.bars { look("codex", after: 600) } }
+    if n.follow != was.follow { following.on = n.follow }; if n.tray != was.tray { tray.tick() }; if n.bars != was.bars { limits(); if n.bars { look("codex", after: 600) } }
   }
 
   // ---- limits and use ----

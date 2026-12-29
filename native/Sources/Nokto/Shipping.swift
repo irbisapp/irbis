@@ -20,13 +20,13 @@ final class ShipSheet: Pane {
     }
   }
   /// The change of a finished agent, that goes out without your folder. `main` is false when it needs your commits under it.
-  struct Parcel { var card: String, patch: Data, on: String, main: Bool, dir: String, home: String, files: [FileChange] }
+  struct Parcel { var card: String, patch: Data, on: String, main: Bool, dir: String, home: String, files: [FileChange], onto: Onto? = nil }
   private let place_: Ship.Place, parcel: Parcel?, trip: Trip, list = List(), title = Field("What changed?", label: "Title"), body = Area("More about it, if there is more to say", label: "Description"), branch = Field("Name of the new branch", label: "New branch")
   private lazy var all = Button("All", .ghost) { [weak self] in self?.flipAll() }; private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close") { [weak self] in self?.close() }; private lazy var no = Button("Cancel") { [weak self] in self?.close() }; private lazy var yes = Button("Commit", .main) { [weak self] in self?.go() }
   private var goal: Ship.Goal, pick: Pick!, draft: Switch!, into: Ship.Into?, asked = false, asking = false, named = false, wants = false, step: String?, bad: (words: String, log: String, tone: NSColor)?, sure = false, over: (words: String, link: String)?
   var close: () -> Void = {}, say: (String, Bool) -> Void = { _, _ in }, visit: (String) -> Void = { _ in }, done: (Trip.Done, Ship.Goal, Set<String>) -> Void = { _, _, _ in }
   init(_ p: Ship.Place, parcel q: Parcel?, ticked: Set<String>, words: (title: String, body: String), goal g: Ship.Goal) {
-    place_ = p; parcel = q; trip = Trip(p); goal = q != nil ? .pull : p.remote == nil ? .commit : p.files.isEmpty && g == .commit ? .push : g; super.init(); fill = T.veil
+    place_ = p; parcel = q; trip = Trip(p); goal = q?.onto != nil ? .push : q != nil ? .pull : p.remote == nil ? .commit : p.files.isEmpty && g == .commit ? .push : g; super.init(); fill = T.veil
     list.files = q.map { $0.files.map { .init(path: $0.path, code: $0.status == .added ? "A " : $0.status == .deleted ? "D " : "M ") } } ?? p.files; list.fixed = q != nil; list.on = q == nil ? ticked : Set(list.files.map(\.path)); list.count = list.files.count; list.flip = { [weak self] f in guard let self, step == nil else { return }; if list.on.remove(f) == nil { list.on.insert(f) }; list.needsDisplay = true; touched() }
     title.stringValue = words.title; body.text = words.body
     pick = Pick(p.files.isEmpty ? "What to do" : "After the commit", goal.rawValue, { [weak self] in self?.goals ?? [] }) { [weak self] v in guard let self, let g = Ship.Goal(rawValue: v) else { return }; goal = g; pick.title = v; touched(); ask() }; draft = Switch("As a draft", false) { [weak self] v in self?.wants = v }
@@ -40,7 +40,7 @@ final class ShipSheet: Pane {
   func begin() { focus(); ask() }; func focus() { if title.stringValue.isEmpty { title.focus() } else { body.focus() } }
   private var heading: String { parcel != nil ? "Pull request" : "Commit" }; private var goals: [String] { place_.files.isEmpty ? [Ship.Goal.push, .pull].map(\.rawValue) : Ship.Goal.allCases.map(\.rawValue) }
   /// Something to commit, or commits that are here already.
-  private var commits: Bool { trip.commit == nil && (parcel != nil || !list.on.isEmpty) }; private var newBranch: Bool { trip.branch == nil && (parcel != nil || place_.needsBranch(goal)) }
+  private var commits: Bool { trip.commit == nil && (parcel != nil || !list.on.isEmpty) }; private var newBranch: Bool { parcel?.onto == nil && trip.branch == nil && (parcel != nil || place_.needsBranch(goal)) }
   private func ask() {
     guard goal == .pull, !asked, !asking else { return }; asking = true; touched(); let p = place_, b = parcel == nil && !p.onMain ? p.target : nil
     DispatchQueue.global(qos: .userInitiated).async { let i = Ship.ask(p, branch: b); DispatchQueue.main.async { [weak self] in guard let self else { return }; asked = true; asking = false; into = i; if let o = open, place_.files.isEmpty, place_.ahead == 0 { seen("Pull request #\(o.number) is open for this branch", o.link) }; touched() } }
@@ -54,13 +54,14 @@ final class ShipSheet: Pane {
   /// Where the push goes: to the branch made a moment ago, or the one you are on.
   private var there: String { trip.branch.flatMap { $0 == place_.branch || $0.isEmpty ? nil : $0 } ?? place_.target }
   private var whither: String {
+    if let o = parcel?.onto { return "Adds a commit to \(o.branch), the branch of pull request #\(o.number). Your folder, branch and staged files stay as they are." }
     let p = place_; guard let r = p.remote, goal != .commit else { let b = p.branch.map { "The commit goes on \($0)" } ?? "No branch is checked out, so the commit belongs to none"; return p.remote == nil ? b + ". This project has no server, so it stays on this Mac." : b + (p.branch == nil ? "." : ", only on this Mac.") }
     if goal == .push { return "Goes to \(newBranch ? "the new branch \(branch.stringValue)" : there) on \(r.shown)." + (p.ahead > 0 && trip.commit == nil ? " " + commitsWord(p.ahead) : "") }
     if asking { return "Asking GitHub where it goes." }; if let o = open { return "Pull request #\(o.number) is open for this branch. The push adds to it." }
     let to = into.map { "\($0.main) of \($0.repo)" } ?? "\(p.main ?? "main") of \(p.other?.path ?? r.path ?? r.name)"; var s = "\(newBranch ? "Pushes the new branch \(branch.stringValue)" : "Pushes \(there)") to \(r.shown) and asks to merge it into \(to)."
     if into == nil { s += " Your browser opens to finish it there." }; let n = parcel.map { $0.main ? 0 : p.over } ?? p.over; if n > 0, trip.commit == nil { s += " " + commitsWord(n) }; if let q = parcel { s += q.main ? " Your folder, branch and staged files stay as they are." : " It builds on your branch, and your folder stays as it is." }; return s
   }
-  private var act: String { if sure { return goal == .commit ? "Really commit?" : "Really push?" }; switch goal { case .commit: return "Commit"; case .push: return commits ? "Commit and push" : "Push"; case .pull: return open != nil ? commits ? "Commit and push" : "Push" : "Open pull request" } }
+  private var act: String { if let o = parcel?.onto { return sure ? "Really push?" : "Push to #\(o.number)" }; if sure { return goal == .commit ? "Really commit?" : "Really push?" }; switch goal { case .commit: return "Commit"; case .push: return commits ? "Commit and push" : "Push"; case .pull: return open != nil ? commits ? "Commit and push" : "Push" : "Open pull request" } }
   /// Nothing is left to do but to look at it.
   private func seen(_ w: String, _ l: String) { over = (w, l); bad = nil; NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: w, .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
   private func touched() {
@@ -74,7 +75,7 @@ final class ShipSheet: Pane {
 
   private func go() {
     if let o = over { return visit(o.link) }; guard yes.enabled else { return }; let p = place_, files = list.files.filter { list.on.contains($0.path) }, checked = sure, t = trip, g = goal, ship = commits, on = list.on
-    let plan = Trip.Plan(files: parcel == nil ? files.map(\.path) : [], title: title.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), body: body.text.trimmingCharacters(in: .whitespacesAndNewlines), goal: g, branch: newBranch ? branch.stringValue.trimmingCharacters(in: .whitespaces) : t.branch != nil && t.branch != p.branch ? t.branch : nil, draft: wants && draftable, into: into, patch: parcel.map { ($0.patch, $0.on, $0.dir, $0.home) }), new = newBranch, patch = parcel?.patch
+    let plan = Trip.Plan(files: parcel == nil ? files.map(\.path) : [], title: title.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), body: body.text.trimmingCharacters(in: .whitespacesAndNewlines), goal: g, branch: newBranch ? branch.stringValue.trimmingCharacters(in: .whitespaces) : t.branch != nil && t.branch != p.branch ? t.branch : nil, draft: wants && draftable, into: into, patch: parcel.map { ($0.patch, $0.on, $0.dir, $0.home) }, onto: parcel?.onto), new = newBranch, patch = parcel?.patch
     bad = nil; step = "Looking"; touched(); window?.makeFirstResponder(self)
     let tell = { [weak self] (s: String) in DispatchQueue.main.async { self?.step = s; self?.touched() } }, stop = { [weak self] (w: String, l: String, c: NSColor, s: Bool) in DispatchQueue.main.async { guard let self else { return }; self.step = nil; self.touched(); self.bad = (w, l, c); self.sure = s; self.yes.title = self.act; self.lay(); if self.superview == nil { self.say(w, true) } else { NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested, userInfo: [.announcement: w, .priority: NSAccessibilityPriorityLevel.high.rawValue]) } } }
     DispatchQueue.global(qos: .userInitiated).async {
@@ -85,7 +86,7 @@ final class ShipSheet: Pane {
   }
   private func ended(_ d: Trip.Done, _ g: Ship.Goal, _ on: Set<String>) {
     done(d, g, on); let server = place_.remote?.shown ?? "", n = d.number.map { "Pull request #\($0)" } ?? "The pull request"
-    if let l = d.pull { let w = open != nil ? "\(n) has your commit" : "\(n) is open"; if superview == nil { say(w, false) } else { seen(w, l); touched() }; return }
+    if let l = d.pull { let w = open != nil || parcel?.onto != nil ? "\(n) has your commit" : "\(n) is open"; if superview == nil { say(w, false) } else { seen(w, l); touched() }; return }
     if g == .pull { if let u = d.page { visit(u); say("Pushed. Finish the pull request in your browser.", false) } else { say("Pushed to \(server). Open the pull request there.", false) } } else if g == .push { say(d.commit == nil ? "Pushed to \(server)" : "Committed and pushed to \(server)", false) } else { say("Committed \(on.count == 1 ? "1 file" : "\(on.count) files") as \((d.commit ?? "").prefix(7))", false) }; if superview != nil { close() }
   }
   private var draftable: Bool { goal == .pull && into != nil && open == nil }
@@ -137,17 +138,17 @@ extension Shell {
   func ship(_ id: String? = nil) {
     guard ship == nil, clash == nil, !looking, let p = here else { return }; closeTalks(); closePalette(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = p.path, card = id.flatMap(manager.card), parcel = id.flatMap(manager.parcel), kept = manager.cards(dir).filter { $0.state == .kept && $0.commit == nil }, goal = Ship.Goal(rawValue: store.settings.after) ?? .commit; looking = true
     DispatchQueue.global(qos: .userInitiated).async {
-      let r = Result { () throws -> ShipSheet.Parcel? in try parcel.map { x in ShipSheet.Parcel(card: id!, patch: FileManager.default.contents(atPath: x.patch) ?? Data(), on: "", main: true, dir: x.dir, home: x.home, files: card?.files ?? []) } }, look = Result { try Ship.look(dir) }
-      var q = try? r.get(), lost = false; if let l = try? look.get(), let x = q { if let g = Ship.ground(l, patch: x.patch) { q!.on = g.ref; q!.main = g.main } else { lost = true } }
+      let r = Result { () throws -> ShipSheet.Parcel? in try parcel.map { x in ShipSheet.Parcel(card: id!, patch: FileManager.default.contents(atPath: x.patch) ?? Data(), on: "", main: true, dir: x.dir, home: x.home, files: card?.files ?? [], onto: card?.onto) } }, look = Result { try Ship.look(dir) }
+      var q = try? r.get(), lost = false; var moved: Error?; if let l = try? look.get(), let x = q { if let o = x.onto { do { if let g = try Ship.ground(l, patch: x.patch, onto: o, card: x.card) { q!.on = g } else { lost = true } } catch { moved = error } } else if let g = Ship.ground(l, patch: x.patch) { q!.on = g.ref; q!.main = g.main } else { lost = true } }
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }; looking = false; guard here?.path == dir, ship == nil else { return }; let l: Ship.Place; do { l = try look.get() } catch { return say("\(error)", bad: true) }
-        if id == nil, l.busy != nil { return conflicts() }; if lost { return say("This change builds on edits you have not committed. Keep it, then commit both.", bad: true) }; if q != nil, l.remote == nil { return say("This project has no server to send it to.", bad: true) }
+        if id == nil, l.busy != nil { return conflicts() }; if let moved { return say("\(moved)", bad: true) }; if lost, let o = q?.onto { return say("Pull request #\(o.number) moved on, and this change does not fit it anymore. Start an agent on it again.", bad: true) }; if lost { return say("This change builds on edits you have not committed. Keep it, then commit both.", bad: true) }; if q != nil, l.remote == nil { return say("This project has no server to send it to.", bad: true) }
         if q == nil, l.files.isEmpty, l.remote == nil || l.ahead == 0 && (l.onMain || l.over == 0) { return say("There is nothing to commit") }
         // The files of one card, or what you staged, or everything that is safe to take.
         let free = l.files.filter { $0.flag == nil }, names = Set(free.map(\.path)), mine = card.map { Set($0.files.flatMap { [$0.path, $0.oldPath].compactMap { $0 } }) }, staged = free.filter(\.staged).map(\.path), from = card.map { [$0] } ?? kept.filter { !names.isDisjoint(with: $0.files.map(\.path)) }
         let ticked = mine.map { names.intersection($0) } ?? (staged.isEmpty ? names : Set(staged)), all = from.map(Ship.words), words = all.count == 1 ? all[0] : all.count > 1 ? ("", all.map { "- " + $0.title }.joined(separator: "\n")) : l.files.isEmpty ? l.last.map { ($0.title, $0.body) } ?? ("", "") : ("", "")
         let v = ShipSheet(l, parcel: q, ticked: ticked, words: words, goal: goal); v.frame = bounds; v.close = { [weak self] in self?.closeShip() }; v.say = { [weak self] in self?.say($0, bad: $1) }; v.visit = { [weak self] in self?.deck.outside($0) }
-        v.done = { [weak self] d, g, on in guard let self else { return }; if q == nil { self.change { $0.after = g.rawValue } }; let m = manager; for c in from where q != nil || Set(c.files.map(\.path)).isSubset(of: on) { Task { await m.shipped(c.id, commit: d.commit, pull: d.pull) } }; project?.refresh() }
+        v.done = { [weak self] d, g, on in guard let self else { return }; if q == nil { self.change { $0.after = g.rawValue } }; let m = manager; for c in from where q != nil || Set(c.files.map(\.path)).isSubset(of: on) { Task { await m.shipped(c.id, commit: d.commit, pull: d.pull) } }; project?.refresh(); if d.pull != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.following.look() } } }
         ship = v; addSubview(v); v.appear(); v.begin()
       }
     }

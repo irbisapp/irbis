@@ -10,6 +10,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var updates = true
   /// The Nokto mark in the menu bar.
   public var tray = true
+  /// Asks GitHub about your open pull requests, through your own gh.
+  public var follow = true
   /// Agents on Claude Code get your own skills, CLAUDE.md and MCP servers. Off, because MCP servers are programs of yours.
   public var personal = false
   /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.

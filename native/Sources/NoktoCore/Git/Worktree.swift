@@ -34,6 +34,13 @@ public enum Worktree {
     let h = try Git.raw(root, ["rev-parse", "--verify", "-q", "HEAD"]), parent = h.code == 0 ? String(decoding: h.out, as: UTF8.self).trimmingCharacters(in: .newlines) : nil, t = try tree(root, from: parent, large: large)
     let base = try Git.text(root, ["commit-tree", t.tree] + (parent.map { ["-p", $0] } ?? []) + ["-m", "Nokto snapshot \(id)"], env: who); try Git.text(root, ["update-ref", ref(id, "base"), base]); return (base, t.leftOut)
   }
+  /// The last commit of an open pull request, fetched from its server, without files that may hold secrets. Your folder and branch are not looked at.
+  static func branch(_ root: String, id: String, _ o: Onto) throws -> (base: String, leftOut: [LeftOut]) {
+    let f = try Ship.run(root, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", o.remote, "+refs/heads/\(o.branch):\(ref(id, "base"))"], limit: 120); guard f.code == 0 else { throw Problem("Nokto could not get \(o.branch) from \(o.remote). Check your connection, then try again.") }
+    let on = try Git.text(root, ["rev-parse", "--verify", ref(id, "base") + "^{commit}"]), tmp = NSTemporaryDirectory() + "nokto-index-" + UUID().uuidString; try FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(atPath: tmp) }
+    let env = ["GIT_INDEX_FILE": tmp + "/index"]; try Git.text(root, ["read-tree", on], env: env); let drop = try Git.zlist(root, ["ls-files", "-z"], env: env).filter(Secrets.isSecret); if !drop.isEmpty { try Git.text(root, ["update-index", "--force-remove", "-z", "--stdin"], env: env, input: Git.joined(drop)) }
+    let base = try Git.text(root, ["commit-tree", Git.text(root, ["write-tree"], env: env), "-p", on, "-m", "Nokto snapshot \(id)"], env: who); try Git.text(root, ["update-ref", ref(id, "base"), base]); return (base, drop.map { LeftOut(path: $0, why: .secret) })
+  }
   public static func add(_ root: String, dir: String, commit: String) throws {
     let new = !FileManager.default.fileExists(atPath: dir); try FileManager.default.createDirectory(atPath: (dir as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try Git.text(root, ["worktree", "prune"])
     do { try Git.text(root, ["worktree", "add", "--detach", "--force", dir, commit]) } catch { if new { try? FileManager.default.removeItem(atPath: dir); _ = try? Git.raw(root, ["worktree", "prune"]) }; throw error }
@@ -67,7 +74,7 @@ public enum Worktree {
     if fm.fileExists(atPath: root) { _ = try? Git.raw(root, ["worktree", "remove", "--force", "--force", dir]) }
     if fm.fileExists(atPath: dir) { try fm.removeItem(atPath: dir) }; if fm.fileExists(atPath: root) { _ = try? Git.raw(root, ["worktree", "prune"]) }
   }
-  public static func dropRefs(_ root: String, id: String) { guard FileManager.default.fileExists(atPath: root) else { return }; for w in ["base", "result"] { _ = try? Git.raw(root, ["update-ref", "-d", ref(id, w)]) } }
+  public static func dropRefs(_ root: String, id: String) { guard FileManager.default.fileExists(atPath: root) else { return }; for w in ["base", "result", "onto"] { _ = try? Git.raw(root, ["update-ref", "-d", ref(id, w)]) } }
 }
 
 /// Copies node_modules with APFS copy-on-write: no network and almost no disk.

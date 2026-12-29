@@ -14,11 +14,14 @@ extension TaskKind { var icon: String { switch self { case .fix: return "wrench"
 
 /// Every agent of the project in four groups. One layer for the whole list, plus one small spinning ring for each working agent.
 final class AgentList: Rows {
-  enum Cell: Equatable { case head(Card.Group, Int), card(String), search, nothing, own(Int), guest(String) }
+  enum Cell: Equatable { case head(Card.Group, Int), card(String), search, nothing, own(Int), guest(String), pulls(Int), pull(String) }
   /// An agent you started yourself in a terminal. It works right in your folder, so it has no proof and no Keep.
   struct Visitor: Equatable { var id: String, name: String, tool: String, logo: String, since: Double, working: Bool }
   var guests: [Visitor] = [] { didSet { guard guests != oldValue else { return }; if guests.map(\.id) != oldValue.map(\.id) { build() } else { spin(); wake(); needsDisplay = true } } }
   var visit: (String) -> Void = { _ in }
+  /// Your open pull requests of this project, and the one you look at.
+  var pulls: [Pull] = [] { didSet { guard pulls != oldValue else { return }; if pulls.map(\.link) != oldValue.map(\.link) { build() } else { needsDisplay = true } } }; var seen: String? { didSet { if seen != oldValue { needsDisplay = true } } }; var see: (String) -> Void = { _ in }
+  private func pull(_ l: String) -> Pull? { pulls.first { $0.link == l } }
   let manager: Manager; private(set) var cards: [String: Card] = [:], cells: [Cell] = [], settledOpen = false; private var rings: [String: CAShapeLayer] = [:], timer: Timer?, arriving: String?
   var show: (String) -> Void = { _ in }, recheck: () -> Void = {}
   /// The agent whose details are open.
@@ -54,11 +57,12 @@ final class AgentList: Rows {
   private func build() {
     let was = cells.indices.contains(cursor) ? cells[cursor] : nil; var out: [Cell] = []
     for g in Card.Group.allCases {
+      if g == .working, !pulls.isEmpty { out.append(.pulls(pulls.count)); out += pulls.map { .pull($0.link) } }
       if g == .settled, !guests.isEmpty { out.append(.own(guests.count)); out += guests.map { .guest($0.id) } }
       let all = group(g); guard !all.isEmpty else { continue }; out.append(.head(g, all.count)); guard g == .settled else { out += all.map { .card($0.id) }; continue }; guard settledOpen else { continue }
       out.append(.search); let q = search.stringValue.lowercased().split(separator: " "), hits = all.filter { c in let t = ([c.request, c.summary ?? "", c.answer ?? "", c.model.name, c.look.1] + c.redirects + c.files.map(\.path)).joined(separator: "\n").lowercased(); return q.allSatisfy { t.contains($0) } }; out += hits.isEmpty ? [.nothing] : hits.map { .card($0.id) }
     }
-    cells = out; set(heights: out.map { c in switch c { case .head, .own: return 32; case .card, .guest: return 50; case .search: return 38; case .nothing: return 30 } })
+    cells = out; set(heights: out.map { c in switch c { case .head, .own, .pulls: return 32; case .card, .guest, .pull: return 50; case .search: return 38; case .nothing: return 30 } })
     if let was { cursor = cells.firstIndex { a in if case .head = a, case .head = was { return true }; return a == was } ?? min(cursor, cells.count - 1) }; if cursor >= 0, !can(cursor) { cursor = cells.indices.first(where: can) ?? -1 }; put(); needsDisplay = true
   }
   private func put() {
@@ -89,19 +93,21 @@ final class AgentList: Rows {
 
   // ---- using it ----
 
-  override func can(_ i: Int) -> Bool { switch cells[i] { case .card, .guest: return true; case .head(let g, _): return g == .settled; default: return false } }
-  override func open(_ i: Int) { switch cells[i] { case .card(let id): show(id); case .guest(let id): visit(id); case .head(.settled, _): settledOpen.toggle(); search.stringValue = ""; build(); if settledOpen { reveal(min(i + 3, cells.count - 1)) }; default: break } }
+  override func can(_ i: Int) -> Bool { switch cells[i] { case .card, .guest, .pull: return true; case .head(let g, _): return g == .settled; default: return false } }
+  override func open(_ i: Int) { switch cells[i] { case .card(let id): show(id); case .guest(let id): visit(id); case .pull(let l): see(l); case .head(.settled, _): settledOpen.toggle(); search.stringValue = ""; build(); if settledOpen { reveal(min(i + 3, cells.count - 1)) }; default: break } }
   /// With the details open, moving through the list shows each agent.
   override func moved() { if chosen != nil, case .card(let id) = cells[cursor] { show(id) } }
   /// Where a row is, in window coordinates, for the brackets that fly into it.
   func place(_ id: String) -> NSRect? { guard !isHiddenOrHasHiddenAncestor, let i = cells.firstIndex(of: .card(id)) else { return nil }; reveal(i); return convert(rect(i).insetBy(dx: 6, dy: 1), to: nil) }
   func landed() { if arriving != nil { arriving = nil; spin(); needsDisplay = true } }
   override func label(_ i: Int) -> String {
-    switch cells[i] { case .head(let g, let n): return "\(g.title), \(n)" + (g == .settled ? settledOpen ? ", open" : ", closed" : ""); case .search: return ""; case .nothing: return "Nothing found"; case .own(let n): return "In your terminals, \(n)"
+    switch cells[i] { case .head(let g, let n): return "\(g.title), \(n)" + (g == .settled ? settledOpen ? ", open" : ", closed" : ""); case .search: return ""; case .nothing: return "Nothing found"; case .own(let n): return "In your terminals, \(n)"; case .pulls(let n): return "Pull requests, \(n)"
+    case .pull(let l): guard let p = pull(l) else { return "" }; return [ "Pull request \(p.number), \(p.title). \(p.status.word)", p.said].filter { !$0.isEmpty }.joined(separator: ", ")
     case .guest(let id): guard let g = guests.first(where: { $0.id == id }) else { return "" }; return "\(g.name). \(g.working ? "Working" : "Your turn"), \(g.tool) in a terminal, works in your folder"
     case .card(let id): guard let c = cards[id] else { return "" }; return "\(c.name). \(c.look.1), \(c.model.name)" + (c.time.isEmpty ? "" : ", \(c.time)") + (c.files.isEmpty ? "" : ", \(c.files.count == 1 ? "1 file" : "\(c.files.count) files") changed") + (c.overlaps.isEmpty ? "" : ", another agent edits the same files") }
   }
   override func back(_ i: Int, _ r: NSRect) {
+    if case .pull(let l) = cells[i], l == seen { T.white(0.1).setFill(); return r.insetBy(dx: 6, dy: 1).round(8).fill() }
     guard case .card(let id) = cells[i], id != arriving, let c = cards[id] else { return super.back(i, r) }; let b = r.insetBy(dx: 6, dy: 1).round(8), me = c.state == .needsMe, here = i == cursor && window?.firstResponder === self
     if me { NSColor(srgbRed: 0.96, green: 0.77, blue: 0.26, alpha: id == chosen || i == over || here ? 0.26 : 0.18).setFill(); b.fill() } else if id == chosen || here { T.white(0.1).setFill(); b.fill() } else if i == over { T.hover.setFill(); b.fill() }
     if here { T.line.setStroke(); r.insetBy(dx: 6.5, dy: 1.5).round(8).stroke() }
@@ -114,6 +120,10 @@ final class AgentList: Rows {
     case .guest(let id):
       guard let g = guests.first(where: { $0.id == id }) else { return }; let y = r.minY + 6; if !g.working { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
       T.draw(T.str(g.name, T.ui(), T.text), NSRect(x: 34, y: y, width: w - 50, height: 20)); T.agent(g.logo, 14)?.at(34, y + 22); T.draw(T.str(g.working ? "Working" : "Your turn", T.ui(12), T.dim), NSRect(x: 56, y: y + 19, width: max(0, w - 68), height: 20))
+    case .pulls(let n): let t = T.str("Pull requests", T.ui(12), T.dim); T.draw(t, NSRect(x: 14, y: r.minY + 8, width: 160, height: 20)); T.draw(T.str("\(n)", T.ui(12), T.quiet), NSRect(x: 22 + t.size().width, y: r.minY + 8, width: 40, height: 20))
+    case .pull(let l):
+      guard let p = pull(l) else { return }; let y = r.minY + 6, s = p.status, c = Shell.ink(s.tone); c.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill(); T.draw(T.str(p.title, T.ui(), T.text), NSRect(x: 34, y: y, width: w - 50, height: 20)); T.icon("git-pull-request", T.gray, 14)?.at(34, y + 22)
+      let t = NSMutableAttributedString(attributedString: T.str("#\(p.number)  ", T.ui(12), T.dim)); t.append(T.str(s.word, T.ui(12), p.calls ? c : T.dim)); if p.open > 0 { t.append(T.str("  " + p.said, T.ui(12), T.dim)) }; T.draw(t, NSRect(x: 56, y: y + 19, width: max(0, w - 68), height: 20))
     case .search: T.white(0.07).setFill(); NSRect(x: 12, y: r.minY + 3, width: w - 24, height: 28).round(6).fill()
     case .nothing: T.draw(T.str("Nothing found", T.ui(12), T.dim), NSRect(x: 16, y: r.minY + 5, width: w - 32, height: 20))
     case .card(let id):

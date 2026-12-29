@@ -75,12 +75,12 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       if let l = i.log.map(Secrets.redact) { let f = out + "/output-\(n + 1).txt"; try l.write(toFile: f, atomically: true, encoding: .utf8); i.log = nil; i.tail = Trim.output(l); i.logFile = f }
       if let from = i.image { let f = out + "/pointed-\(UUID().uuidString.prefix(6)).png"; i.image = (try? FileManager.default.moveItem(atPath: from, toPath: f)) == nil ? nil : f }; return i }
   }
-  public func start(project: String, request: String, items: [Item], model: Model) async throws -> Card {
-    let kind = Suggest.kind(request), id = String(UInt64.random(in: 1 << 40...UInt64.max), radix: 36), dir = store.folder(id)
+  public func start(project: String, request: String, items: [Item], model: Model, issue: Int? = nil, onto: Onto? = nil) async throws -> Card {
+    let kind = onto == nil ? Suggest.kind(request) : .fix, id = String(UInt64.random(in: 1 << 40...UInt64.max), radix: 36), dir = store.folder(id)
     let info = try await background { try RepoInfo.read(project) }; if info == nil, kind != .explain { throw Problem("Agents that edit files need a git repository.") }
     let ready = try await background { try Self.tidy(items, dir) }
     let s = store.settings, model = s.saver && Saver.simple(request, kind) ? Saver.lighter(store.tools.filter(\.signedIn).flatMap(\.models), than: model) ?? model : model
-    let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: store.worktrees + "/" + id)); a.card.budget = Budget.size(s); agents[id] = a; save(a); pump(); return a.card
+    let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: store.worktrees + "/" + id)); a.card.budget = Budget.size(s); a.card.issue = issue; a.card.onto = onto; agents[id] = a; save(a); pump(); return a.card
   }
   func pump() {
     guard !closing else { return }; retry?.invalidate(); retry = nil; let waiting = agents.values.filter { $0.card.state == .queued && !$0.own.paused }.sorted { ($0.own.queued ?? $0.card.createdAt) < ($1.own.queued ?? $1.card.createdAt) }; var held = false
@@ -138,11 +138,11 @@ private func now() -> Double { Date().timeIntervalSince1970 }
 
   /// Makes the agent's own copy, or finds the one it already has. Returns the folder to work in.
   private func prepare(_ a: Agent, _ info: RepoInfo?, _ token: Int) async throws -> String {
-    let own = a.own, id = a.card.id, saved = store.folder(id) + "/change.patch"
+    let own = a.own, id = a.card.id, onto = a.card.onto, saved = store.folder(id) + "/change.patch"
     let made = try await background { () throws -> (String, [LeftOut])? in
       if Disk.exists(own.worktree + "/.git") { return nil }
       if let b = own.base, try Git.raw(own.root, ["cat-file", "-e", b]).code == 0 { try Worktree.add(own.root, dir: own.worktree, commit: own.result ?? b); return nil }
-      let s = try Worktree.snapshot(own.root, id: id); try Worktree.add(own.root, dir: own.worktree, commit: s.base)
+      let s = try onto.map { try Worktree.branch(own.root, id: id, $0) } ?? Worktree.snapshot(own.root, id: id); try Worktree.add(own.root, dir: own.worktree, commit: s.base)
       if let p = FileManager.default.contents(atPath: saved), !p.isEmpty, try Git.raw(own.worktree, ["apply", "--binary", "--whitespace=nowarn", "-"], input: p).code != 0 { throw Problem("The saved change no longer fits your current files.") }
       return s
     }
@@ -488,6 +488,7 @@ enum LoginHome { static let path = ProcessInfo.processInfo.environment["HOME"] ?
 
 extension Manager {
   /// What you made of a change. One that went out without your folder is settled, and can come back like any other.
+  public func ended(_ link: String, _ how: String) { for a in agents.values where a.card.pull == link { set(a) { $0.ended = how } } }
   public func shipped(_ id: String, commit: String?, pull: String?) async { guard let a = agents[id] else { return }; set(a) { $0.commit = commit ?? $0.commit; $0.pull = pull ?? $0.pull }; if a.card.state == .done { try? await toss(id) } }
   /// The change of a finished agent as it is on disk, and where a copy for its commit may stand. Nil while it still works.
   public func parcel(_ id: String) -> (patch: String, dir: String, home: String)? { guard let a = agents[id], a.card.state == .done, !a.busy, !a.card.files.isEmpty else { return nil }; return (store.folder(id) + "/change.patch", store.worktrees + "/" + id + "-ship", store.worktrees) }
