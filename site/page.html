@@ -21,7 +21,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
   <a class="word" href="#top" aria-label="Nokto, to the top">{{mark}}{{word}}</a>
-  <nav aria-label="Main"><a href="#point">Point</a><a href="#proof">Proof</a><a href="#web">Web</a><a href="#speed">Speed</a><a href="#terminal">Terminal</a><a href="#agents">Agents</a></nav>
+  <nav aria-label="Main"><a href="#point">Point</a><a href="#proof">Proof</a><a href="#web">Web</a><a href="#server">Server</a><a href="#speed">Speed</a><a href="#terminal">Terminal</a><a href="#agents">Agents</a></nav>
   <a class="button small" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download</a>
 </header>
 <main id="main">
@@ -97,6 +97,18 @@
   </details>
 </section>
 
+<section id="server" class="full">
+  <div class="head"><h2>On your server too.</h2><p>Connect with <kbd>⇧</kbd><kbd>⌘</kbd><kbd>O</kbd> to any machine you reach with ssh, and point at things there. The agent runs on the server with the Claude Code you have there. You answer, Keep or Toss from your Mac.</p></div>
+  <figure class="film wide" data-point>{{still server "A project on a server. A test failed in its terminal, and the agent asks to run the tests there."}}</figure>
+  <ul class="facts"><li>Terminals and what runs in them go on there when your Mac sleeps or the network drops.</li><li>Every command that does more than read asks you first, and says which server it runs on.</li><li>Your own ssh settings and keys. Nokto never reads a key or a password.</li></ul>
+</section>
+
+<section id="git" class="two" aria-label="From a failed check to a merged change">
+  <article><figure class="film" data-point>{{still pull "Three pull requests in the list of agents. One has a failed check and a comment, with a button to ask an agent to fix it."}}</figure><h3>A check failed? Hand it over.</h3><p>Your pull requests, their checks and their comments are in the list. One click gives them to an agent, and after you read its fix, another adds it to the pull request. Or start from a GitHub issue.</p></article>
+  <article><figure class="film" data-point>{{still conflict "A merge conflict. Mine and theirs are side by side, with Keep mine, Take theirs and Ask an agent."}}</figure><h3>Conflicts, side by side</h3><p>Switch branches and pull from the top bar. When two people changed the same lines, keep yours, take theirs, or ask an agent.</p></article>
+  <p class="note samples">The pictures of the server, the pull requests and the conflict show a sample project with sample answers.</p>
+</section>
+
 <section id="chrome" class="full">
   <div class="head"><h2>Or point from Chrome.</h2><p>The Nokto extension does the same in your own browser. Click a part of the page and it lands in Nokto, ready for an agent. It works on pages on your Mac, and on other sites only after you allow them. It comes with the app: Settings, Browser.</p></div>
   <figure class="film wide" data-point>{{film chrome "A button is picked in Chrome with the Nokto extension. It arrives in Nokto beside it, and an agent changes it."}}</figure>
@@ -141,6 +153,9 @@
     <div><dt>Budgets</dt><dd>Set how many tokens a task may use. Nokto pauses it there and asks you.</dd></div>
     <div><dt>Usage</dt><dd>See what is left of your Claude limits in the top bar.</dd></div>
     <div><dt>Notifications</dt><dd>Know when an agent is done, stuck or needs you, only while Nokto is in the background.</dd></div>
+    <div><dt>In your menu bar</dt><dd>How many agents need you, with Allow and Deny right there, and your servers and limits.</dd></div>
+    <div><dt>It keeps running</dt><dd>Update Nokto or quit it, and what runs in your terminals goes on until you are back.</dd></div>
+    <div><dt>Your own Claude setup</dt><dd>Your skills, CLAUDE.md and MCP servers, if you turn it on. Every command still asks.</dd></div>
     <div><dt>A browser for agents</dt><dd>They get a page of their own. It cannot reach yours, and Nokto asks before they open another site.</dd></div>
     <div><dt>Secrets stay out</dt><dd>.env files, keys and credential files are left out of an agent’s copy.</dd></div>
     <div><dt>Any project</dt><dd>Git is all it needs. A folder without it can be set up from Nokto.</dd></div>

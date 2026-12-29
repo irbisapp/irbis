@@ -22,4 +22,5 @@ p=p.replace('{{word}}',word).replace('{{brew}}',brew).replace('{{mark}}',mark).r
 def film(m):
   n,alt=m[1],m[2]; return f'<video muted playsinline loop preload="none" poster="films/{n}.jpg" data-src="films/{n}.mp4" aria-label="{alt}" width="1600" height="1070"></video>'
 p=re.sub(r'\{\{film (\S+) "([^"]+)"\}\}',film,p)
+p=re.sub(r'\{\{still (\S+) "([^"]+)"\}\}',r'<img src="films/\1.jpg" alt="\2" width="1920" height="1285" loading="lazy">',p)
 p=re.sub(r'\{\{phone (\S+) "([^"]+)"\}\}',lambda m: film(m).replace('width="1600" height="1070"','width="804" height="1624"'),p); open(H+'/index.html','w').write(p); print(len(p),len(FIRST)+len(NAMES))

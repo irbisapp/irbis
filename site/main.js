@@ -4,7 +4,7 @@ document.documentElement.classList.add('js')
 // Films load when they come near and play only while you can see them.
 const icon = p => `<svg viewBox="0 0 16 16" fill="currentColor"><path d="${p ? 'M4 2h3v12H4zM9 2h3v12H9z' : 'M4 2l10 6-10 6z'}"/></svg>`
 const start = v => { if (!v.src) v.src = v.dataset.src; v.play().catch(() => {}) }
-for (const f of $('.film')) {
+for (const f of $('.film:has(video)')) {
   const v = f.querySelector('video'), b = document.createElement('button'); b.type = 'button'; f.append(b)
   const say = () => { b.innerHTML = icon(!v.paused); b.setAttribute('aria-label', v.paused ? 'Play the film' : 'Pause the film') }
   const flip = () => { if (v.paused) { f.classList.remove('held'); start(v) } else { f.classList.add('held'); v.pause() } }

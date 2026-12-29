@@ -28,7 +28,8 @@ kbd { font: 13px/1 "Geist Mono", monospace; display: inline-grid; place-items: c
 
 main > section { padding: 0 var(--side); margin-bottom: var(--gap); max-width: 1680px; margin-inline: auto; }
 .film { position: relative; background: #101010; border-radius: clamp(10px, 1.2vw, 18px); overflow: hidden; aspect-ratio: 1600 / 1070; }
-.film video { width: 100%; height: 100%; object-fit: cover; cursor: pointer; }
+.film video { width: 100%; height: 100%; object-fit: cover; cursor: pointer; } .film img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.samples { grid-column: 1 / -1; }
 .film button { position: absolute; right: 14px; bottom: 14px; width: 40px; height: 40px; border: 0; border-radius: 10px; background: rgb(0 0 0 / .6); color: var(--text); display: grid; place-items: center; opacity: 0; transition: opacity .2s; cursor: pointer; }
 .film:hover button, .film button:focus-visible, .film.held button { opacity: 1; } .film button svg { width: 16px; height: 16px; }
 
