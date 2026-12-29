@@ -121,7 +121,7 @@ The fastest to open of the seven terminals we tested, and the lightest on memory
 
 | | Ready to type | Memory, idle | Memory, busy | App size |
 |---|--:|--:|--:|--:|
-| **Nokto** | **0.14 s** | **39 MB** | **81 MB** | **13 MB** |
+| **Nokto** | **0.14 s** | **39 MB** | **81 MB** | **15 MB** |
 | Ghostty | 0.19 s | 190 MB | 245 MB | 67 MB |
 | Rex | 0.32 s | 230 MB | 396 MB | 209 MB |
 | iTerm2 | 0.48 s | 268 MB | 389 MB | 283 MB |
