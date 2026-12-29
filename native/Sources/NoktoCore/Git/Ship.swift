@@ -26,12 +26,17 @@ public enum Ship {
 
   // ---- your git ----
 
+  /// `Remote` is the other end of a push in here. The server a project is on goes by this name.
+  typealias Far = NoktoCore.Remote
+  /// Where a program of this Mac starts. `gh` is asked here, with the full name of the repository, also for a project on a server.
+  static func near(_ root: String) -> String { Far.split(root) == nil ? root : NSHomeDirectory() }
+
   static func env(_ root: String) -> [String: String] {
     var e = LoginEnv.get().filter { !["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_EDITOR"].contains($0.key) }; e["GIT_TERMINAL_PROMPT"] = "0"; e["GIT_EDITOR"] = "true"; e["LC_ALL"] = nil; e["LC_MESSAGES"] = "C"; if e["LANG"] == nil { e["LANG"] = "en_US.UTF-8" }
     // Without a terminal, ssh may not ask for anything.
     if e["GIT_SSH_COMMAND"] == nil, e["GIT_SSH"] == nil, (try? Git.raw(root, ["config", "core.sshCommand"]))?.code != 0 { e["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=20" }; return e
   }
-  static func run(_ root: String, _ args: [String], input: Data = Data(), limit: TimeInterval = 900) throws -> Exec { try Exec.run(LoginEnv.which("git") ?? "/usr/bin/git", args, cwd: root, env: env(root), input: input, timeout: limit) }
+  static func run(_ root: String, _ args: [String], input: Data = Data(), limit: TimeInterval = 900) throws -> Exec { if let f = Far.split(root) { return try Far.yours(f.server, f.path, args, input: input, limit: limit) }; return try Exec.run(LoginEnv.which("git") ?? "/usr/bin/git", args, cwd: root, env: env(root), input: input, timeout: limit) }
   static func pathspec(_ p: [String]) -> Data { Git.joined(p.map { ":(top,literal)" + $0 }) }
   private static func line(_ root: String, _ a: [String]) -> String? { guard let r = try? Git.raw(root, a), r.code == 0 else { return nil }; let s = String(decoding: r.out, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines); return s.isEmpty ? nil : s }
 
@@ -39,17 +44,18 @@ public enum Ship {
 
   private static let generated = Rx(#"(^|/)(node_modules|\.venv|venv|__pycache__|\.pytest_cache|\.next|\.turbo|DerivedData)/|(^|/)\.DS_Store$"#), scp = Rx(#"^(?:[^@/\s]+@)?([^:/\s]+):(?!//)(.+)$"#), url = Rx(#"^\w+://(?:[^@/]*@)?([^:/]+)(?::\d+)?/(.+)$"#)
   public static func files(_ root: String) throws -> [File] {
-    try Git.zlist(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"]).compactMap { e in
+    let all = try Git.zlist(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"]), at = Far.split(root), big = try at.map { try Far.large($0.server, $0.path, all.map { String($0.dropFirst(3)) }.filter { !$0.isEmpty && !$0.hasSuffix("/") }, over: 50 << 20) } ?? []
+    return all.compactMap { e in
       let p = String(e.dropFirst(3)); guard !p.hasSuffix("/"), !p.isEmpty else { return nil }; var f = File(path: p, code: String(e.prefix(2))), s = stat()
-      if Secrets.isSecret(path: p) { f.flag = .secret } else if f.new, generated.test(p) { f.flag = .generated } else if lstat(root + "/" + p, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_size > 50 << 20 { f.flag = .large(Int(s.st_size >> 20)) }; return f }
+      if Secrets.isSecret(path: p) { f.flag = .secret } else if f.new, generated.test(p) { f.flag = .generated } else if let at { if big.contains(p) { f.flag = .large(Far.size(at.server, at.path, p) >> 20) } } else if lstat(root + "/" + p, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_size > 50 << 20 { f.flag = .large(Int(s.st_size >> 20)) }; return f }
   }
-  static func remote(_ name: String, _ u: String?) -> Remote? {
+  static func remote(_ name: String, _ u: String?, on far: String? = nil) -> Remote? {
     guard let u, let m = (u.hasPrefix("/") || u.hasPrefix(".") || u.hasPrefix("file:") ? nil : url.match(u) ?? scp.match(u)), var h = m[1], var p = m[2] else { return nil }
     // A name of your own from ~/.ssh/config.
-    if !h.contains("."), h != "localhost", let r = try? Exec.run("/usr/bin/ssh", ["-G", "--", h], cwd: "/", env: ShellEnv.clean(), timeout: 5), let l = String(decoding: r.out, as: UTF8.self).components(separatedBy: "\n").first(where: { $0.hasPrefix("hostname ") }) { h = String(l.dropFirst(9)) }
+    if !h.contains("."), h != "localhost", let r = far.map({ n in try? Far.run(n, "ssh -G -- \(Far.quoted(h)) 2>/dev/null", timeout: 15) }) ?? (try? Exec.run("/usr/bin/ssh", ["-G", "--", h], cwd: "/", env: ShellEnv.clean(), timeout: 5)), let l = String(decoding: r.out, as: UTF8.self).components(separatedBy: "\n").first(where: { $0.hasPrefix("hostname ") }) { h = String(l.dropFirst(9)) }
     while p.hasPrefix("/") { p.removeFirst() }; if p.hasSuffix("/") { p.removeLast() }; if p.hasSuffix(".git") { p.removeLast(4) }; return Remote(name: name, host: h.lowercased(), path: p)
   }
-  static func remote(_ root: String, _ n: String) -> Remote { remote(n, line(root, ["remote", "get-url", "--push", n])) ?? remote(n, line(root, ["remote", "get-url", n])) ?? Remote(name: n, host: nil, path: nil) }
+  static func remote(_ root: String, _ n: String) -> Remote { let f = Far.split(root)?.server; return remote(n, line(root, ["remote", "get-url", "--push", n]), on: f) ?? remote(n, line(root, ["remote", "get-url", n]), on: f) ?? Remote(name: n, host: nil, path: nil) }
   /// Reads everything the panel shows. Nothing is fetched, and nothing changes. Blocks.
   public static func look(_ dir: String) throws -> Place {
     guard let g = try RepoInfo.read(dir) else { throw Problem("There is no git repository here.") }; let root = g.root, f = try files(root), branch = g.detached ? nil : g.branch, all = (line(root, ["remote"]) ?? "").components(separatedBy: "\n").filter { !$0.isEmpty }
@@ -75,7 +81,7 @@ public enum Ship {
     if let b = branch, let d = gh(p.root, ["pr", "list", "--repo", "\(h)/\(i.repo)", "--head", b, "--state", "open", "--json", "url,number,headRepositoryOwner"]), let l = try? JSONDecoder().decode([Pull].self, from: d), let x = l.first(where: { $0.headRepositoryOwner?.login.lowercased() == one.nameWithOwner.split(separator: "/")[0].lowercased() }), safe(x.url, h) { i.open = .init(link: x.url, number: x.number) }
     return i
   }
-  static func gh(_ root: String, _ a: [String], limit: TimeInterval = 20) -> Data? { guard let g = LoginEnv.which("gh"), let r = try? Exec.run(g, a, cwd: root, env: quiet(root), timeout: limit), r.code == 0 else { return nil }; return r.out }
+  static func gh(_ root: String, _ a: [String], limit: TimeInterval = 20) -> Data? { guard let g = LoginEnv.which("gh"), let r = try? Exec.run(g, a, cwd: near(root), env: quiet(near(root)), timeout: limit), r.code == 0 else { return nil }; return r.out }
   private static func quiet(_ root: String) -> [String: String] { env(root).merging(["GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1"]) { $1 } }
   static func safe(_ u: String, _ host: String) -> Bool { guard let x = URL(string: u) else { return false }; return x.scheme == "https" && x.host?.lowercased() == host && x.user == nil }
 
@@ -84,7 +90,7 @@ public enum Ship {
   /// Added lines that look like a real key or password, such as "app.js, line 4".
   public static func keys(_ root: String, _ files: [File]) -> [String] {
     var out: [String] = []; let new = files.filter { $0.new || $0.code.first == "A" || $0.code == " A" }, rest = Set(files.map(\.path)).subtracting(new.map(\.path))
-    for f in new { var s = stat(); guard lstat(root + "/" + f.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_size < 2 << 20, let t = Disk.read(root + "/" + f.path) else { continue }; for (n, l) in t.components(separatedBy: "\n").enumerated() where Secrets.looksReal(l) { out.append("\(f.path), line \(n + 1)") } }
+    if let at = Far.split(root) { if let d = try? Far.fresh(at.server, at.path, new.map(\.path)) { out += keys(String(decoding: d, as: UTF8.self)) } } else { for f in new { var s = stat(); guard lstat(root + "/" + f.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_size < 2 << 20, let t = Disk.read(root + "/" + f.path) else { continue }; for (n, l) in t.components(separatedBy: "\n").enumerated() where Secrets.looksReal(l) { out.append("\(f.path), line \(n + 1)") } } }
     if !rest.isEmpty, let d = try? Git.data(root, ["diff", "HEAD", "-U0", "--no-renames", "--no-ext-diff", "--no-color"]) { out += keys(String(decoding: d, as: UTF8.self)) { rest.contains($0) } }; return out
   }
   private static let hunk = Rx(#"^@@ -\S+ \+(\d+)"#)
@@ -109,7 +115,7 @@ public enum Ship {
   private static let first = Rx(#"^(.+?[.!?])(?:\s|$)"#), me = Rx(#"^(?:I['’]ve|I have|I) (?:now |just |also )?(?=[a-z])"#), marks = Rx(#"\*\*|__|^#+\s*"#, .anchorsMatchLines)
   /// A title and a description from what an agent said and what Nokto saw. No path of this Mac and nothing about who made it.
   public static func words(_ c: Card) -> (title: String, body: String) {
-    let here = { (s: String) in Rx(#"/[^\s`'"]*/worktrees/[a-z0-9-]+/"#).replace(s, "").replacingOccurrences(of: c.project + "/", with: "").replacingOccurrences(of: NSHomeDirectory(), with: "~") }
+    let here = { (s: String) in Rx(#"/[^\s`'"]*/(?:worktrees|\.nokto/work)/[a-z0-9-]+/"#).replace(s, "").replacingOccurrences(of: c.project + "/", with: "").replacingOccurrences(of: Far.plain(c.project) + "/", with: "").replacingOccurrences(of: NSHomeDirectory(), with: "~") }
     let all = marks.replace(here(Secrets.redact(c.summary ?? "")), "").trimmingCharacters(in: .whitespacesAndNewlines), top = all.components(separatedBy: "\n")[0].trimmingCharacters(in: .whitespaces), one = first.match(top + " ")?[1] ?? top
     var t = me.replace(one, ""), body = all; if t != one { t = t.prefix(1).uppercased() + t.dropFirst() }; while let l = t.last, ".:!,;".contains(l) { t.removeLast() }
     if t.isEmpty { t = here(c.request).components(separatedBy: "\n")[0] } else if t.count <= 72, let r = all.range(of: one) { body = String(all[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -134,7 +140,7 @@ public enum Ship {
     guard let sha = line(p.root, ["rev-parse", "--verify", "-q", r + "^{commit}"]) else { return nil }; return fits(p.root, sha, patch) ? sha : nil
   }
   private static func fits(_ root: String, _ sha: String, _ patch: Data) -> Bool {
-    let t = NSTemporaryDirectory() + "nokto-fits-" + UUID().uuidString; guard (try? FileManager.default.createDirectory(atPath: t, withIntermediateDirectories: true)) != nil else { return false }; defer { try? FileManager.default.removeItem(atPath: t) }; let e = ["GIT_INDEX_FILE": t + "/index"]
+    guard let t = try? Worktree.scratch(root) else { return false }; defer { Worktree.unscratch(root, t) }; let e = ["GIT_INDEX_FILE": t + "/index"]
     return (try? Git.raw(root, ["read-tree", sha], env: e))?.code == 0 && (try? Git.raw(root, ["apply", "--cached", "--check", "--whitespace=nowarn"], env: e, input: patch))?.code == 0
   }
 }
@@ -175,9 +181,9 @@ public final class Trip {
     let want = Set(p.files), l = now.files.filter { want.contains($0.path) }; if !p.files.isEmpty, l.isEmpty { throw Ship.Stuck(words: "These files have no changes anymore.") }
     let from = try? Git.text(root, ["rev-parse", "--verify", "-q", "HEAD"]); if let b = p.branch { try git(["switch", "-q", "-c", b]) }
     if !l.isEmpty {
-      let new = l.filter(\.new).map(\.path), f = NSTemporaryDirectory() + "nokto-message-" + UUID().uuidString; defer { try? FileManager.default.removeItem(atPath: f) }
+      let new = l.filter(\.new).map(\.path), t = try Worktree.scratch(root), f = t + "/message"; defer { Worktree.unscratch(root, t) }
       do {
-        try Data(Self.message(p).utf8).write(to: URL(fileURLWithPath: f)); let stdin = ["--pathspec-from-file=-", "--pathspec-file-nul"]
+        let m = Data(Self.message(p).utf8); if let at = Remote.split(root) { try Remote.put(at.server, m, f) } else { try m.write(to: URL(fileURLWithPath: f)) }; let stdin = ["--pathspec-from-file=-", "--pathspec-file-nul"]
         if !new.isEmpty { try git(["add", "--intent-to-add"] + stdin, Ship.pathspec(new)) }; try git(["commit", "-q", "--only", "--cleanup=whitespace", "-F", f] + stdin, Ship.pathspec(l.map(\.path)))
       } catch {
         // Back to how it was. What you had staged was never touched.
@@ -190,7 +196,7 @@ public final class Trip {
   }
   private func apart(_ p: Plan) throws {
     let x = p.patch!, b = p.onto?.branch ?? p.branch!; var made = false; if Disk.exists(x.dir) { try Worktree.remove(root, dir: x.dir, home: x.home) }; do {
-      try git(p.onto == nil ? ["worktree", "add", "-q", "-b", b, x.dir, x.on] : ["worktree", "add", "-q", "--detach", x.dir, x.on]); made = p.onto == nil; _ = try? Clone.modules(from: root, to: x.dir); try Git.text(x.dir, ["apply", "--index", "--whitespace=nowarn"], input: x.data)
+      try git(p.onto == nil ? ["worktree", "add", "-q", "-b", b, x.dir, x.on] : ["worktree", "add", "-q", "--detach", x.dir, x.on]); made = p.onto == nil; if let at = Remote.split(root) { _ = try? Remote.modules(at.server, from: at.path, to: Remote.plain(x.dir)) } else { _ = try? Clone.modules(from: root, to: x.dir) }; try Git.text(x.dir, ["apply", "--index", "--whitespace=nowarn"], input: x.data)
       let r = try Ship.run(x.dir, ["commit", "-q", "--cleanup=whitespace", "-F", "-"], input: Data(Self.message(p).utf8)); if r.code != 0 { throw Ship.stuck(r, "commit", place, b) }; commit = try Git.text(x.dir, ["rev-parse", "HEAD"])
     } catch { try? Worktree.remove(root, dir: x.dir, home: x.home); if made { _ = try? Git.raw(root, ["branch", "-D", b]) }; throw error }
     try? Worktree.remove(root, dir: x.dir, home: x.home); branch = b
@@ -214,7 +220,7 @@ extension Ship {
   }
   static func pull(_ p: Place, _ x: Trip.Plan, _ i: Into, _ head: String) throws -> (link: String, number: Int?) {
     guard let r = p.remote, let h = r.host, let path = r.path, let g = LoginEnv.which("gh") else { throw Stuck(words: "The GitHub command line tool is gone.") }; let mine = path.lowercased() == i.repo.lowercased()
-    let e = try Exec.run(g, ["pr", "create", "--repo", "\(h)/\(i.repo)", "--title", x.title, "--body-file", "-", "--base", i.main, "--head", mine ? head : "\(path.split(separator: "/")[0]):\(head)"] + (x.draft ? ["--draft"] : []), cwd: p.root, env: quiet(p.root), input: Data(x.body.utf8), timeout: 90)
+    let e = try Exec.run(g, ["pr", "create", "--repo", "\(h)/\(i.repo)", "--title", x.title, "--body-file", "-", "--base", i.main, "--head", mine ? head : "\(path.split(separator: "/")[0]):\(head)"] + (x.draft ? ["--draft"] : []), cwd: near(p.root), env: quiet(near(p.root)), input: Data(x.body.utf8), timeout: 90)
     let said = String(decoding: e.out, as: UTF8.self) + "\n" + e.err; if e.code == 0 || said.contains("already exists"), let l = links.all(said).compactMap({ $0[0] }).last(where: { number.test($0) && safe($0, h) }) { return (l, number.match(l)?[1].flatMap(Int.init)) }
     throw Stuck(words: "The branch is pushed, but GitHub did not open the pull request.", log: Secrets.redact(mark.replace(said, "").trimmingCharacters(in: .whitespacesAndNewlines)))
   }

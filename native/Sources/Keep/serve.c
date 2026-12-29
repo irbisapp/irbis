@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #endif
 #include "far.h"
+#include "marks.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -96,11 +97,18 @@ static int add(char kind, const void *b, uint32_t n) { if (who.n + FAR_HEAD + n 
 static void part_(void) { if (who.fd >= 0) close(who.fd); who.fd = -1; who.n = who.at = 0; who.in.n = 0; }
 static void size(int tty, int c, int r) { struct winsize w = {(unsigned short)r, (unsigned short)c, 0, 0}; if (c > 0 && r > 0) ioctl(tty, TIOCSWINSZ, &w); }
 
+/// Sets the shell up to tell about its commands. Everything about it is in the environment and in one file of ours. When anything is missing, the shell starts as it is.
+static void marks(const char *name) {
+  if (!strcmp(name, "bash")) { const char *p = getenv("PROMPT_COMMAND"); if (p && *p) return; setenv("NOKTO_BASH", MARKS_BASH, 1); setenv("PROMPT_COMMAND", MARKS_FIRST, 1); return; }
+  const char *h = getenv("HOME"), *z = getenv("ZDOTDIR"); char d[1024], f[1100], t[1120]; if (strcmp(name, "zsh") || !h || snprintf(d, sizeof d, "%s/.nokto/shell", h) >= (int)sizeof d) return;
+  mkdir(d, 0700); snprintf(f, sizeof f, "%s/.zshenv", d); snprintf(t, sizeof t, "%s.%d", f, (int)getpid()); int o = open(t, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600); if (o < 0) return;
+  int good = far_all(o, MARKS_ZSH, sizeof MARKS_ZSH - 1); if (close(o) || !good || rename(t, f)) { unlink(t); return; } if (z && *z) setenv("NOKTO_ZD", z, 1); setenv("ZDOTDIR", d, 1);
+}
 static void terminal(int door, const char *path, const char *folder, int cols, int rows) {
   struct winsize w = {(unsigned short)rows, (unsigned short)cols, 0, 0}; int tty; struct passwd *me = getpwuid(getuid()); const char *sh = getenv("SHELL"); if (!sh || !*sh) sh = me && me->pw_shell && *me->pw_shell ? me->pw_shell : "/bin/sh"; pid_t shell = forkpty(&tty, NULL, NULL, &w); if (shell < 0) _exit(1);
   if (!shell) {
     signal(SIGPIPE, SIG_DFL); signal(SIGHUP, SIG_DFL); signal(SIGINT, SIG_DFL); signal(SIGCHLD, SIG_DFL); if (!folder || !*folder || chdir(folder)) { const char *h = getenv("HOME"); if (!h || chdir(h)) { if (chdir("/")) _exit(1); } }
-    setenv("TERM", "xterm-256color", 1); setenv("COLORTERM", "truecolor", 1); setenv("TERM_PROGRAM", "Nokto", 1); const char *n = strrchr(sh, '/'); char name[128]; snprintf(name, sizeof name, "-%s", n ? n + 1 : sh); execl(sh, name, (char *)NULL); execl("/bin/sh", "-sh", (char *)NULL); _exit(127);
+    setenv("TERM", "xterm-256color", 1); setenv("COLORTERM", "truecolor", 1); setenv("TERM_PROGRAM", "Nokto", 1); const char *n = strrchr(sh, '/'); char name[128]; snprintf(name, sizeof name, "-%s", n ? n + 1 : sh); marks(name + 1); execl(sh, name, (char *)NULL); execl("/bin/sh", "-sh", (char *)NULL); _exit(127);
   }
   fcntl(tty, F_SETFD, FD_CLOEXEC); fcntl(tty, F_SETFL, O_NONBLOCK); fcntl(door, F_SETFL, O_NONBLOCK); if (!(ring = malloc(ROOM * 2))) _exit(1);
   static uint8_t b[65536]; static char was[12000], is[12000]; size_t wasLen = 0; int code = -1, wantC = cols, wantR = rows, fresh = 1; double lookAt = now() + 0.3, again = 0, over = 0;

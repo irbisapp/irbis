@@ -50,7 +50,7 @@ public final class Project {
       DispatchQueue.main.async { guard let self else { return }; self.reading = false; let more = self.again; self.again = false
         if case .success(let s) = r, f == self.asked {
           self.trouble = nil; if s.root != self.root || !self.ready { if s.root != self.root { self.open = [""] }; self.root = s.root; self.path = Remote.room(server) + s.root }
-          self.git = s.git; self.status = s.status.map { (code: $0.code.trimmingCharacters(in: .whitespaces), path: $0.path) }; self.ignored = s.ignored; self.lists = s.lists; self.ready = true
+          self.git = s.git; self.hosted = s.hosted; self.status = s.status.map { (code: $0.code.trimmingCharacters(in: .whitespaces), path: $0.path) }; self.ignored = s.ignored; self.lists = s.lists; self.ready = true
         } else if case .failure(let e) = r { self.trouble = "\(e)" }
         self.changed?(); if more || !self.open.isSubset(of: self.lists.keys) && self.trouble == nil { self.refresh() } }
     }

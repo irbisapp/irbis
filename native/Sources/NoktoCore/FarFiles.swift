@@ -2,7 +2,7 @@ import Foundation
 
 /// The files and changes of a folder on a server, read over the connection that is open already. It only ever reads: nothing there is written, and nothing is installed. Everything blocks.
 extension Remote {
-  struct Survey { var root = "", git: RepoInfo?, status: [(code: String, path: String)] = [], ignored: Set<String> = [], lists: [String: [Entry]] = [:] }
+  struct Survey { var root = "", git: RepoInfo?, status: [(code: String, path: String)] = [], ignored: Set<String> = [], lists: [String: [Entry]] = [:], hosted = false }
   /// Inside single quotes nothing means anything to a shell.
   static func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
   /// The script goes in as input, so that whatever shell you use there only has to start sh.
@@ -19,7 +19,7 @@ extension Remote {
     r=$(g rev-parse --show-toplevel); [ -n "$r" ] && cd -- "$r"; printf 'root\\0%s\\0' "$(pwd -P)"
     if [ -n "$r" ]; then
       G=$(g rev-parse --absolute-git-dir); o=; [ -f "$G/MERGE_HEAD" ] && o=merge; [ -d "$G/rebase-merge" ] || [ -d "$G/rebase-apply" ] && o=rebase; [ -z "$o" ] && [ -f "$G/CHERRY_PICK_HEAD" ] && o=cherry-pick; [ -z "$o" ] && [ -f "$G/REVERT_HEAD" ] && o=revert
-      printf 'git\\0%s\\0%s\\0%s\\0' "$(g symbolic-ref -q --short HEAD)" "$(g rev-parse --verify -q HEAD)" "$o"
+      printf 'git\\0%s\\0%s\\0%s\\0' "$(g symbolic-ref -q --short HEAD)" "$(g rev-parse --verify -q HEAD)" "$o"; [ -n "$(g remote)" ] && printf 'hosted\\0'
       printf 'status\\0'; g status --porcelain=v1 -z --untracked-files=normal | head -c 1000000; printf '\\0%s-end\\0' $M
       printf 'ignored\\0'; g ls-files -z --others --ignored --exclude-standard --directory --no-empty-directory | head -c 1000000; printf '\\0%s-end\\0' $M
     fi
@@ -30,7 +30,7 @@ extension Remote {
     func next() -> String { t.popFirst() ?? "" }; func some() -> [String] { var o: [String] = []; while let x = t.popFirst(), !(x.hasPrefix("nokto-") && x.hasSuffix("-end")) { if !x.isEmpty { o.append(x) } }; return o }
     while let k = t.popFirst() {
       switch k {
-      case "gone": throw Problem("That folder is not there anymore."); case "root": s.root = next(); case "git": g = (next(), next(), next())
+      case "gone": throw Problem("That folder is not there anymore."); case "root": s.root = next(); case "hosted": s.hosted = true; case "git": g = (next(), next(), next())
       case "status": var old = false; for e in some() { if old { old = false; continue }; guard e.count > 3 else { continue }; s.status.append((String(e.prefix(2)), String(e.dropFirst(3)))); old = e.first == "R" || e.first == "C" }
       case "ignored": s.ignored = Set(some().map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
       case "list":

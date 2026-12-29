@@ -49,7 +49,7 @@ import NoktoCore
     c.told = { [unowned self] c, t, k in if NSApp.isActive || always { front?.say(t, bad: false) }; notes.add(Note(k, t, c.end == nil ? c.title : c.why)) }; return c }()
   private func tell(_ p: Pull, _ t: String, _ k: Note.Kind) { if NSApp.isActive || always { front?.say(t, bad: k == .failed) }; notes.add(Note(k, t, p.title)) }
   /// The projects that are open somewhere. Plain terminals and servers have none.
-  func follow() { following.watch(Set(shells.flatMap(\.deck.rooms).filter { $0 != Shell.den && Remote.name($0) == nil })) }
+  func follow() { following.watch(Set(shells.flatMap(\.deck.rooms).filter { $0 != Shell.den && Remote.name($0) == nil } + shells.compactMap { $0.away.flatMap { $0.hosted ? $0.path : nil } })) }
   /// The mark in the menu bar.
   private(set) lazy var tray = Tray(self)
   /// The terminal that drops down over any app.

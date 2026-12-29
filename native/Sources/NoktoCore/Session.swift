@@ -196,10 +196,11 @@ public final class Session {
   private func mark(_ m: String) {
     // Only the program that holds the connection knows the key, so nothing printed on a server can pretend to be it.
     if m.hasPrefix("633;N;") { guard away != nil, let k = pass["NOKTO_LINK_KEY"], m.dropFirst(6).hasPrefix(k + ";") else { return }; let r = m.dropFirst(7 + k.count); if r == "old;1" { mute = true } else if r == "old;0" { mute = false } else if away!.hear(r) { if !away!.folder.isEmpty { folder = away!.folder }; DispatchQueue.main.async { [weak self] in self?.shellChanged?() } }; return }
-    if m.hasPrefix("633;E;") { typed = String(m.dropFirst(6)); for x in Self.hex.all(typed) { typed = typed.replacingOccurrences(of: x[0]!, with: String(UnicodeScalar(UInt8(x[1]!, radix: 16)!))) }; typed = typed.replacingOccurrences(of: "\\\\", with: "\\"); return }
+    if m.hasPrefix("633;F;") { unsure = true } else if m.hasPrefix("633;E;") { unsure = false }
+    if m.hasPrefix("633;E;") || m.hasPrefix("633;F;") { typed = String(m.dropFirst(6)); for x in Self.hex.all(typed) { typed = typed.replacingOccurrences(of: x[0]!, with: String(UnicodeScalar(UInt8(x[1]!, radix: 16)!))) }; typed = typed.replacingOccurrences(of: "\\\\", with: "\\"); return }
     if m.hasPrefix("7;file://") { let r = m.dropFirst(9); if let i = r.firstIndex(of: "/") { let p = String(r[i...]); folder = p.removingPercentEncoding ?? p } }
     else if m.hasPrefix("133;A") { ready = true; return }
-    else if m == "133;C" { started += 1; let b = Block(typed, folder); b.start = here(); blocks.append(b); typed = ""; DispatchQueue.main.async { [weak self] in self?.commandStarted?(b.command, b.cwd, b.at) } }
+    else if m == "133;C" { started += 1; let b = Block(typed, folder); b.start = here(); if unsure { unsure = false; if let y = row(b.start) { let l = text(y - 8, y).text.last ?? ""; if !l.hasSuffix(" " + typed) || l.hasSuffix("  " + typed) { b.command = "" } } else { b.command = "" } }; blocks.append(b); typed = ""; DispatchQueue.main.async { [weak self] in self?.commandStarted?(b.command, b.cwd, b.at) } }
     else if m.hasPrefix("133;D"), let b = blocks.last, b.end == nil { b.end = here(); let c = Int32(m.dropFirst(6)) ?? 0; b.exit = c; DispatchQueue.main.async { [weak self] in self?.commandEnded?(c) } } else { return }
     // `clear` or very long output can remove a start. The end still matters, and so does a command that is running.
     let last = blocks.last; blocks = blocks.filter { b in let keep = row(b.start) != nil || (b.end != nil ? row(b.end) != nil : b === last); if !keep { drop(b) }; return keep }; while blocks.count > 300 { drop(blocks.removeFirst()) }
@@ -207,7 +208,8 @@ public final class Session {
   }
   private func row(_ r: GhosttyTrackedGridRef?) -> Int? { guard let r else { return nil }; var c = GhosttyPointCoordinate(); return ghostty_tracked_grid_ref_point(r, GHOSTTY_POINT_TAG_SCREEN, &c) == GHOSTTY_SUCCESS ? Int(c.y) : nil }
   /// The shell showed its first prompt, and how many commands it has started since.
-  private var ready = false, started = 0; public var prompted: Bool { locked { ready } }; public var commands: Int { locked { started } }
+  private var ready = false, started = 0, /// The shell could not say for sure that this is what you typed.
+    unsure = false; public var prompted: Bool { locked { ready } }; public var commands: Int { locked { started } }
   /// Nothing runs: the shell itself has the terminal. A shell without Nokto's marks tells less, so there only that counts.
   /// What runs here now, in a word or two. Nil at a prompt. A shell without Nokto's marks does not tell, so there the program itself is looked at.
   public var runs: String? {

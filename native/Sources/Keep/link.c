@@ -68,13 +68,13 @@ static int helperFor(const char *u, char *path, size_t most) {
   if (strstr(u, "Darwin arm64")) { snprintf(path, most, "%s", real); return !access(path, R_OK); } *s = 0; const char *k = strstr(u, "Linux x86_64") ? "x86_64" : strstr(u, "Linux aarch64") || strstr(u, "Linux arm64") ? "aarch64" : NULL; if (!k) return 0;
   snprintf(path, most, "%s/../Resources/servers/keep-%s", real, k); return !access(path, R_OK);
 }
-/// Asks first. 1: it is there now. 0: go on without it. -1: stop.
+/// Asks first, unless you said yes on this server before and only the version is new. 1: it is there now. 0: go on without it. -1: stop.
 static int install(void) {
-  char b[2048], u[4096], path[1100]; struct stat st; raw(1);
-  snprintf(b, sizeof b, "\r\nNokto keeps terminals running on \033[1m%s\033[0m with a small helper: one file, ~/" FAR_FILE ".\r\nIt needs no admin rights, opens no port, and deleting the file removes it.\r\n\r\n  \033[1mReturn\033[0m  Add it\r\n  \033[1mS\033[0m       Connect without it. Then a broken connection ends what runs.\r\n\r\n", server); out(b); tell("state", "ask"); int c; do c = wait_(); while (c > 0 && c != 13 && c != 's' && c != 'S' && c != 3 && c != 4); if (c == 's' || c == 'S') return 0; if (c != 13) return -1; raw(0);
+  char b[2048], u[4096], path[1100]; struct stat st; int had = captured("/bin/sh -c 'for f in ~/.nokto/keep-[0-9]; do test -x \"$f\" && echo nokto-had; done; true'", -1, u, sizeof u) && strstr(u, "nokto-had"); raw(1);
+  if (!had) { snprintf(b, sizeof b, "\r\nNokto keeps terminals running on \033[1m%s\033[0m with a small helper: one file, ~/" FAR_FILE ".\r\nIt needs no admin rights, opens no port, and deleting the file removes it.\r\n\r\n  \033[1mReturn\033[0m  Add it\r\n  \033[1mS\033[0m       Connect without it. Then a broken connection ends what runs.\r\n\r\n", server); out(b); tell("state", "ask"); int c; do c = wait_(); while (c > 0 && c != 13 && c != 's' && c != 'S' && c != 3 && c != 4); if (c == 's' || c == 'S') return 0; if (c != 13) return -1; } raw(0);
   if (!captured("uname -sm", -1, u, sizeof u)) { out("The server did not say what it is.\r\n"); return -1; }
   if (!helperFor(u, path, sizeof path)) { char *e = u + strcspn(u, "\r\n"); *e = 0; snprintf(b, sizeof b, "Nokto has no helper for this kind of server (%.60s). It connects without it.\r\n\r\n", u); out(b); return 0; }
-  int f = open(path, O_RDONLY | O_CLOEXEC); if (f < 0 || fstat(f, &st)) return -1; snprintf(b, sizeof b, "Adding it (%lld KB)\r\n", (long long)(st.st_size + 1023) / 1024); out(b);
+  int f = open(path, O_RDONLY | O_CLOEXEC); if (f < 0 || fstat(f, &st)) return -1; snprintf(b, sizeof b, "%s (%lld KB)\r\n", had ? "Updating Nokto's helper" : "Adding it", (long long)(st.st_size + 1023) / 1024); out(b);
   int good = captured("/bin/sh -c 'umask 077; mkdir -p ~/.nokto && cat > ~/" FAR_FILE ".new && chmod 700 ~/" FAR_FILE ".new && mv ~/" FAR_FILE ".new ~/" FAR_FILE "'", f, u, sizeof u); close(f); if (!good) { out("The file could not be written there.\r\n"); return -1; } return 1;
 }
 static void plain(void) { raw(0); tell("state", "plain"); char *v[24]; int n = 0; options(v, &n, 0); v[n++] = "-t"; v[n++] = target; v[n] = NULL; for (int i = 1; i < 32; i++) signal(i, SIG_DFL); execvp("ssh", v); _exit(127); }

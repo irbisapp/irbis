@@ -95,13 +95,13 @@ While Nokto is closed, the helper keeps the last 4 MB each terminal prints. Olde
 
 File, Connect to a Server (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>O</kbd>) lists the names in your `~/.ssh/config`. You can also type `you@address` or `you@address:port`. Nokto uses the `ssh` on your Mac with your own settings and keys. It never reads a key or a password: `ssh` asks you itself.
 
-The first time, Nokto asks if it may put a small helper on the server, `~/.nokto/keep-1`, about 0.3 MB. It needs no admin rights, opens no port and runs only as you. With it, terminals go on when you close Nokto, your Mac sleeps or the connection breaks. Press S to go on without it, as plain `ssh`. The helper runs on Linux (x86-64 and ARM) and on Macs with Apple silicon.
+The first time, Nokto asks if it may put a small helper on the server, `~/.nokto/keep-2`, about 0.3 MB. It needs no admin rights, opens no port and runs only as you. With it, terminals go on when you close Nokto, your Mac sleeps or the connection breaks. Press S to go on without it, as plain `ssh`. The helper runs on Linux (x86-64 and ARM) and on Macs with Apple silicon. With zsh, or bash 4.4 and newer, your shell there also tells Nokto which command ran and how it ended, so you can point at an error. Your start files are read as always and never edited.
 
 - Closing a tab ends that terminal on the server. Closing the server in Nokto, or quitting, leaves everything running there.
 - When the connection breaks, a line says so and Nokto tries again. What you type meanwhile is not sent.
 - Files you drop or paste, up to 50 MB each, are copied to `~/.nokto/files`. The next time you send one, copies older than a week are deleted.
 - A click on a `localhost` link opens that port through the connection, only for your Mac. The server has to allow it (`AllowTcpForwarding`).
-- To see or end what runs there without Nokto: `~/.nokto/keep-1 list` and `~/.nokto/keep-1 end ID`. To remove it all, end the terminals and delete `~/.nokto`.
+- To see or end what runs there without Nokto: `~/.nokto/keep-2 list` and `~/.nokto/keep-2 end ID`. To remove it all, end the terminals and delete `~/.nokto`.
 
 The file list beside the terminal follows you: `cd` into a project and you see its files, what changed since the last commit, and the change of each file. Click a line number to write a note, then send the notes to an agent, or copy them. Nokto looks again every few seconds while you look at it. It needs `git` and `find` on the server.
 

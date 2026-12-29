@@ -18,9 +18,9 @@ extension Shell {
     let p = Project(f.folder, on: n); away = p; var at = p.path; let l = manager.cards(Remote.room(n)); agents.reset(l); side.open(p); side.show(l.contains { ![.kept, .tossed].contains($0.state) } ? .agents : .files)
     p.changed = { [weak self, weak p] in guard let self, let p, away === p else { return }
       // Another repository: the list starts from the top, and a file of the one before closes.
-      if p.path != at { at = p.path; closeDetails(); side.open(p) } else { side.refresh() }; count(); if case .change? = details.what { details.show(details.what!, p) } }
+      if p.path != at { at = p.path; closeDetails(); side.open(p) } else { side.refresh() }; base.follow(); followed(); if case .change? = details.what { details.show(details.what!, p) } }
     let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let self, !self.home, self.window?.isKeyWindow == true || self.base.always, !self.side.isHidden || !self.details.isHidden, self.deck.term?.session.far?.state == .on else { return }; self.away?.refresh() } }
     t.tolerance = 1; RunLoop.main.add(t, forMode: .common); beat = t; place(); p.refresh()
   }
-  func letGo() { guard away != nil else { return }; beat?.invalidate(); beat = nil; away = nil; closeDetails(); place() }
+  func letGo() { guard away != nil else { return }; beat?.invalidate(); beat = nil; away = nil; base.follow(); closeDetails(); place() }
 }

@@ -70,7 +70,7 @@ final class Side: Pane {
   var foot: CGFloat = 0 { didSet { if foot != oldValue { place(); needsDisplay = true } } }
   private var noGit: Bool { project.map { $0.ready && $0.git == nil && $0.far == nil } ?? false }
   private func place() {
-    let w = bounds.width, H = bounds.height - foot, ask = noGit && view == .files; a.frame = NSRect(x: 8, y: 8, width: a.wanted.width, height: 24); f.frame = NSRect(x: a.frame.maxX + 2, y: 8, width: f.wanted.width, height: 24); setUp.isHidden = !ask; let c = commit.wanted; commit.isHidden = view != .files || project?.far != nil || project?.git == nil || project?.status.isEmpty != false || w - 8 - c.width < f.frame.maxX + 4; commit.frame = NSRect(x: w - 8 - c.width, y: 8, width: c.width, height: 24)
+    let w = bounds.width, H = bounds.height - foot, ask = noGit && view == .files; a.frame = NSRect(x: 8, y: 8, width: a.wanted.width, height: 24); f.frame = NSRect(x: a.frame.maxX + 2, y: 8, width: f.wanted.width, height: 24); setUp.isHidden = !ask; let c = commit.wanted; commit.isHidden = view != .files || project?.git == nil || project?.status.isEmpty != false || w - 8 - c.width < f.frame.maxX + 4; commit.frame = NSRect(x: w - 8 - c.width, y: 8, width: c.width, height: 24)
     let r = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40)); agents.frame = r; tree.frame = NSRect(x: 0, y: 40, width: w, height: max(0, r.height - (ask ? 124 : 0))); let s = setUp.wanted; setUp.frame = NSRect(x: 6, y: H - 40, width: s.width, height: s.height)
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place(); needsDisplay = true }

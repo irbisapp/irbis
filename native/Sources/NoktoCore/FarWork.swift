@@ -28,6 +28,20 @@ extension Remote {
   static func git(_ n: String, _ dir: String, _ args: [String], env: [String: String], input: Data) throws -> Exec {
     let e = env.sorted { $0.key < $1.key }.map { "export \($0.key)=\(quoted(plain($0.value)))\n" }.joined(); return try run(n, "cd -- \(quoted(dir)) || exit 128\n" + e + "exec git " + args.map { quoted(plain($0)) }.joined(separator: " "), input: input)
   }
+  /// Git there the way you would use it: your settings, hooks, name and key on that server. Nothing may ask, because there is nobody to answer.
+  static func yours(_ n: String, _ dir: String, _ args: [String], input: Data, limit: TimeInterval) throws -> Exec {
+    try run(n, "cd -- \(quoted(dir)) || exit 128\nunset LC_ALL; export LC_MESSAGES=C GIT_EDITOR=true; unset GIT_OPTIONAL_LOCKS\nP=$(\"${SHELL:-/bin/sh}\" -lc 'printf \"NOKTO_PATH=%s\\n\" \"$PATH\"' </dev/null 2>/dev/null | sed -n 's/^NOKTO_PATH=//p' | tail -n 1); PATH=\"${P:-$PATH}\"\n[ -n \"$GIT_SSH_COMMAND$GIT_SSH$(git config core.sshCommand)\" ] || export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'\nexec git " + args.map { quoted(plain($0)) }.joined(separator: " "), input: input, timeout: limit)
+  }
+  /// Where a folder or a file there really is, or nil. What does not exist yet counts by the folder it would be in.
+  static func real(_ n: String, _ p: String) throws -> String? {
+    let r = try run(n, "p=\(quoted(p)); r=; while [ ! -e \"$p\" ] && [ ! -L \"$p\" ] && [ -n \"$p\" ]; do r=\"/${p##*/}$r\"; p=${p%/*}; done; q=$(readlink -f -- \"${p:-/}\") && [ -n \"$q\" ] && printf '%s%s' \"$q\" \"$r\"", timeout: 30); let s = String(decoding: r.out, as: UTF8.self); return r.code == 0 && s.hasPrefix("/") ? s : nil
+  }
+  /// The sizes of a few files, in bytes.
+  static func size(_ n: String, _ dir: String, _ f: String) -> Int { (try? must(n, "cd -- \(quoted(dir)) && wc -c < \(quoted("./" + f))")).flatMap { Int(String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0 }
+  /// Puts a short text next to a temporary index there.
+  static func put(_ n: String, _ d: Data, _ file: String) throws { _ = try must(n, "umask 077; cat > \(quoted(file))", input: d) }
+  /// New files as a change, so that their lines can be read the way changed lines are. Large ones and links are left out.
+  static func fresh(_ n: String, _ root: String, _ files: [String]) throws -> Data { files.isEmpty ? Data() : try must(n, "cd -- \(quoted(root)) || exit 1; xargs -0 sh -c 'find \"$@\" -maxdepth 0 -type f -size -2048k -print0' sh | xargs -0 -n 1 sh -c '[ -z \"$1\" ] || git -c core.quotePath=false diff --no-index --no-ext-diff --no-color -U0 -- /dev/null \"${1#./}\"; true' sh; true", input: Git.joined(files.map { "./" + $0 })) }
   static func has(_ p: (server: String, path: String)) -> Bool { (try? run(p.server, "test -e \(quoted(p.path))", timeout: 30))?.code == 0 }
 
   // ---- places there ----
@@ -77,7 +91,7 @@ extension Remote {
     _ = try? run(n, k + "\np=$(l); [ -n \"$p\" ] && kill $p 2>/dev/null; i=0; while [ -n \"$(l)\" ] && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); [ $i -ge 2 ] && kill -9 $(l) 2>/dev/null; done; true", timeout: 25)
   }
   /// What starts there: your own way to find programs, the folder, and only the variables Nokto means to set. The script removes itself.
-  static func launch(_ n: String, _ words: [String], cwd: String, env: [String: String], owner: String) throws -> [String] {
+  static func launch(_ n: String, _ words: [String], cwd: String, env: [String: String], owner: String, newer: Int? = nil) throws -> [String] {
     guard let s = LoginEnv.which("ssh"), fine(n) else { throw Problem("ssh was not found.") }; guard open(n) else { throw gone(n) }
     let name = "run-" + UUID().uuidString.lowercased(), script = """
     rm -f -- "$0"; cd -- \(quoted(plain(cwd))) || exit 1
@@ -87,6 +101,7 @@ extension Remote {
     export PATH NOKTO_OWNER=\(quoted(owner))
     \(env.sorted { $0.key < $1.key }.map { "export \($0.key)=\(quoted($0.value))" }.joined(separator: "\n"))
     command -v \(quoted(words[0])) >/dev/null 2>&1 || { echo "Nokto: not installed" >&2; exit 127; }
+    \(newer.map { "v=$(\(quoted(words[0])) --version 2>/dev/null | grep -oE '[0-9]+[.][0-9]+' | head -n 1); [ \"${v%%.*}\" -ge \($0) ] 2>/dev/null || { echo \"Nokto: too old\" >&2; exit 126; }" } ?? "")
     exec \(words.map(quoted).joined(separator: " "))
     """
     _ = try must(n, "umask 077; mkdir -p \"$HOME/.nokto\" && cat > \"$HOME/.nokto/\(name)\"", input: Data(script.utf8))
@@ -95,10 +110,10 @@ extension Remote {
 }
 extension Tracked {
   /// The same program here or on a server. There it is found the way your own shell finds it.
-  static func at(_ o: RunOptions, _ words: [String], env: [String: String], out: @escaping (Data) -> Void, err: @escaping (Data) -> Void, exit: @escaping (Int32) -> Void) throws -> Tracked {
+  static func at(_ o: RunOptions, _ words: [String], env: [String: String], newer: Int? = nil, out: @escaping (Data) -> Void, err: @escaping (Data) -> Void, exit: @escaping (Int32) -> Void) throws -> Tracked {
     guard let n = o.far else { return try Tracked(words[0], Array(words.dropFirst()), cwd: o.cwd, env: env, owner: o.owner, out: out, err: err, exit: exit) }
     // What a lost connection left behind would write into the same copy.
-    Remote.kill(n, owner: o.owner + ":"); let w = try Remote.launch(n, words, cwd: o.cwd, env: env, owner: o.owner + ":far"), t = try Tracked(w[0], Array(w.dropFirst()), cwd: NSHomeDirectory(), env: ShellEnv.make(LoginEnv.get()), owner: o.owner, out: out, err: err, exit: exit)
+    Remote.kill(n, owner: o.owner + ":"); let w = try Remote.launch(n, words, cwd: o.cwd, env: env, owner: o.owner + ":far", newer: newer), t = try Tracked(w[0], Array(w.dropFirst()), cwd: NSHomeDirectory(), env: ShellEnv.make(LoginEnv.get()), owner: o.owner, out: out, err: err, exit: exit)
     t.after = { Remote.kill(n, owner: o.owner + ":") }; return t
   }
 }
@@ -106,6 +121,7 @@ extension Failure {
   /// A server has two more ways to fail.
   static func far(_ server: String?, _ text: String, _ tool: String, _ code: Int32?) -> Failure {
     if let n = server, code == 127, text.contains("Nokto: not installed") { return Failure(kind: .auth, message: "\(tool) is not installed on \(n). Install it there in a terminal and sign in, then retry.") }
+    if let n = server, code == 126, text.contains("Nokto: too old") { return Failure(kind: .crash, message: "\(tool) on \(n) is too old for Nokto. Update it there, then retry.") }
     if let n = server, code == 255 { return Failure(kind: .interrupted, message: "The connection to \(n) was lost. Its files are safe there. Resume when you are connected again.") }; return explain(text, tool, code)
   }
 }

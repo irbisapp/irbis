@@ -7,7 +7,7 @@ extension AppTests {
   private func world() throws -> (String, String, ([[Any]]) throws -> [[String: Any]]) {
     let h = NSTemporaryDirectory() + "nokto-far-" + UUID().uuidString, s = "/tmp/nokto-far-" + UUID().uuidString.prefix(8), fm = FileManager.default; for d in [h + "/data", h + "/.ssh", h + "/bin", s] { try fm.createDirectory(atPath: d, withIntermediateDirectories: true) }
     try "PS1='far$ '\n".write(toFile: s + "/.profile", atomically: true, encoding: .utf8); try "Host box\n  HostName box.invalid\nHost *\n".write(toFile: h + "/.ssh/config", atomically: true, encoding: .utf8); try fm.copyItem(atPath: Self.root + "/Tests/ssh", toPath: h + "/bin/ssh"); try "PROMPT='%% '\nexport PATH=\"\(h)/bin:$PATH\" FAR_HOME=\(s)\n".write(toFile: h + "/.zshrc", atomically: true, encoding: .utf8)
-    addTeardownBlock { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pkill"); p.arguments = ["-f", s + "/.nokto/keep-1"]; try? p.run(); p.waitUntilExit(); [h, s].forEach { try? fm.removeItem(atPath: $0) } }
+    addTeardownBlock { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pkill"); p.arguments = ["-f", s + "/.nokto/keep-2"]; try? p.run(); p.waitUntilExit(); [h, s].forEach { try? fm.removeItem(atPath: $0) } }
     return (h, s, { try self.run($0, env: ["HOME": h, "NOKTO_DATA": h + "/data", "NOKTO_PROJECT": ""]) })
   }
   private var far: [Any] { ["until", "far\\$ ?$"] }; private var connect: [[Any]] { [["wait", 300], ["choose-menu", "Connect to a Server…"], ["palette"], ["type", "box"], ["key", "return"], ["until", "Add it"], ["key", "return"], ["until", "far\\$ ?$"]] }
@@ -25,7 +25,7 @@ extension AppTests {
   }
   /// The connection breaks: a line says so, typing goes nowhere, and it comes back by itself.
   func testALostConnection() throws {
-    let (_, s, go) = try world(); let o = try go(connect + [["wait", 400], ["shell", "touch \(s)/down; pkill -f '\(s)/.nokto/keep-1 join'; pkill -f 'keep-1 join.*'\(s)"], ["wait", 100]] + [["shell", "for p in $(pgrep -f '\(s)' | head -20); do ps -o pid=,ppid=,args= -p $p; done"], ["wait", 1600], ["far"], ["type", "echo lost"], ["key", "return"], ["wait", 200], shotUI("far-lost"), ["shell", "rm \(s)/down"], ["key", "return"], ["wait", 5000], ["far"], ["type", "echo found"], ["key", "return"], ["until", "\nfound\n"], ["text"]])
+    let (_, s, go) = try world(); let o = try go(connect + [["wait", 400], ["shell", "touch \(s)/down; pkill -f '\(s)/.nokto/keep-2 join'; pkill -f 'keep-2 join.*'\(s)"], ["wait", 100]] + [["shell", "for p in $(pgrep -f '\(s)' | head -20); do ps -o pid=,ppid=,args= -p $p; done"], ["wait", 1600], ["far"], ["type", "echo lost"], ["key", "return"], ["wait", 200], shotUI("far-lost"), ["shell", "rm \(s)/down"], ["key", "return"], ["wait", 5000], ["far"], ["type", "echo found"], ["key", "return"], ["until", "\nfound\n"], ["text"]])
     let l = try first(o[3]); XCTAssertEqual(l["state"] as? String, "lost", "\(o[2])"); XCTAssertEqual(l["bar"] as? String, "box"); XCTAssertTrue((l["sign"] as? String ?? "").contains("is gone. Trying again"), "\(l)"); let b = try first(o.last { $0["far"] != nil }!); XCTAssertEqual(b["state"] as? String, "on"); XCTAssertEqual(b["sign"] as? String, ""); XCTAssertFalse((o.last!["text"] as! String).contains("echo lost"), "nothing typed in between was sent")
   }
   /// A click on localhost:39417 in a server's terminal, and a picture for an agent there.

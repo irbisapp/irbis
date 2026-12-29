@@ -4,8 +4,8 @@
 #include <string.h>
 #include <unistd.h>
 /// How the Mac and the helper on a server talk, through the pipe that ssh makes. The number is in the name of the file on the server, so an old helper goes on with its terminals when a newer one is added.
-#define FAR_VERSION "1"
-#define FAR_HELLO "nokto-keep " FAR_VERSION "\n" // a server may print other things first
+#define FAR_VERSION "2"
+#define FAR_HELLO "nokto-keep 1\n" // a server may print other things first
 #define FAR_FILE ".nokto/keep-" FAR_VERSION
 enum { FAR_MOST = 1 << 16, FAR_HEAD = 5 };
 /// One letter, the length, and what belongs to it.

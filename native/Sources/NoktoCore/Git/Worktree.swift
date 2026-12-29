@@ -12,8 +12,8 @@ public enum Worktree {
   static func ref(_ id: String, _ what: String) -> String { "refs/nokto/\(id)/\(what)" }
 
   /// A place for a temporary index, on the machine of the project.
-  private static func scratch(_ dir: String) throws -> String { if let f = Remote.split(dir) { return try Remote.scratch(f.server) }; let t = NSTemporaryDirectory() + "nokto-index-" + UUID().uuidString; try FileManager.default.createDirectory(atPath: t, withIntermediateDirectories: true); return t }
-  private static func unscratch(_ dir: String, _ t: String) { if let f = Remote.split(dir) { Remote.unscratch(f.server, t) } else { try? FileManager.default.removeItem(atPath: t) } }
+  static func scratch(_ dir: String) throws -> String { if let f = Remote.split(dir) { return try Remote.scratch(f.server) }; let t = NSTemporaryDirectory() + "nokto-index-" + UUID().uuidString; try FileManager.default.createDirectory(atPath: t, withIntermediateDirectories: true); return t }
+  static func unscratch(_ dir: String, _ t: String) { if let f = Remote.split(dir) { Remote.unscratch(f.server, t) } else { try? FileManager.default.removeItem(atPath: t) } }
   /// Writes the current files of `dir` as a tree on top of `from`, using only a temporary index.
   private static func tree(_ dir: String, from: String?, large: Int) throws -> (tree: String, leftOut: [LeftOut]) {
     let at = Remote.split(dir), tmp = try scratch(dir); defer { unscratch(dir, tmp) }

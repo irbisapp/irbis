@@ -28,11 +28,14 @@ public struct Added: Codable, Equatable {
 final class Wire {
   struct Refused: Error { var code: Int, message: String }
   private final class Wait { let s = DispatchSemaphore(value: 0); var r: Result<[String: Any], Refused>? }
-  private var t: Tracked!, waits: [Int: Wait] = [:], n = 0, over = false, err = ""; private let lock = NSLock()
+  private var t: Tracked!, waits: [Int: Wait] = [:], n = 0, over = false, err = "", code: Int32?; private let lock = NSLock()
+  /// How it ended, once it did.
+  var ended: Int32? { lock.lock(); defer { lock.unlock() }; return code }
   var notify: (String, [String: Any]) -> Void = { _, _ in }, ask: (Any, String, [String: Any]) -> Void = { _, _, _ in }
-  init(_ c: [String], cwd: String, env: [String: String], owner: String) throws {
+  init(_ c: [String], cwd: String, env: [String: String], owner: String, far o: RunOptions? = nil) throws {
     let lines = JSONLines({ [weak self] in self?.got($0) }, other: { [weak self] in self?.heard($0 + "\n") })
-    t = try Tracked(c[0], Array(c.dropFirst()), cwd: cwd, env: env, owner: owner, out: { lines.feed($0) }, err: { [weak self] in self?.heard(String(decoding: $0, as: UTF8.self)) }, exit: { [weak self] code in lines.end(); self?.close("It stopped (exit \(code)).") })
+    let err = { [weak self] (d: Data) in self?.heard(String(decoding: d, as: UTF8.self)) as Void? }, exit = { [weak self] (c: Int32) in lines.end(); self?.lock.lock(); self?.code = c; self?.lock.unlock(); self?.close("It stopped (exit \(c)).") }
+    if let o { t = try Tracked.at(o, c, env: env, newer: 2, out: { lines.feed($0) }, err: { _ = err($0) }, exit: exit) } else { t = try Tracked(c[0], Array(c.dropFirst()), cwd: cwd, env: env, owner: owner, out: { lines.feed($0) }, err: { _ = err($0) }, exit: exit) }
   }
   private func heard(_ s: String) { lock.lock(); err = String((err + s).suffix(6000)); lock.unlock() }
   var errors: String { lock.lock(); defer { lock.unlock() }; return err }
@@ -79,7 +82,10 @@ final class Acp: AgentTool {
   static func open(_ w: Wire, _ hello: [String: Any], _ p: [String: Any]) throws -> [String: Any] {
     do { return try w.call("session/new", p, timeout: 60) } catch let e as Wire.Refused { let id = "cursor_login"; guard e.code == -32000, (hello["authMethods"] as? [[String: Any]] ?? []).contains(where: { $0["id"] as? String == id }) else { throw e }; do { _ = try w.call("authenticate", ["methodId": id], timeout: 10) } catch { throw e }; return try w.call("session/new", p, timeout: 60) }
   }
-  func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun { try Run(command(), a, o, on) }
+  /// On a server there is no fence, so only an agent that can be made to ask before everything works there. OpenCode takes its rules from its environment, above every other setting.
+  var far: Bool { (a.command[0] as NSString).lastPathComponent == "opencode" && a.command.dropFirst() == ["acp"] }
+  static let strict = ["OPENCODE_CONFIG_PROJECT_DISABLE": "1", "OPENCODE_DISABLE_PROJECT_CONFIG": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_CONFIG_CONTENT": String(decoding: (try? JSONSerialization.data(withJSONObject: ["permissions": ["*"].map { ["action": $0, "resource": "*", "effect": "ask"] }], options: .sortedKeys)) ?? Data(), as: UTF8.self)]
+  func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun { if o.far != nil { guard far else { throw Problem("\(name) cannot work on a server.") }; return try Run(["opencode", "acp"], a, o, on) }; return try Run(command(), a, o, on) }
 
   // ---- what a session offers ----
 
@@ -112,12 +118,17 @@ final class Acp: AgentTool {
     guard let r = Disk.real(at), let top = Disk.real(root), let rel = Disk.relative(([r] + rest).joined(separator: "/"), to: top) else { return false }; return !rel.split(separator: "/").contains(".git")
   }
 
+  /// The same on a server, where links are looked up too.
+  static func inside(_ p: String, cwd: String, root: String, on n: String) -> Bool {
+    let full = Disk.resolve(cwd, p); guard Disk.relative(full, to: root).map({ !$0.split(separator: "/").contains(".git") }) == true, let r = try? Remote.real(n, full), let top = try? Remote.real(n, root), let rel = Disk.relative(r, to: top) else { return false }; return !rel.split(separator: "/").contains(".git")
+  }
+
   // ---- one run ----
 
   final class Run: AgentRun {
-    private let w: Wire, a: Added, o: RunOptions, on: (AgentEvent) -> Void, root: String, lock = NSRecursiveLock(); private var over = false, replay = false, text = "", last = "", cost: Double?, calls: [String: [String: Any]] = [:], said: [String: String] = [:], asks: [String: (Any, [[String: Any]], String?)] = [:], fine: Set<String> = [], n = 0
+    private let w: Wire, a: Added, o: RunOptions, on: (AgentEvent) -> Void, root: String, lock = NSRecursiveLock(); private var over = false, replay = false, text = "", last = "", cost: Double?, calls: [String: [String: Any]] = [:], said: [String: String] = [:], asks: [String: (Any, [[String: Any]], String?)] = [:], names: [String: String] = [:], fine: Set<String> = [], refused: [String] = [], n = 0
     init(_ c: [String], _ a: Added, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
-      self.a = a; self.o = o; self.on = on; root = o.env["NOKTO_WORKTREE"] ?? o.cwd; Acp.fence(c[0], root); let c = Fence.direct(a.id, c); w = try Wire(Fence.wrap(c, root: o.env["NOKTO_WORKTREE"], also: o.folders, own: Fence.own(a.id, c[0])), cwd: o.cwd, env: o.env.merging(a.env) { $1 }, owner: o.owner)
+      self.a = a; self.o = o; self.on = on; root = o.env["NOKTO_WORKTREE"] ?? o.cwd; if o.far != nil { w = try Wire(c, cwd: o.cwd, env: o.env.merging(Acp.strict) { $1 }, owner: o.owner, far: o) } else { Acp.fence(c[0], root); let c = Fence.direct(a.id, c); w = try Wire(Fence.wrap(c, root: o.env["NOKTO_WORKTREE"], also: o.folders, own: Fence.own(a.id, c[0])), cwd: o.cwd, env: o.env.merging(a.env) { $1 }, owner: o.owner) }
       w.notify = { [weak self] m, p in self?.locked { $0.update(m, p) } }; w.ask = { [weak self] i, m, p in self?.locked { $0.asked(i, m, p) } }; Thread.detachNewThread { [weak self] in self?.go() }
     }
     private func locked(_ f: (Run) -> Void) { lock.lock(); defer { lock.unlock() }; f(self) }
@@ -141,10 +152,16 @@ final class Acp: AgentTool {
         case .unsafe: return end(.failed(Failure(kind: .crash, message: "\(a.name) only offers a mode that never asks. Nokto does not use it.")))
         case .set(let m): if let c = Acp.option(s, "mode") { _ = try w.call("session/set_config_option", ["sessionId": sid, "configId": c["id"] ?? "mode", "value": m]) } else { _ = try w.call("session/set_mode", ["sessionId": sid, "modeId": m]) } }
         var body: [[String: Any]] = [["type": "text", "text": o.prompt]]; if (can["promptCapabilities"] as? [String: Any])?["image"] as? Bool == true { body += o.images.compactMap { f in FileManager.default.contents(atPath: f).map { ["type": "image", "mimeType": "image/png", "data": $0.base64EncodedString()] } } }
-        let r = try w.call("session/prompt", ["sessionId": sid, "prompt": body], timeout: nil), u = r["usage"] as? [String: Any]
+        var r = try w.call("session/prompt", ["sessionId": sid, "prompt": body], timeout: nil), rounds = 0
+        // Some end their turn at a no. They hear what was refused and go on without it.
+        while r["stopReason"] as? String == "cancelled", rounds < 6 {
+          var no: [String] = [], stop = false; locked { no = $0.refused; $0.refused = []; stop = $0.over }; guard !no.isEmpty, !stop else { break }; rounds += 1
+          r = try w.call("session/prompt", ["sessionId": sid, "prompt": [["type": "text", "text": "I did not allow this: \(no.joined(separator: "; ")). Do not try it again. Go on with my request without it, and when you are done, reply with one short sentence saying what you changed."]]], timeout: nil)
+        }
+        let u = r["usage"] as? [String: Any]
         if let u, let i = u["inputTokens"] as? Int, let out = u["outputTokens"] as? Int { tell(.usage(Usage(input: (u["totalTokens"] as? Int).map { $0 - out } ?? i, output: out, cost: cost), session: false)) }
         locked { $0.flush() }; let why = r["stopReason"] as? String ?? "end_turn"; end(why == "end_turn" ? .done(last) : .failed(Failure(kind: .crash, message: "\(a.name) stopped early: \(why.replacingOccurrences(of: "_", with: " ")).")))
-      } catch let e as Wire.Refused { var f = Failure.explain(e.message + "\n" + w.errors, a.name, nil); if e.code == -32000 { f.kind = .auth; f.message = "\(a.name) is not signed in. Sign in from the terminal, then retry." } else if Failure.explain(e.message, a.name, nil).kind == .crash { f.kind = .crash; f.message = "\(a.name): \(shorten(Secrets.redact(e.message), 200))" }; end(.failed(f)) } catch { end(.failed(.explain("\(error)", a.name, nil))) }
+      } catch let e as Wire.Refused { if let n = o.far, let c = w.ended, [126, 127, 255].contains(c) { return end(.failed(.far(n, w.errors, a.name, c))) }; var f = Failure.explain(e.message + "\n" + w.errors, a.name, nil); if e.code == -32000 { f.kind = .auth; f.message = "\(a.name) is not signed in\(o.far.map { " on \($0)" } ?? ""). Sign in from the terminal, then retry." } else if Failure.explain(e.message, a.name, nil).kind == .crash { f.kind = .crash; f.message = "\(a.name): \(shorten(Secrets.redact(e.message), 200))" }; end(.failed(f)) } catch { end(.failed(.explain("\(error)", a.name, nil))) }
     }
     private func paths(_ c: [String: Any]) -> [String] { (c["locations"] as? [[String: Any]] ?? []).compactMap { $0["path"] as? String } + (c["content"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String == "diff" ? $0["path"] as? String : nil } }
     private func command(_ c: [String: Any]) -> String? { let i = c["rawInput"] as? [String: Any], v = i?["command"] ?? i?["cmd"]; return (v as? String) ?? (v as? [String]).map { $0.count == 3 && $0[1].hasSuffix("c") ? $0[2] : $0.joined(separator: " ") } }
@@ -173,14 +190,14 @@ final class Acp: AgentTool {
       default: break }
     }
     private func asked(_ i: Any, _ method: String, _ p: [String: Any]) {
-      guard method == "session/request_permission" else { return w.refuse(i) }; let c = merged(p["toolCall"] as? [String: Any] ?? [:]), l = paths(c), kind = c["kind"] as? String ?? "", mine = !l.isEmpty && l.allSatisfy { Acp.inside($0, cwd: o.cwd, root: root) }; n += 1; let key = "acp-\(n)"; let once = command(c).map { "\(c["toolCallId"] as? String ?? "") \($0)" }; asks[key] = (i, p["options"] as? [[String: Any]] ?? [], once); guard !over else { return decide(key, allow: false, note: nil) }
+      guard method == "session/request_permission" else { return w.refuse(i) }; let c = merged(p["toolCall"] as? [String: Any] ?? [:]), l = paths(c), kind = c["kind"] as? String ?? "", mine = !l.isEmpty && l.allSatisfy { p in o.far.map { Acp.inside(p, cwd: o.cwd, root: root, on: $0) } ?? Acp.inside(p, cwd: o.cwd, root: root) }; n += 1; let key = "acp-\(n)"; let once = command(c).map { "\(c["toolCallId"] as? String ?? "") \($0)" }; names[key] = label(c); asks[key] = (i, p["options"] as? [[String: Any]] ?? [], once); guard !over else { return decide(key, allow: false, note: nil) }
       if let once, fine.contains(once) { return decide(key, allow: true, note: nil) } // the same command of the same call, asked twice
       // Its own copy is there to be edited. Everything else is judged by Nokto's rules, or by you.
       if ["edit", "delete", "move"].contains(kind), command(c) == nil { if o.readOnly { return decide(key, allow: false, note: nil) }; if mine { return decide(key, allow: true, note: nil) }; if !l.isEmpty { on(.log(.error, "Blocked, outside its copy: \(label(c))")); return decide(key, allow: false, note: nil) } }; if ["read", "search"].contains(kind), mine, command(c) == nil { return decide(key, allow: true, note: nil) }
       on(.permission(id: key, command: command(c) ?? label(c), reason: (c["rawInput"] as? [String: Any])?["description"] as? String))
     }
     /// Always the choice that counts once. Nokto keeps its own memory of what you allowed.
-    func decide(_ id: String, allow: Bool, note: String?) { locked { r in guard let (i, l, once) = r.asks.removeValue(forKey: id) else { return }; if allow, let once { r.fine.insert(once) }; let pick = l.first { $0["kind"] as? String == (allow ? "allow_once" : "reject_once") }?["optionId"]; r.w.reply(i, ["outcome": pick.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]]) } }
+    func decide(_ id: String, allow: Bool, note: String?) { locked { r in guard let (i, l, once) = r.asks.removeValue(forKey: id) else { return }; if allow, let once { r.fine.insert(once) }; if let n = r.names.removeValue(forKey: id), !allow { r.refused.append(shorten(n, 300)) }; let pick = l.first { $0["kind"] as? String == (allow ? "allow_once" : "reject_once") }?["optionId"]; r.w.reply(i, ["outcome": pick.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]]) } }
     func answer(_ id: String, _ answers: [String: String]) {}
     func stop() { locked { $0.over = true }; w.stop() }
   }

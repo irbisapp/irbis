@@ -26,7 +26,7 @@ public protocol AgentTool {
   var asks: Bool { get }; var browser: Bool { get }
   /// Whether it may only ever work in a copy, because nothing else holds it back.
   var needsCopy: Bool { get }
-  /// Whether it can work on a server. It has to ask before every command, because nothing else holds it back there.
+  /// Whether it can work on a server. It has to ask before every command there, or bring a sandbox of its own, because Nokto's fence is only on this Mac.
   var far: Bool { get }
   var id: String { get }; var name: String { get }; func detect() -> ToolStatus; func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun
 }

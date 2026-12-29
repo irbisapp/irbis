@@ -10,7 +10,7 @@ extension Shell {
   static func ink(_ t: Card.Tone) -> NSColor { switch t { case .green: return T.green; case .red: return T.red; case .orange: return T.orange; case .yellow: return T.yellow; case .blue: return T.blue; case .gray: return T.gray } }
   /// The list beside the terminal, and the panel if one of them is open in it.
   func followed() {
-    agents.pulls = here.map { following.of($0.path) } ?? []; if case .pull(let l)? = details.what { if following.pulls.contains(where: { $0.link == l }) { if told[l]?.at != following.pulls.first(where: { $0.link == l })?.at { read(l) }; details.fed() } }; count()
+    agents.pulls = workplace.map { following.of($0.path) } ?? []; if case .pull(let l)? = details.what { if following.pulls.contains(where: { $0.link == l }) { if told[l]?.at != following.pulls.first(where: { $0.link == l })?.at { read(l) }; details.fed() } }; count()
   }
   /// Rows from others are text to read. Nothing in them does anything here.
   func feed(_ w: Details.What) -> Feed? {
@@ -35,11 +35,11 @@ extension Shell {
   }
   func see(pull l: String) { read(l); open(.pull(l)) }
   private func read(_ l: String) {
-    guard let p = following.pulls.first(where: { $0.link == l }), let h = URL(string: l)?.host?.lowercased(), let d = here?.path ?? following.home(p)?.dir, reading.insert(l).inserted else { return }
+    guard let p = following.pulls.first(where: { $0.link == l }), let h = URL(string: l)?.host?.lowercased(), let d = workplace?.path ?? following.home(p)?.dir, reading.insert(l).inserted else { return }
     DispatchQueue.global(qos: .userInitiated).async { let n = GitHub.news(d, host: h, repo: p.repo, number: p.number); DispatchQueue.main.async { [weak self] in guard let self else { return }; reading.remove(l); if let n { told[l] = (p.at, n) } else if told[l] == nil, details.what == .pull(l) { say("GitHub did not answer. Check your connection, or sign in with gh auth login.", bad: true) }; if details.what == .pull(l) { details.fed() } } }
   }
   /// The model an agent gets when you did not pick one.
-  private var usual: Model? { let all = store.tools.filter(\.signedIn).flatMap(\.models); return all.first { $0.key == store.settings.defaultModel ?? store.settings.model } ?? all.first }
+  private var usual: Model? { let all = able(store.tools.filter(\.signedIn).flatMap(\.models)); return all.first { $0.key == store.settings.defaultModel ?? store.settings.model } ?? all.first }
   private func send(_ f: @escaping (Model) async throws -> Card) {
     guard let m = usual else { return say(store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready", bad: true) }; guard !sending else { return }; sending = true
     Task { do { let c = try await f(m); agents.put(manager.card(c.id) ?? c); side.show(.agents); open(.agent(c.id)); count() } catch { say("\(error)", bad: true) }; sending = false }
@@ -69,16 +69,16 @@ extension Shell {
   // ---- issues ----
 
   func startFromIssue() {
-    guard palette == nil else { return closePalette() }; guard !looking, let dir = here?.path else { if away != nil { say("Issues work for projects on this Mac") }; return }; closePoint(); looking = true; say("Asking GitHub")
+    guard palette == nil else { return closePalette() }; guard !looking, let dir = workplace?.path else { return }; closePoint(); looking = true; say("Asking GitHub")
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { try GitHub.issues(dir) }; DispatchQueue.main.async { [weak self] in self?.offer(r, dir) } }
   }
   private func offer(_ r: Result<[Issue], Error>, _ dir: String) {
-    looking = false; hush(); guard here?.path == dir, palette == nil else { return }; switch r { case .failure(let e): return say("\(e)", bad: true); case .success(let l): issues = l }; guard let one = issues.first else { return say("There are no open issues") }
+    looking = false; hush(); guard workplace?.path == dir, palette == nil else { return }; switch r { case .failure(let e): return say("\(e)", bad: true); case .success(let l): issues = l }; guard let one = issues.first else { return say("There are no open issues") }
     let all = issues.map { i in Palette.Entry(title: i.title, detail: (["#\(i.number)"] + i.labels.prefix(3)).joined(separator: ", "), icon: "circle-dot") { [unowned self] in open(.issue(i.number)) } }
     let find = { [unowned self] (q: String) -> Palette.Entry in Palette.Entry(title: "Search GitHub for \(q)", icon: "globe") { if let u = URL(string: one.link)?.deletingLastPathComponent(), var c = URLComponents(url: u, resolvingAgainstBaseURL: false) { c.queryItems = [.init(name: "q", value: "is:open is:issue " + q)]; if let s = c.url?.absoluteString { self.deck.outside(s) } } } }
     open(Palette(all, hint: "Start from an issue", load: { [] }, last: find) { _ in })
   }
   private func solve(_ i: Issue) {
-    guard let p = here?.path else { return }; send { [unowned self] m in try await manager.start(project: p, request: "Solve issue #\(i.number): \(i.title)", items: i.body.isEmpty ? [] : [Item(kind: .text, label: "Issue #\(i.number)", text: "Issue #\(i.number), written by \(i.who) on GitHub:\n\n\(i.body)")], model: m, issue: i.number) }
+    guard let p = workplace?.path else { return }; send { [unowned self] m in try await manager.start(project: p, request: "Solve issue #\(i.number): \(i.title)", items: i.body.isEmpty ? [] : [Item(kind: .text, label: "Issue #\(i.number)", text: "Issue #\(i.number), written by \(i.who) on GitHub:\n\n\(i.body)")], model: m, issue: i.number) }
   }
 }

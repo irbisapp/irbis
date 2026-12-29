@@ -82,7 +82,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let kind = onto == nil ? Suggest.kind(request) : .fix, id = String(UInt64.random(in: 1 << 40...UInt64.max), radix: 36), dir = store.folder(id)
     let info = try await background { try RepoInfo.read(project) }; if info == nil, kind != .explain { throw Problem("Agents that edit files need a git repository.") }
     let ready = try await background { try Self.tidy(items, dir) }
-    let far = Remote.server(project), work = try await background { try far.map(Remote.work) } ?? store.worktrees; if far != nil, info == nil { throw Problem("Agents on a server need a git repository.") }; if let far, Tools.find(model.tool)?.far != true { throw Problem("On \(far) only Claude Code can work for now. Pick one of its models.") }
+    let far = Remote.server(project), work = try await background { try far.map(Remote.work) } ?? store.worktrees; if far != nil, info == nil { throw Problem("Agents on a server need a git repository.") }; if let far, Tools.find(model.tool)?.far != true { throw Problem("\(model.via ?? model.name) cannot work on \(far). Pick a model of Claude Code, Codex or OpenCode.") }
     let s = store.settings, model = s.saver && race == nil && Saver.simple(request, kind) ? Saver.lighter(store.tools.filter(\.signedIn).flatMap(\.models), than: model) ?? model : model
     let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: work + "/" + id)); a.card.budget = budget ?? Budget.size(s); a.card.race = race; a.card.issue = issue; a.card.onto = onto; agents[id] = a; save(a); pump(); return a.card
   }
@@ -123,7 +123,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     if let far { try await deps(a, far, token) }
     if far == nil, a.card.kind != .explain, info != nil { let m = try await background { Checks.needsModules(cwd) && !Disk.exists(cwd + "/node_modules") }; try fresh(a, token); if m { set(a) { $0.action = "Copying dependencies" }; _ = try await background { try Clone.modules(from: own.root, to: own.worktree) }; try fresh(a, token) } }
     let moved = far != nil ? nil : try await reservePort(a, token)
-    if far == nil, info != nil, a.card.proof == nil, a.card.files.isEmpty { try await proveBefore(a, token) }
+    if info != nil, a.card.proof == nil, a.card.files.isEmpty { try await proveBefore(a, token) }
     if far == nil, info != nil, a.card.visual == nil, a.card.files.isEmpty { try await lookBefore(a, token) }
     let sees = browser(a)
     let env = try await environment(a), mine = store.settings.checks[a.card.project], check = try await background { try mine ?? (far == nil ? Checks.detect(cwd) : nil) }; try fresh(a, token); let asks = Tools.find(a.card.model.tool)?.asks ?? true; let seen = try await sent(a.card, far); try fresh(a, token); var prompt = Prompt.build(seen, check: check, browser: sees, asks: asks)
@@ -218,11 +218,12 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   /// Runs the pointed-at command before any edit, so there is something to compare the fix with.
   private func proveBefore(_ a: Agent, _ token: Int) async throws {
     guard a.card.kind != .explain, let e = a.card.items.first(where: { $0.kind == .error && !($0.command ?? "").isEmpty }), let typed = e.command else { return }
-    let own = a.own, seen = Proof.Seen(exitCode: e.exitCode ?? -1, title: e.title ?? e.text.components(separatedBy: "\n")[0], test: e.test, file: e.path), home = LoginHome.path, inside = e.cwd.flatMap(Disk.real).flatMap { Disk.relative($0, to: own.root) }
-    let command = Rerun.retarget(Rerun.retarget(typed, root: own.project, worktree: folder(a), home: home), root: own.root, worktree: own.worktree, home: home); var p = Proof(state: .waiting, command: command, folder: inside ?? "", seen: seen)
+    let own = a.own, seen = Proof.Seen(exitCode: e.exitCode ?? -1, title: e.title ?? e.text.components(separatedBy: "\n")[0], test: e.test, file: e.path), at = Remote.split(own.root), home = at == nil ? LoginHome.path : Remote.plain(own.worktree).components(separatedBy: "/.nokto/work/")[0]; let inside: String?
+    if let at, let f = e.cwd { inside = try await background { try Remote.real(at.server, f) }.flatMap { Disk.relative($0, to: at.path) }; try fresh(a, token) } else { inside = e.cwd.flatMap(Disk.real).flatMap { Disk.relative($0, to: own.root) } }
+    let command = Rerun.retarget(Rerun.retarget(typed, root: Remote.plain(own.project), worktree: Remote.plain(folder(a)), home: home), root: Remote.plain(own.root), worktree: Remote.plain(own.worktree), home: home); var p = Proof(state: .waiting, command: command, folder: inside ?? "", seen: seen)
     func skip(_ n: String) { p.state = .unproven; p.note = n; set(a) { $0.proof = p } }
     guard let inside else { return skip("This command ran outside the project, so Nokto did not run it again") }; guard let c = e.exitCode else { return skip("The command was still running, so Nokto did not run it again") }; if c == 130 { return skip("You stopped this command, so Nokto did not run it again") }
-    let cwd = inside.isEmpty ? own.worktree : own.worktree + "/" + inside; guard Disk.exists(cwd) else { return skip("That folder is not part of the agent's copy") }
+    let cwd = inside.isEmpty ? own.worktree : own.worktree + "/" + inside; guard try await background({ Disk.exists(cwd) }) else { return skip("That folder is not part of the agent's copy") }
     set(a) { $0.proof = p }; guard try await allowed(a, command, cwd, "Run your command again to prove the fix?", token) else { return skip("You chose not to run this command again") }
     p.state = .before; set(a) { $0.action = "Reproducing the error"; $0.proof = p }; let (facts, whole) = try await rerun(a, p, token)
     // Whatever that run wrote is not the agent's work.
@@ -232,7 +233,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   /// Puts the copy back to a known state. Dependencies stay.
   nonisolated static func reset(_ dir: String, to commit: String, keep: [String] = []) throws { try Git.text(dir, ["read-tree", "--reset", "-u", commit]); try Git.text(dir, ["clean", "-fdq", "-e", "node_modules"] + keep.flatMap { ["-e", "/" + $0] }) }
   private func proveAfter(_ a: Agent, _ token: Int) async throws {
-    guard Remote.server(a.own.project) == nil, var p = a.card.proof, let b = p.before, p.state != .notReproduced else { return }; p.after = nil; p.note = nil
+    guard var p = a.card.proof, let b = p.before, p.state != .notReproduced else { return }; p.after = nil; p.note = nil
     if a.card.files.isEmpty { p.state = .broken; p.note = "No files were changed"; set(a) { $0.proof = p }; return }
     let cwd = p.folder.isEmpty ? a.own.worktree : a.own.worktree + "/" + p.folder
     // The change may have turned a harmless command into one that is not.
@@ -255,9 +256,9 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     c.status = .running; c.command = command; set(a) { $0.action = "Running \(command)"; $0.checks = c }; log(a, .info, "Nokto is checking: \(command)"); let env = try await environment(a), fence = fence(a)
     let r = try await background { Shell.run(command, cwd: cwd, env: env, owner: id, fence: fence) }; try fresh(a, token)
     let o = String(Secrets.redact(r.output).suffix(60_000)); log(a, r.code == 0 ? .output : .error, "\(o)\nExit code \(r.code)"); c.status = r.code == 0 ? .passed : .failed; c.exitCode = r.code; c.output = o
-    if r.code != 0, Remote.server(own.project) == nil, let base = own.base {
+    if r.code != 0, let base = own.base {
       set(a) { $0.action = "Checking whether it failed before" }; let key = base + "\0" + command, home = Self.home(own, store), dir = home + "/" + id + "-before"
-      if baselines[key] == nil { baselines[key] = try await background { defer { try? Worktree.remove(own.root, dir: dir, home: home) }; try Worktree.add(own.root, dir: dir, commit: base); let at = sub.isEmpty ? dir : dir + "/" + sub; if Checks.needsModules(at) { _ = try Clone.modules(from: own.root, to: dir) }; return Shell.run(command, cwd: at, env: env, owner: id, timeout: 180, fence: fence == nil ? nil : dir).code }; try fresh(a, token) }
+      if baselines[key] == nil { baselines[key] = try await background { defer { try? Worktree.remove(own.root, dir: dir, home: home) }; try Worktree.add(own.root, dir: dir, commit: base); let at = sub.isEmpty ? dir : dir + "/" + sub; if let n = Remote.server(own.root) { _ = try Remote.modules(n, from: Remote.plain(own.root), to: Remote.plain(dir)) } else if Checks.needsModules(at) { _ = try Clone.modules(from: own.root, to: dir) }; return Shell.run(command, cwd: at, env: env, owner: id, timeout: 180, fence: fence == nil ? nil : dir).code }; try fresh(a, token) }
       c.failedBefore = baselines[key] != 0
     }
     set(a) { $0.checks = c }
@@ -429,9 +430,9 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.ask = nil; $0.answer = Secrets.redact(summary); $0.doneAt = now() }; landed(a); return pump()
     }
     let far = Remote.server(own.project) != nil; try await take(a, token); set(a) { $0.state = .working; $0.ask = nil; $0.summary = Secrets.redact(Self.first(summary)) }; overlaps(a)
-    if !far { try await proveAfter(a, token); try await lookAfter(a, token) }; try await check(a, cwd, token)
+    try await proveAfter(a, token); if !far { try await lookAfter(a, token) }; try await check(a, cwd, token)
     // What those runs wrote is not the agent's work, so a later Redirect must not pick it up.
-    if far, a.card.checks.command == nil {} else if a.card.proof?.after != nil || a.card.visual?.after != nil || a.card.checks.command != nil, let res = a.own.result { let keep = a.card.leftOut.map(\.path); try? await background { try Self.reset(own.worktree, to: res, keep: keep) }; try fresh(a, token) }
+    if a.card.proof?.after != nil || a.card.visual?.after != nil || a.card.checks.command != nil, let res = a.own.result { let keep = a.card.leftOut.map(\.path); try? await background { try Self.reset(own.worktree, to: res, keep: keep) }; try fresh(a, token) }
     if a.card.proof?.state == .fixed, store.settings.experimental(a.card.model.tool) { store.settings.passed.append(a.card.model.tool) }
     a.busy = false; set(a) { $0.state = .done; $0.action = nil; $0.doneAt = now() }; overlaps(a); landed(a); pump()
   }
@@ -513,5 +514,5 @@ extension Manager {
   public func ended(_ link: String, _ how: String) { for a in agents.values where a.card.pull == link { set(a) { $0.ended = how } } }
   public func shipped(_ id: String, commit: String?, pull: String?) async { guard let a = agents[id] else { return }; set(a) { $0.commit = commit ?? $0.commit; $0.pull = pull ?? $0.pull }; if a.card.state == .done { try? await toss(id) } }
   /// The change of a finished agent as it is on disk, and where a copy for its commit may stand. Nil while it still works.
-  public func parcel(_ id: String) -> (patch: String, dir: String, home: String)? { guard let a = agents[id], a.card.state == .done, !a.busy, !a.card.files.isEmpty else { return nil }; return (store.folder(id) + "/change.patch", store.worktrees + "/" + id + "-ship", store.worktrees) }
+  public func parcel(_ id: String) -> (patch: String, dir: String, home: String)? { guard let a = agents[id], a.card.state == .done, !a.busy, !a.card.files.isEmpty else { return nil }; let h = Self.home(a.own, store); return (store.folder(id) + "/change.patch", h + "/" + id + "-ship", h) }
 }

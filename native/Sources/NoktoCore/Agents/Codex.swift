@@ -4,7 +4,7 @@ import Foundation
 /// Codex refuses what the sandbox does not allow. Nokto then asks you, runs what you allow, and tells Codex in the same session how it went.
 /// Its app-server mode could ask directly, but it always loads your own rules, and those may let a push through.
 final class Codex: AgentTool {
-  let id = "codex", name = "Codex", asks = false, browser = false
+  let id = "codex", name = "Codex", asks = false, browser = false, far = true
   // Your config could loosen the sandbox or start other programs outside it, so it is not loaded. The login stays Codex's own.
   static let common = ["exec", "--json", "--color", "never", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check"]
 
@@ -19,7 +19,7 @@ final class Codex: AgentTool {
     s.signedIn = true; if s.models.isEmpty { s.hint = "Codex is signed in, but its list of models could not be read." }; return s
   }
   func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun {
-    guard let bin = LoginEnv.which("codex") else { throw Tracked.Failed(description: "Codex is not installed.") }; return try Run(bin, o, on)
+    if o.far != nil { return try Run("codex", o, on) }; guard let bin = LoginEnv.which("codex") else { throw Tracked.Failed(description: "Codex is not installed.") }; return try Run(bin, o, on)
   }
   /// The sandbox goes before `resume`, which has no such option of its own.
   static func arguments(_ o: RunOptions) -> [String] {
@@ -39,14 +39,14 @@ final class Codex: AgentTool {
   final class Run: AgentRun {
     private struct Blocked { var id: String, command: String, yes: Bool? }
     private var t: Tracked?, shell: Tracked?, last = "", errors = "", over = false, thread: String?, blocked: [Blocked] = [], ended = false, round = 0, n = 0; private let bin: String, o: RunOptions, cwd: String, on: (AgentEvent) -> Void, lock = NSRecursiveLock()
-    init(_ bin: String, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws { self.bin = bin; self.o = o; cwd = o.cwd; self.on = on; thread = o.resume; if !o.model.isEmpty { on(.model(o.model)) }; try launch(o) }
+    init(_ bin: String, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws { self.bin = bin; self.o = o; cwd = o.far.map { NoktoCore.Remote.room($0) + o.cwd } ?? o.cwd; self.on = on; thread = o.resume; if !o.model.isEmpty { on(.model(o.model)) }; try launch(o) }
     private func launch(_ o: RunOptions) throws {
       lock.lock(); defer { lock.unlock() }; guard !over else { return }; round += 1; let me = round; ended = false; blocked = []; errors = ""
       let mine = { [weak self] (f: (Run) -> Void) in self?.locked { if $0.round == me { f($0) } } }, lines = JSONLines({ m in mine { $0.got(m) } }, other: { l in mine { $0.errors += l + "\n" } })
-      let p = try Tracked(bin, Codex.arguments(o), cwd: o.cwd, env: o.env, owner: o.owner, out: { lines.feed($0) }, err: { d in mine { $0.errors = String(($0.errors + String(decoding: d, as: UTF8.self)).suffix(8000)) } }, exit: { c in lines.end(); mine { if !$0.ended { $0.fail($0.errors, c) } } }); t = p; p.send(Data(o.prompt.utf8)); p.closeInput()
+      let p = try Tracked.at(o, [bin] + Codex.arguments(o), env: o.env, out: { lines.feed($0) }, err: { d in mine { $0.errors = String(($0.errors + String(decoding: d, as: UTF8.self)).suffix(8000)) } }, exit: { c in lines.end(); mine { if !$0.ended { $0.fail($0.errors, c) } } }); t = p; p.send(Data(o.prompt.utf8)); p.closeInput()
     }
     private func locked(_ f: (Run) -> Void) { lock.lock(); defer { lock.unlock() }; f(self) }
-    private func fail(_ s: String, _ c: Int32?) { if !over { over = true; on(.failed(.explain(s, "Codex", c))) } }
+    private func fail(_ s: String, _ c: Int32?) { if !over { over = true; on(.failed(.far(o.far, s, "Codex", c))) } }
     /// Once the turn is over and you decided on everything it was refused.
     private func settle() {
       guard ended, !over, blocked.allSatisfy({ $0.yes != nil }) else { return }; let l = blocked; blocked = []; ended = false; guard l.contains(where: { $0.yes == true }), let thread else { over = true; return on(.done(last)) }
@@ -77,7 +77,7 @@ final class Codex: AgentTool {
           // Refused, not run: there is no exit code. A few rounds are enough for any honest request.
           if Codex.refused(i), !o.readOnly, round < 6, !blocked.contains(where: { $0.command == c }) { n += 1; let id = "codex-\(n)"; blocked.append(Blocked(id: id, command: c, yes: nil)); on(.permission(id: id, command: c, reason: "Codex's sandbox blocked it. If you allow it, Nokto runs it outside the sandbox.")) }; on(.boundary)
         case "file_change":
-          let f = (i["changes"] as? [[String: Any]] ?? []).compactMap { $0["path"] as? String }.map { Disk.relative($0, to: cwd) ?? $0 }.joined(separator: ", "); if !done { on(.action("Editing \(shorten(f, 80))")); on(.log(.tool, "Edit \(f)")) } else { if i["status"] as? String == "failed" { on(.log(.error, "That edit did not work: \(f)")) }; on(.boundary) }
+          let f = (i["changes"] as? [[String: Any]] ?? []).compactMap { $0["path"] as? String }.map { Disk.relative($0, to: o.cwd) ?? $0 }.joined(separator: ", "); if !done { on(.action("Editing \(shorten(f, 80))")); on(.log(.tool, "Edit \(f)")) } else { if i["status"] as? String == "failed" { on(.log(.error, "That edit did not work: \(f)")) }; on(.boundary) }
         case "reasoning": on(.action("Thinking"))
         case "web_search": if !done { on(.action("Searching the web")) } else { on(.log(.tool, "Web search: \(i["query"] as? String ?? "")")) }
         case "error": if done { on(.log(.info, i["message"] as? String ?? "")) }
@@ -87,7 +87,7 @@ final class Codex: AgentTool {
         if let u = m["usage"] as? [String: Any] { on(.usage(Usage(input: u["input_tokens"] as? Int ?? 0, output: u["output_tokens"] as? Int ?? 0), session: true)) }; ended = true; settle()
       case "error": errors += (m["message"] as? String ?? "") + "\n"
       case "turn.failed":
-        let s = (m["error"] as? [String: Any])?["message"] as? String ?? errors; var f = Failure.explain(s, "Codex", nil); if f.kind == .crash, !s.isEmpty { f.message = "Codex: " + shorten(s, 200) }; over = true; on(.failed(f))
+        let s = (m["error"] as? [String: Any])?["message"] as? String ?? errors; var f = Failure.explain(s, "Codex", nil); if f.kind == .auth, let n = o.far { f.message = "Codex is not signed in on \(n). Run codex login there, then retry." }; if f.kind == .crash, !s.isEmpty { f.message = "Codex: " + shorten(s, 200) }; over = true; on(.failed(f))
       default: break }
     }
     func decide(_ id: String, allow: Bool, note: String?) { locked { r in guard let i = r.blocked.firstIndex(where: { $0.id == id }) else { return }; r.blocked[i].yes = allow; r.settle() } }
