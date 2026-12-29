@@ -66,7 +66,7 @@ final class ClashSheet: Pane {
       let cut = l.count > most ? Array(l.prefix(most - 1)) + ["… \(l.count - most + 1) more lines"] : l, r = NSRect(x: L + CGFloat(i) * (half + 8), y: y, width: half, height: tall - 8)
       blocks.append((T.str(n, T.ui(12), T.dim), T.str(l.isEmpty ? "Nothing here" : cut.map { String($0.prefix(200)).replacingOccurrences(of: "\t", with: "  ") }.joined(separator: "\n"), l.isEmpty ? T.ui(12) : T.mono(12), l.isEmpty ? T.quiet : T.text, line: 18, chars: true), r)) }; y += tall }
     if bad != nil { words.append((note, NSRect(x: L, y: y, width: w - 40, height: nh - 8))) }
-    stop.isHidden = clash.what == nil; stop.title = sure ? "Really stop?" : "Stop the \(clash.what ?? "")"; stop.enabled = !busy; yes.title = busy ? "Working…" : clash.what == nil ? "Done" : "Finish the \(clash.what!)"; yes.enabled = !busy && n == 0; ask.isHidden = n == 0; ask.enabled = !busy
+    stop.isHidden = clash.what == nil; stop.title = sure ? "Really stop?" : "Stop the \(clash.what ?? "")"; stop.enabled = !busy; stop.color = T.red; yes.title = busy ? "Working…" : clash.what == nil ? "Done" : "Finish the \(clash.what!)"; yes.enabled = !busy && n == 0; ask.isHidden = n == 0; ask.enabled = !busy
     let a = yes.wanted, fy = box.minY + h - 40; yes.frame = NSRect(x: box.maxX - 12 - a.width, y: fy, width: a.width, height: 28); ask.frame = NSRect(x: yes.frame.minX - 6 - ask.wanted.width, y: fy, width: ask.wanted.width, height: 28); stop.frame = NSRect(x: box.minX + 12, y: fy, width: stop.wanted.width, height: 28); needsDisplay = true
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); lay() }
@@ -111,7 +111,7 @@ extension Shell {
     guard clash == nil, ship == nil, !looking, let p = here else { return }; closeTalks(); closePalette(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = p.path; looking = true
     DispatchQueue.global(qos: .userInitiated).async { let c = try? Branches.clash(dir); DispatchQueue.main.async { [weak self] in
       guard let self else { return }; self.looking = false; guard here?.path == dir, clash == nil else { return }; guard let c else { return say("There are no conflicts here") }
-      let v = ClashSheet(c); v.frame = bounds; v.close = { [weak self] in self?.closeClash() }; v.say = { [weak self] in self?.say($0, bad: $1) }; v.done = { [weak p] in p?.refresh() }; v.look = { NSWorkspace.shared.open(URL(fileURLWithPath: $0)) }
+      hush(); let v = ClashSheet(c); v.frame = bounds; v.close = { [weak self] in self?.closeClash() }; v.say = { [weak self] in self?.say($0, bad: $1) }; v.done = { [weak p] in p?.refresh() }; v.look = { NSWorkspace.shared.open(URL(fileURLWithPath: $0)) }
       v.agent = { [weak self] c in let l = c.files.filter(\.open).map(\.path); Task { [weak self] in if await self?.details.begin("Solve the conflicts of a \(c.what ?? "merge") in \(l.joined(separator: ", ")). The files hold git's conflict markers: the first side is \(c.what == "rebase" ? c.theirs : c.mine), the second \(c.what == "rebase" ? c.mine : c.theirs). Keep what both sides wanted, remove every marker, and do not run git commands that change anything.") == true { self?.closeClash() } } }
       clash = v; addSubview(v); v.appear(); v.begin() } }
   }

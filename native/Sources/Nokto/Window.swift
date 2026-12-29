@@ -95,6 +95,8 @@ import NoktoCore
   }
   /// Short news, in the top bar so it never covers the terminal.
   func say(_ t: String, bad: Bool = false) { toastEnd?.cancel(); toastView?.removeFromSuperview(); let v = Hint(); v.color = bad ? T.red : T.text; v.text = t; addSubview(v); toastView = v; putToast(); v.appear(); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: t, .priority: NSAccessibilityPriorityLevel.high.rawValue]); let i = DispatchWorkItem { [weak self] in self?.toastView?.removeFromSuperview(); self?.toastView = nil }; toastEnd = i; DispatchQueue.main.asyncAfter(deadline: .now() + (bad ? 7 : 4), execute: i) }
+  /// What it said is over.
+  func hush() { toastEnd?.cancel(); toastView?.removeFromSuperview(); toastView = nil }
   var toastText: String { toastView?.text ?? "" }
   private func putToast() { if let v = toastView { let s = v.wanted; v.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) }; if let o = offer { let s = o.wanted; o.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) } }
   func count() { let all = here.map { manager.cards($0.path) } ?? []; if home { greet() }; bar.show(here, all, loose: loose && !home ? away.flatMap { $0.ready ? $0.name : nil } ?? Self.called(deck.front) : nil, away: home ? nil : away, full: window?.styleMask.contains(.fullScreen) == true)
@@ -207,7 +209,7 @@ import NoktoCore
 
   private var upNext: String?
   func open(_ w: Details.What) {
-    let new = details.what == nil, list = window?.firstResponder === side.list; if case .agent(let id) = w { upNext = agents.next(after: id) }; details.show(w, beside); agents.chosen = w.card; side.tree.chosen = w.path
+    let new = details.what == nil, list = window?.firstResponder === side.list; if case .agent(let id) = w { upNext = agents.next(after: id) }; details.show(w, beside); agents.chosen = w.card; side.tree.chosen = w.path; if case .change = w { side.tree.changes = true } else { side.tree.changes = false }
     if new { place(); details.appear() } else { count() }; if !list { window?.makeFirstResponder(details.page) }
   }
   func closeDetails() { guard details.what != nil else { return }; let inside = (window?.firstResponder as? NSView)?.isDescendant(of: details) ?? false; details.stop(); agents.chosen = nil; side.tree.chosen = nil; place(); if inside { focusTerm() } }

@@ -8,7 +8,7 @@ enum T {
   nonisolated(unsafe) static var light = false
   static func pair(_ dark: NSColor, _ bright: NSColor) -> NSColor { NSColor(name: nil) { _ in light ? bright : dark } }
   static func pair(_ dark: UInt32, _ bright: UInt32) -> NSColor { pair(rgb(dark), rgb(bright)) }
-  static let text = pair(0xF5F5F5, 0x141414), dim = pair(0xA0A0A0, 0x4C4C4C), quiet = pair(0x7A7A7A, 0x5E5E5E), solid = pair(0x0A0A0A, 0xD8D8DA), blue = pair(0x4C9AFF, 0x0A4FBA), green = pair(0x3DD68C, 0x0A6338), red = pair(0xFF5A4A, 0xB3261A), yellow = pair(0xF5C542, 0x6F4E00), orange = pair(0xFF8A3D, 0x963E00), gray = pair(0x8A8A8A, 0x5E5E5E)
+  static let text = pair(0xF5F5F5, 0x141414), dim = pair(0xBCBCBC, 0x3E3E3E), quiet = pair(0x9C9C9C, 0x4E4E4E), solid = pair(0x0A0A0A, 0xD8D8DA), blue = pair(0x4C9AFF, 0x0A4FBA), green = pair(0x3DD68C, 0x0A6338), red = pair(0xFF5A4A, 0xB3261A), yellow = pair(0xF5C542, 0x6F4E00), orange = pair(0xFF8A3D, 0x963E00), gray = pair(0xA2A2A2, 0x4E4E4E)
   /// The light look is a soft silver gray, never plain white. White on the dark look, black on the light one. `paper` is the other way round.
   static func white(_ a: CGFloat) -> NSColor { pair(rgb(0xFFFFFF, a), rgb(0, a)) }
   static let paper = pair(0, 0xE6E6E8)
@@ -163,7 +163,7 @@ class Button: Pane {
   override func keyDown(with e: NSEvent) { if e.keyCode == 36 || e.keyCode == 49 { go() } else { super.keyDown(with: e) } }
   override func draw(_ d: NSRect) {
     let a: CGFloat = enabled ? 1 : 0.4, lit = over && enabled; NSGraphicsContext.current?.cgContext.setAlpha(a); var ink = color ?? T.text
-    let keys = window?.firstResponder === self && enabled
+    let keys = window?.firstResponder === self && enabled; if look == .plain { T.white(0.2).setStroke(); let p = bounds.insetBy(dx: 0.5, dy: 0.5).round(6); p.lineWidth = 1; p.stroke() }
     switch look {
     case .main: (lit || down ? T.pair(0xD9D9D9, 0x3A3A3A) : T.text).setFill(); bounds.round(6).fill(); ink = T.paper; if keys { T.paper.setStroke(); let p = bounds.insetBy(dx: 3, dy: 3).round(4); p.lineWidth = 1.5; p.stroke() }
     case .plain, .row, .ghost: if keys || lit || on { (keys ? T.white(0.24) : down ? T.white(0.14) : look == .row && !on ? T.white(0.06) : T.white(0.09)).setFill(); bounds.round(6).fill() }; if look == .ghost, color == nil { ink = lit || keys ? T.text : T.dim } else if look == .row, lit { ink = T.text } }

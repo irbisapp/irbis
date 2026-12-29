@@ -17,6 +17,8 @@ public final class Project {
   public private(set) var ignored: Set<String> = []
   /// There is a server to push to.
   public private(set) var hosted = false
+  /// Commits on the server that are not here, as of the last time anybody asked it.
+  public private(set) var behind = 0
   public var changed: (() -> Void)?
   private var stream: FSEventStreamRef?, reading = false, again = false; private let q = DispatchQueue(label: "nokto.project", qos: .userInitiated)
   public init(_ dir: String) throws { var d: ObjCBool = false; guard let r = Disk.real(dir), FileManager.default.fileExists(atPath: r, isDirectory: &d), d.boolValue else { throw Problem("That folder is not there anymore.") }; path = r; far = nil; watch() }
@@ -38,8 +40,8 @@ public final class Project {
     q.async { [weak self] in
       let r = try? RepoInfo.read(p), sub = r.flatMap { Disk.relative(p, to: $0.root) } ?? "", s = (r?.status ?? []).compactMap { e in (sub.isEmpty ? e.path : Disk.relative(e.path, to: sub)).map { (code: e.code.trimmingCharacters(in: .whitespaces), path: $0) } }
       let ig = r == nil ? [] : Set(((try? Git.zlist(p, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory"])) ?? []).map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
-      let far = r != nil && (try? Git.data(p, ["remote"]))?.isEmpty == false
-      DispatchQueue.main.async { guard let self else { return }; self.git = r; self.hosted = far; self.ignored = ig; self.status = s; self.ready = true; self.reading = false; self.changed?(); if self.again { self.again = false; self.refresh() } }
+      let far = r != nil && (try? Git.data(p, ["remote"]))?.isEmpty == false, late = far ? Branches.line(p, ["rev-list", "--count", "HEAD..@{upstream}"]).flatMap(Int.init) ?? 0 : 0
+      DispatchQueue.main.async { guard let self else { return }; self.git = r; self.hosted = far; self.behind = late; self.ignored = ig; self.status = s; self.ready = true; self.reading = false; self.changed?(); if self.again { self.again = false; self.refresh() } }
     }
   }
   private func look(_ server: String) {

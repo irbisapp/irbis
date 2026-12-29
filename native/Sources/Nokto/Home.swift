@@ -98,7 +98,7 @@ extension Shell {
   func greet() {
     let all = store.settings.projects.map { p -> Welcome.Recent in
       let c = manager.cards(p), me = c.filter { $0.state == .needsMe }.count, work = c.filter { $0.state == .working }.count + deck.guests(p).filter(\.working).count, turn = deck.guests(p).contains { !$0.working }, done = c.filter { [.done, .failed].contains($0.state) }.count
-      let news = me > 0 ? (me == 1 ? "1 needs you" : "\(me) need you") : work > 0 ? "\(work) working" : done > 0 ? "\(done) to review" : turn ? "Your turn" : deck.rooms.contains(p) ? "Open" : base.has(p) != nil ? "In another window" : store.settings.visited[p].map(Self.ago) ?? ""; return .init(path: p, news: news, calls: me > 0 || (turn && news == "Your turn")) }
+      let news = me > 0 ? (me == 1 ? "1 needs you" : "\(me) need you") : done > 0 ? "\(done) ready to review" : work > 0 ? "\(work) working" : turn ? "Your turn" : deck.rooms.contains(p) ? "Open" : base.has(p) != nil ? "In another window" : store.settings.visited[p].map(Self.ago) ?? ""; return .init(path: p, news: news, calls: me > 0 || (turn && news == "Your turn")) }
     if welcome.recents != all { welcome.recents = all }; welcome.past = base.past.map(Self.told)
     let up = store.tools.filter(\.signedIn), names = up.map(\.name); welcome.agents = (up.compactMap { t in T.logo(t.models.first ?? Model(tool: t.id, id: "", name: "")) }, up.isEmpty ? store.tools.isEmpty ? "Looking for your agents" : store.tools.first?.hint ?? "No agent is signed in yet" : up.count < 4 ? ListFormatter.localizedString(byJoining: names) + " ready" : "\(up.count) agents ready")
   }
