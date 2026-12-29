@@ -52,6 +52,30 @@ Settings, Appearance, Take over a look reads the settings of Ghostty or iTerm2 (
 
 Choose a key for it in Settings, Shortcuts. It works in every app and needs no permission from macOS. The terminal has its own tabs and splits, and what runs in it keeps running while it is hidden. After you quit Nokto it starts empty.
 
+## Terminals that keep running
+
+A small helper, `nokto-keep`, holds your terminals while Nokto is closed. It is part of the app, runs only as you, and opens no network port. After an update or a crash the terminals go on by themselves. When you quit while something runs, Nokto asks: Keep Running, Stop, or Cancel. Settings has a fixed answer if you want one.
+
+While Nokto is closed, the helper keeps the last 4 MB each terminal prints. Older output is left out, and the program is never held up. Terminals end when you log out or restart the Mac.
+
+## Terminals on a server
+
+File, Connect to a Server (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>O</kbd>) lists the names in your `~/.ssh/config`. You can also type `you@address` or `you@address:port`. Nokto uses the `ssh` on your Mac with your own settings and keys. It never reads a key or a password: `ssh` asks you itself.
+
+The first time, Nokto asks if it may put a small helper on the server, `~/.nokto/keep-1`, about 0.3 MB. It needs no admin rights, opens no port and runs only as you. With it, terminals go on when you close Nokto, your Mac sleeps or the connection breaks. Press S to go on without it, as plain `ssh`. The helper runs on Linux (x86-64 and ARM) and on Macs with Apple silicon.
+
+- Closing a tab ends that terminal on the server. Closing the server in Nokto, or quitting, leaves everything running there.
+- When the connection breaks, a line says so and Nokto tries again. What you type meanwhile is not sent.
+- Files you drop or paste, up to 50 MB each, are copied to `~/.nokto/files`. The next time you send one, copies older than a week are deleted.
+- A click on a `localhost` link opens that port through the connection, only for your Mac. The server has to allow it (`AllowTcpForwarding`).
+- To see or end what runs there without Nokto: `~/.nokto/keep-1 list` and `~/.nokto/keep-1 end ID`. To remove it all, end the terminals and delete `~/.nokto`.
+
+Not there yet: pointing at things, the file list, changes and notes, and Nokto's own agents with Keep and Toss work only on your Mac. On a server you start agents yourself in a tab, and the Agents list shows if they work or wait for you.
+
+## Reporting a problem
+
+Help, Report a Problem shows the whole report as text you can change: versions, a few facts about your Mac and, after a crash, where in Nokto it happened. No code, paths, commands or names of projects. Nokto sends nothing itself. The button opens GitHub in your browser, and you send it there.
+
 ## The `nokto` command
 
 `nokto folder` opens a folder. It works in Nokto's own terminals. For other terminals, link it once:
@@ -71,7 +95,7 @@ ln -s /Applications/Nokto.app/Contents/Resources/bin/nokto /usr/local/bin/nokto
 - Claude may run simple file commands inside its own copy (`touch`, `mkdir`) without asking.
 - The check runs the tests related to the change when the project uses plain `node --test`, Vitest or Jest. The card shows the exact command.
 - A picture you paste, or a screenshot you drop before macOS has saved it, is kept as a file in a temporary folder that only you can read. macOS empties it by itself.
-- When your session comes back, agents in terminals continue the same conversation: Claude Code, Codex, OpenCode and Copilot by its number, Cursor its newest one in that folder. Antigravity opens its own list, because it does not say which conversation was open. Commands that were running, such as a dev server, are not started again.
+- When your session comes back, agents in terminals continue the same conversation: Claude Code, Codex, OpenCode and Copilot by its number, Cursor its newest one in that folder. Antigravity opens its own list, because it does not say which conversation was open. If a terminal ended meanwhile, for example because the Mac restarted, the command that ran in it is not started again.
 - The panel at the top right shows only what a tool reports itself. Claude Code and Codex report limits, OpenCode what it used, Cursor your plan. Copilot and Antigravity report nothing.
 - macOS hides the environment of its own binaries, so a detached system process is tracked by its parent. If Nokto itself is force-killed, one could survive.
 - Nokto records the commands you run in its zsh terminals (folder, exit code, times, commit, lockfile hash) in its local database, with likely secrets hidden. The filter works by pattern, so it can miss one. Start a command with a space to leave it out.
