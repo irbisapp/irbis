@@ -7,12 +7,18 @@
 - **Toss** removes only that agent's copy. The diff stays in Nokto's data folder for 7 days. Bring it back from Settled.
 - Starting an agent never touches your branch, index, stash or files. Nokto adds refs under `refs/nokto/`.
 
+## Race
+
+Press the trophy when you point at something, and pick up to four models. Each works in its own copy, from the same files. **Side by side** shows their proof, check, size, tokens and time next to each other. **Keep this one** puts that change in your folder and tosses the others. Every agent of a race uses its own plan or tokens.
+
 ## Notes on lines
 
 Move the mouse over a changed line and its number becomes a plus. Click it, write your note and press Return. A click on a note changes it, the x takes it away. Notes wait until you send them, also when you quit.
 
 - **On an agent's change:** Send gives the agent all notes with their file, line and code. A Redirect or a message takes them along.
 - **On your own changed files:** Send puts the notes into the agent that runs in your terminal, and you press Return there yourself. Without one, a new agent gets them.
+
+**Second opinion** on a finished change lets another model read it. It cannot edit. What it finds becomes notes on the lines, with its name. Remove the ones you do not agree with and send the rest to the agent.
 
 ## Commit and pull request
 
@@ -31,6 +37,7 @@ With GitHub's `gh` signed in, your open pull requests of a project are in the Ag
 
 - Click one to read the failed checks and the open comments. **Ask an agent to fix it** gives them to an agent that starts from the code of the pull request.
 - When it is done you read the change, and **Push to #12** adds it to the same pull request. Nokto never forces a push.
+- **Keep going until green** repeats that by itself, for this one pull request and only after you say so. It fixes, pushes and waits for the checks, up to 3 or 5 tries or your token limit. This is the one place where Nokto pushes without asking each time. It never merges. It stops when the fix changes the checks themselves, when there is a conflict, and when you press Stop.
 - What others wrote is handed over as text to read, not as orders. The agent still asks before every command.
 - **File, Start from an Issue** lists the open issues of the project. The agent gets the one you pick, and the pull request closes it.
 
@@ -53,6 +60,10 @@ In Settings, Agents, off until you turn it on. Agents on Claude Code then get yo
 - Your hooks stay off, because a hook can say yes in your place. So do commands that run inside a skill.
 - MCP servers are programs of yours. They run as you, outside the agent's copy, so read what a tool wants before you allow it. Those questions can only be answered on your Mac, not from the phone.
 - Agents that only read get your `CLAUDE.md` and nothing else.
+
+## While you were away
+
+When you come back after ten minutes or more, one card shows what finished, what failed and what needs you. Click a line to open it. If nothing happened, nothing comes.
 
 ## In the menu bar
 
@@ -109,13 +120,14 @@ The file list beside the terminal follows you: `cd` into a project and you see i
 
 <kbd>⌘</kbd> <kbd>K</kbd> works there too, in any folder with a git repository. Point at an error or a file and say what should happen.
 
-- The agent runs on the server, with the Claude Code and the login you have there. Nokto never sees that login. Claude Code has to be signed in on your Mac as well, because the list of models comes from there.
+- The agent runs on the server, with the Claude Code, Codex or OpenCode (2.0 or newer) and the login you have there. Nokto never sees that login. The same tool has to be signed in on your Mac as well, because the list of models comes from there.
 - It works in its own copy under `~/.nokto/work`. Files that may hold secrets stay out of it. **Keep** puts the change in your folder there, if it still fits. **Toss** removes the copy.
 - Every command that does more than read asks you, on your Mac, in the menu bar or on your phone. An allowed command runs on the server as you, and nothing there keeps it inside the copy, so read it first.
-- The project's own check runs there after a yes.
+- The project's own check runs there after a yes. So does the command you pointed at, before the change and after it, as proof.
+- **Commit**, push and **Pull request** work there with the git name, hooks and keys of the server. The pull request itself is opened from your Mac.
 - When the connection breaks, the agent stops. **Resume** goes on where it was, with its files.
 
-Not there yet: agents other than Claude Code, proof before and after, Try it and Compare, and commits or pull requests from the panel. For those, use git in the terminal there.
+Not there yet: other agents, and Try it and Compare for web pages.
 
 ## Reporting a problem
 

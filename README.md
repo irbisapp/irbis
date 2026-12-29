@@ -99,20 +99,24 @@ Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never
 - **Several windows:** close one and everything in it keeps running, click the Dock icon and it is back
 - **What runs keeps running:** update Nokto, quit it or let it crash, and your servers, builds and agents go on. When it opens again, they are where you left them. If you quit while something runs, Nokto asks first
 - **Your session comes back:** after an update or a crash your projects, tabs and agent conversations open again by themselves. After quitting, one click on Home does it
-- **Agents on your server:** <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>O</kbd> opens tabs on any machine you reach with `ssh`. They go on there when your Mac sleeps or the network drops. Drop a screenshot and it goes to the server, click a `localhost` link and it opens on your Mac. <kbd>⌘</kbd> <kbd>K</kbd> works there as well: the agent runs on the server, and you answer, Keep or Toss from your Mac
+- **Agents on your server:** <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>O</kbd> opens tabs on any machine you reach with `ssh`. They go on there when your Mac sleeps or the network drops. Drop a screenshot and it goes to the server, click a `localhost` link and it opens on your Mac. <kbd>⌘</kbd> <kbd>K</kbd> works there as well: Claude Code, Codex or OpenCode runs on the server, and you answer, Keep, commit or open a pull request from your Mac
 - **Limits and usage, one click away:** the logos of your agents at the top right open what each one reports
 - **Agents that open their own tabs:** with the `nokto` command an agent can start a dev server in a new tab, split its terminal or open another project. You see each command first, and nothing runs without your yes
 - **Icons in your prompt** work without installing a font, with the Nerd Fonts symbols built in
 - **Everything in <kbd>⌘</kbd> <kbd>P</kbd>:** commands, files, agents and settings
 - **Budgets:** set how many tokens a task may use, and Nokto pauses there and asks
 - **Redirect:** change an agent's direction while it works, or after
+- **Race:** give one task to up to four models, see their results side by side, and keep the best
+- **Second opinion:** another model reads the change and leaves notes on the lines. You choose which ones go back to the agent
 - **Notes on lines:** click the number of a changed line, write what should be different, and send all your notes back to the agent at once
 - **From fix to pull request:** commit with <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>C</kbd>, push, or open a pull request with the proof already in it. Your name, your hooks, and nothing leaves until you press the button
 - **Follow your pull requests:** see their checks and reviews, and give a failed check or a comment to an agent with one click. Or start an agent from a GitHub issue
+- **Keep going until green:** let an agent fix a pull request, push and try again until its checks pass. Only when you turn it on for that one, with a limit, and it never merges
 - **The rest of git:** click the branch at the top to switch, make a new one or pull (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>B</kbd>). When two people changed the same lines, you see both versions and pick, or ask an agent
 - **Your own Claude setup,** if you turn it on: your skills, `CLAUDE.md` and MCP servers, while every command still asks you
 - **Point from Chrome** with the extension that comes with the app
 - **Notifications** when an agent is done, stuck or needs you
+- **While you were away:** come back to one short list of what finished, failed or needs you
 - **In your menu bar:** how many agents need you, with Allow and Deny right there, what works, your servers and your limits
 
 ## Opens before you blink
