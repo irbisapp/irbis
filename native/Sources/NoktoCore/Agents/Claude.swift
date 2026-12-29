@@ -19,7 +19,7 @@ final class Claude: AgentTool {
   }
   /// Who asks, when it is something of your own setup: what "Allow for this agent" remembers, what you read, and why.
   static func own(_ tool: String, _ i: [String: Any]) -> (key: String, text: String, reason: String)? {
-    let all = String(shorten(String(decoding: json(i), as: UTF8.self), 1200)); if tool == "Skill" { let n = i["skill"] as? String ?? "", a = i["args"] as? String ?? ""; return ("skill:" + n, n + (a.isEmpty ? "" : " " + shorten(a, 600)), "It wants to use your skill:") }
+    let raw = String(decoding: json(i), as: UTF8.self), most = 20_000, all = shorten(raw, most) + (raw.count > most ? "\n\nThis is only the first part. The whole request has \(raw.count) characters." : ""); if tool == "Skill" { let n = i["skill"] as? String ?? "", a = i["args"] as? String ?? ""; return ("skill:" + n, n + (a.isEmpty ? "" : " " + shorten(a, 600)), "It wants to use your skill:") }
     guard tool.hasPrefix("mcp__") else { return nil }; let p = tool.dropFirst(5).components(separatedBy: "__"); return (tool, (p.count > 1 ? p.dropFirst().joined(separator: "__") : tool) + (i.isEmpty ? "" : " " + all), "It wants to use your MCP server \(p[0]):")
   }
   static let hello: [String: Any] = ["type": "control_request", "request_id": "init", "request": ["subtype": "initialize"]]
