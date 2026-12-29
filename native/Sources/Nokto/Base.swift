@@ -55,7 +55,7 @@ import NoktoCore
   // ---- what was open last time ----
 
   /// Waits on the first screen until you want it back.
-  private(set) var past: Past? { didSet { shells.forEach { $0.count() } } }
+  private(set) var past: Past? { didSet { shells.forEach { $0.count(); $0.welcome.past = past.map(Shell.told) } } } // also in a window that shows something else by now
   /// Why Nokto closes, for the next start.
   var ending = Past.End.quit; private var quiet = false, waiting = false
   /// The window you used last is the last in the list, so it comes back on top.

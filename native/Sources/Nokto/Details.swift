@@ -112,7 +112,7 @@ final class Head: Pane {
     func ask(_ a: Ask) {
       let decide = { (d: Manager.Decision) in { m.decide(id, a.id, d) } }
       switch a.kind {
-      case .permission: y += 6; text(T.str(a.reason.flatMap { $0.isEmpty ? nil : $0 } ?? "It wants to run this:", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow once", .main, go: decide(.once))] + (a.canAlwaysAllow ? [Button("Allow for this agent", go: decide(.always))] : []) + [Button("Deny", go: decide(.deny))])
+      case .permission: y += 6; text(T.str(a.reason.flatMap { $0.isEmpty || $0 == a.command ? nil : $0 } ?? "It wants to run this:", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow once", .main, go: decide(.once))] + (a.canAlwaysAllow ? [Button("Allow for this agent", go: decide(.always))] : []) + [Button("Deny", go: decide(.deny))])
       case .site: gap(); text(T.str(a.reason ?? "Open this site?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; row([Button("Allow", .main, go: decide(.once)), Button("Do not allow", go: decide(.deny))])
       case .rerun: gap(); text(T.str(a.reason ?? "Run this command?", T.ui(), T.text, wrap: true)); code(a.command); if let r = a.risk { small(r, T.orange) }; small("It runs in the agent's copy of your project, not in your folder. A yes also covers later runs of this exact command for this agent."); row([Button("Run it", .main, go: decide(.once)), Button("Do not run it", go: decide(.deny))])
       case .stuck, .budget: gap(); text(T.str(a.reason ?? "Paused", T.ui(), T.text, wrap: true)); let go = { (n: Manager.Next) in { [unowned self] in self.act { await m.unpause(id, n) } } }
