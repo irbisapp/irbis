@@ -4,7 +4,7 @@ import NoktoCore
 /// The first thing you see: a new terminal, a project, or one you had open before. The brackets mark what Return opens.
 final class Welcome: Pane {
   struct Recent: Equatable { var path: String, news: String, calls: Bool }
-  var open: (String?) -> Void = { _ in }, terminal: () -> Void = {}, back: () -> Void = {}
+  var open: (String?) -> Void = { _ in }, terminal: () -> Void = {}, server: () -> Void = {}, back: () -> Void = {}
   /// Something this Mac still needs before agents can work, and what to do about it.
   var need: (text: String, fix: String, go: () -> Void)? { didSet { fixer?.removeFromSuperview(); fixer = need.map { n in let b = Button(n.fix, go: n.go); b.on = true; addSubview(b); return b }; place() } }; private var fixer: Button?
   var recents: [Recent] = [] { didSet { if recents != oldValue { build() } } }
@@ -16,19 +16,19 @@ final class Welcome: Pane {
   /// This screen has no dark ground of its own, so what is quiet elsewhere is a little brighter here.
   static let soft = T.white(0.74), wide: CGFloat = 560; var titles: [String] { rows.compactMap { $0.accessibilityLabel() } }
   override init() {
-    super.init(); tiles = [Choice("New terminal", "In your home folder", icon: "square-terminal", short: "New Tab", tile: true) { [weak self] in self?.terminal() }, Choice("Open a project", "Any folder on this Mac", icon: "folder-open", short: "Open a Project", tile: true) { [weak self] in self?.open(nil) }]
+    super.init(); tiles = [Choice("New terminal", "In your home folder", icon: "square-terminal", short: "New Tab", tile: true) { [weak self] in self?.terminal() }, Choice("Open a project", "Any folder on this Mac", icon: "folder-open", short: "Open a Project", tile: true) { [weak self] in self?.open(nil) }, Choice("Connect to a server", "Over ssh", icon: "server", short: "Connect to a Server", tile: true) { [weak self] in self?.server() }]
     tiles.forEach(addSubview); registerForDraggedTypes([.fileURL])
   }
   required init?(coder: NSCoder) { fatalError() }
 
   private func build() {
     let at = all.firstIndex { $0.lit }; rows.forEach { $0.removeFromSuperview() }
-    rows = recents.prefix(6).map { r in let c = Choice((r.path as NSString).lastPathComponent, (r.path as NSString).abbreviatingWithTildeInPath, icon: "folder", news: r.news, calls: r.calls) { [weak self] in self?.open(r.path) }; c.toolTip = r.path; addSubview(c); return c }
+    rows = recents.prefix(6).map { r in let c = Choice(Shell.called(r.path), Shell.path(r.path), icon: Remote.name(r.path) == nil ? "folder" : "server", news: r.news, calls: r.calls) { [weak self] in self?.open(r.path) }; c.toolTip = r.path; addSubview(c); return c }
     place(); if let at, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(all[min(at, all.count - 1)]) }
   }
   private func place() {
     let w = min(Self.wide, bounds.width - 48), x = ((bounds.width - w) / 2).rounded(), list = (resume == nil ? 0 : 52) + (rows.isEmpty ? 0 : 60 + CGFloat(rows.count) * 40), foot: CGFloat = 96; top = max(16, ((bounds.height - foot - 216 - list) / 2).rounded()); var y = top + 112
-    for (i, t) in tiles.enumerated() { t.frame = NSRect(x: x + CGFloat(i) * ((w - 16) / 2 + 16), y: y, width: (w - 16) / 2, height: 104) }; y += 104; if let r = resume { r.frame = NSRect(x: x + 4, y: y + 12, width: w - 8, height: 40); y += 52 }; y += 28; head = y; y += 28
+    let n = CGFloat(tiles.count), one = ((w - 12 * (n - 1)) / n).rounded(.down); for (i, t) in tiles.enumerated() { t.frame = NSRect(x: x + CGFloat(i) * (one + 12), y: y, width: one, height: 104) }; y += 104; if let r = resume { r.frame = NSRect(x: x + 4, y: y + 12, width: w - 8, height: 40); y += 52 }; y += 28; head = y; y += 28
     for r in rows { r.frame = NSRect(x: x + 4, y: y, width: w - 8, height: 40); r.isHidden = y + 40 > bounds.height - foot; y += 40 }
     if let f = fixer { let s = f.wanted; f.frame = NSRect(x: (bounds.width - s.width) / 2, y: bounds.height - 56, width: s.width, height: 28) }; needsDisplay = true
   }
@@ -51,10 +51,10 @@ final class Welcome: Pane {
     let i = all.firstIndex { $0.lit }, last = all.count - 1
     switch e.keyCode {
     case 53: back()
-    case 125: go(i.map { $0 < 2 ? 2 : $0 + 1 } ?? 0)
-    case 126: go(i.map { $0 <= 2 ? 0 : $0 - 1 } ?? last)
-    case 123: if i == 1 { go(0) }
-    case 124: if i == 0 { go(1) }
+    case 125: go(i.map { $0 < tiles.count ? tiles.count : $0 + 1 } ?? 0)
+    case 126: go(i.map { $0 <= tiles.count ? 0 : $0 - 1 } ?? last)
+    case 123: if let i, i > 0, i < tiles.count { go(i - 1) }
+    case 124: if let i, i < tiles.count - 1 { go(i + 1) }
     default: super.keyDown(with: e) }
   }
   private func go(_ i: Int) { if all.indices.contains(i), !all[i].isHidden { window?.makeFirstResponder(all[i]) } }
@@ -102,6 +102,7 @@ extension Shell {
     if welcome.recents != all { welcome.recents = all }; welcome.past = base.past.map(Self.told)
     let up = store.tools.filter(\.signedIn), names = up.map(\.name); welcome.agents = (up.compactMap { t in T.logo(t.models.first ?? Model(tool: t.id, id: "", name: "")) }, up.isEmpty ? store.tools.isEmpty ? "Looking for your agents" : store.tools.first?.hint ?? "No agent is signed in yet" : up.count < 4 ? ListFormatter.localizedString(byJoining: names) + " ready" : "\(up.count) agents ready")
   }
+  static func path(_ p: String) -> String { Remote.name(p) == nil ? (p as NSString).abbreviatingWithTildeInPath : "Server" }
   /// "shop, website and 2 agents"
   static func told(_ p: Past) -> String {
     let all = p.rooms.map(called), l = all.filter { $0 != "Terminal" } + (all.contains("Terminal") ? ["Terminal"] : []), n = p.talks, names = l.count > 3 ? Array(l.prefix(2)) + ["\(l.count - 2) more"] : l; return ListFormatter.localizedString(byJoining: names + (n == 0 ? [] : [n == 1 ? "1 agent" : "\(n) agents"]))

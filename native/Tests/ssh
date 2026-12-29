@@ -1,0 +1,8 @@
+#!/bin/sh
+# A stand-in for ssh: the "server" is another home folder on this Mac.
+quiet=; while [ $# -gt 0 ]; do case "$1" in -o) [ "$2" = BatchMode=yes ] && quiet=1; shift 2;; -O) echo "$2 $4" >> "$FAR_HOME/log"; [ ! -f "$FAR_HOME/down" ]; exit;; -T|-t) shift;; *) break;; esac; done
+target=$1; shift; echo "$target | $quiet | $*" >> "$FAR_HOME/log"
+if [ -f "$FAR_HOME/down" ]; then echo "ssh: connect to host $target port 22: Connection refused" >&2; exit 255; fi
+if [ -f "$FAR_HOME/password" ]; then [ -n "$quiet" ] && { echo "$target: Permission denied (publickey,password)." >&2; exit 255; }; stty -echo < /dev/tty; printf "password: " > /dev/tty; read -r p < /dev/tty; stty echo < /dev/tty; [ "$p" = "$(cat "$FAR_HOME/password")" ] || { echo "Permission denied" >&2; exit 255; }; fi
+cd "$FAR_HOME" || exit 1; [ $# = 0 ] && exec env -i HOME="$FAR_HOME" PATH=/usr/bin:/bin SHELL=/bin/sh PS1='plain$ ' /bin/sh -i
+echo "Welcome to a server that talks a lot"; exec env -i HOME="$FAR_HOME" PATH=/usr/bin:/bin SHELL="${FAR_SHELL:-/bin/sh}" PS1='far$ ' /bin/sh -c "$*"

@@ -26,7 +26,7 @@ import NoktoCore
     details.tryIt = { [unowned self] in tryIt($0, compare: $1) }; grips[2].moved = { [unowned self] x, end in store.settings.browserWidth = Double(max(280, (browser?.frame.maxX ?? 0) - x)); place(live: !end) }
     agents.show = { [unowned self] in open(.agent($0)) }; agents.recheck = { [unowned self] in base.findTools(force: true) }; side.tree.show = { [unowned self] in open($1 ? .change($0) : .file($0)) }; agents.leave = { [unowned self] in leave() }; side.tree.leave = { [unowned self] in leave() }
     details.close = { [unowned self] in closeDetails() }; details.go = { [unowned self] in open($0) }; details.decided = { [unowned self] id in if details.what == .agent(id) { if let n = upNext { open(.agent(n)) } else { closeDetails() } } }; details.wide = { [unowned self] in if details.bounds.width < 640 { width = 640; place() } }
-    bar.openProject = { [unowned self] in goHome() }; bar.left = { [unowned self] in toggleSide() }; bar.right = { [unowned self] in toggleDetails() }; welcome.open = { [unowned self] in if let p = $0 { open(p) } else { pick() } }; welcome.terminal = { [unowned self] in terminal() }; welcome.back = { [unowned self] in leaveHome() }; welcome.again = { [unowned self] in base.again() }
+    bar.openProject = { [unowned self] in goHome() }; bar.left = { [unowned self] in toggleSide() }; bar.right = { [unowned self] in toggleDetails() }; welcome.open = { [unowned self] in if let p = $0 { open(p) } else { pick() } }; welcome.server = { [unowned self] in servers() }; welcome.terminal = { [unowned self] in terminal() }; welcome.back = { [unowned self] in leaveHome() }; welcome.again = { [unowned self] in base.again() }
     grips[0].moved = { [unowned self] x, end in store.settings.sidebarWidth = Double(min(400, max(220, x - 12))); place(live: !end) }; width = CGFloat(s.settings.detailsWidth); grips[1].moved = { [unowned self] x, end in width = max(280, bounds.width - x - 12); place(live: !end); if end { width = details.frame.width; store.settings.detailsWidth = Double(width) } }
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(looksChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
   }
@@ -96,7 +96,7 @@ import NoktoCore
   func say(_ t: String, bad: Bool = false) { toastEnd?.cancel(); toastView?.removeFromSuperview(); let v = Hint(); v.color = bad ? T.red : T.text; v.text = t; addSubview(v); toastView = v; putToast(); v.appear(); NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: t, .priority: NSAccessibilityPriorityLevel.high.rawValue]); let i = DispatchWorkItem { [weak self] in self?.toastView?.removeFromSuperview(); self?.toastView = nil }; toastEnd = i; DispatchQueue.main.asyncAfter(deadline: .now() + (bad ? 7 : 4), execute: i) }
   var toastText: String { toastView?.text ?? "" }
   private func putToast() { if let v = toastView { let s = v.wanted; v.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) }; if let o = offer { let s = o.wanted; o.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) } }
-  func count() { let all = here.map { manager.cards($0.path) } ?? []; if home { greet() }; bar.show(here, all, loose: loose && !home, full: window?.styleMask.contains(.fullScreen) == true)
+  func count() { let all = here.map { manager.cards($0.path) } ?? []; if home { greet() }; bar.show(here, all, loose: loose && !home ? Self.called(deck.front) : nil, full: window?.styleMask.contains(.fullScreen) == true)
     bar.others = home ? [] : deck.rooms.filter { $0 != deck.front }.map { p in let c = manager.cards(p), g = deck.guests(p); return .init(path: p, name: Self.called(p), calls: c.contains { $0.state == .needsMe } || g.contains { !$0.working }, works: c.contains { $0.state == .working } || g.contains(where: \.working)) }; side.calls = all.contains { $0.state == .needsMe }; bar.panels(!side.isHidden, !details.isHidden, any: !agents.cards.isEmpty) }
 
   // ---- project and terminal ----
@@ -114,7 +114,7 @@ import NoktoCore
   }
   /// Opens again what was open. Folders that are gone and projects that are open already are left out.
   func bring(_ w: Past.Window) {
-    var d: ObjCBool = false; let l = w.rooms.filter { FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue && base.has($0, but: self) == nil }; guard let first = l.first else { return }
+    var d: ObjCBool = false; let l = w.rooms.filter { (Remote.name($0) != nil || FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue) && base.has($0, but: self) == nil }; guard let first = l.first else { return }
     deck.bring(l, w.tabs, w.talks.filter { base.kept[$0.key] == nil }); turn(to: l.contains(w.front) ? w.front : first); if w.home { goHome() }
   }
   /// The window goes away for good, or Nokto quits.
@@ -123,13 +123,26 @@ import NoktoCore
   /// Files until the first agent exists, then agents.
   private func fill(_ p: Project) { agents.reset(manager.cards(p.path)); side.show(agents.cards.isEmpty ? .files : .agents) }
   /// A terminal in your home folder, with no project around it.
-  func terminal() {
-    if loose { return leaveHome() }; project = nil; loose = true; home = false; closeBrowser(); hideOffer(); closeDetails(); place(); deck.runStrip.hint = false; deck.open(Self.den); count(); say("Type nokto . inside a project to use agents there")
+  func terminal() { if lone(Self.den) { say("Type nokto . inside a project to use agents there") } }
+  /// A server, with its own tabs. What runs there goes on when you close it.
+  func server(_ n: String) {
+    guard Remote.fine(n) else { return say("\(n.prefix(60)) is not the name of a server", bad: true) }; let r = Remote.room(n); if let o = base.has(r, but: self) { base.show(o); return o.server(n) }
+    if lone(r) { store.settings.visited[r] = Date().timeIntervalSince1970; store.settings.projects = Array(([r] + store.settings.projects.filter { $0 != r }).prefix(12)) }
+  }
+  /// Terminals without a project around them. True when they were not in front already.
+  private func lone(_ r: String) -> Bool {
+    if loose, deck.front == r { leaveHome(); return false }; closePoint(); project = nil; loose = true; home = false; closeBrowser(); hideOffer(); closeDetails(); place(); deck.runStrip.hint = false; deck.open(r); count(); return true
   }
   static let den = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-  static func called(_ p: String) -> String { p == den ? "Terminal" : (p as NSString).lastPathComponent }
+  static func called(_ p: String) -> String { if let n = Remote.name(p) { return n }; return p == den ? "Terminal" : (p as NSString).lastPathComponent }
   /// Brings an open project to the front.
   func turn(to p: String) { closePoint(); if p == Self.den { terminal() } else { open(p) } }
+  /// A server from your ssh config, one you had before, or any other name.
+  func servers() {
+    guard palette == nil else { return closePalette() }; closeTalks(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let used = store.settings.projects.compactMap(Remote.name), config = Self.den + "/.ssh/config", all = used + Remote.known((try? String(contentsOfFile: config, encoding: .utf8)) ?? "").filter { !used.contains($0) }
+    let e = all.map { n in Palette.Entry(title: n, detail: used.contains(n) ? "You were there before" : "From your ssh config", icon: "server") { [unowned self] in server(n) } }
+    open(Palette(e, hint: "Name of a server, or you@address", load: { [] }, last: { [unowned self] q in .init(title: "Connect to \(q.trimmingCharacters(in: .whitespaces))", icon: "server") { [unowned self] in server(q.trimmingCharacters(in: .whitespaces)) } }) { _ in })
+  }
   /// The tab you closed last, also when it was in another project.
   func reopenTab() {
     guard let p = deck.lastGone else { return say("There is no closed tab to bring back") }; closePoint(); if home || p != deck.front { turn(to: p) }; guard deck.front == p, !home else { return deck.skipGone() }; deck.reopen()
@@ -143,6 +156,7 @@ import NoktoCore
       closeBrowser(); hideOffer(); closeDetails(); project = nil; loose = false; if deck.rooms.isEmpty || home { home = false; goHome() } else { turn(to: deck.rooms[max(0, i - 1)]) } }
   }
   func open(_ path: String) {
+    if let n = Remote.name(path) { return server(n) }
     let real = realpath(path, nil).map { r in defer { free(r) }; return String(cString: r) }; if let p = project, p.path == real { return home ? leaveHome() : focusTerm() }
     // Every project is in one window only, so that one comes to the front.
     if let real, let o = base.has(real, but: self) { base.show(o); return o.open(real) }; enter(path)

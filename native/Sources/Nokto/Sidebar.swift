@@ -79,7 +79,7 @@ final class Side: Pane {
 
 /// Name and branch, the panel buttons, and room on the right for the usage meter. Also the handle that moves the window.
 final class TopBar: Pane {
-  private let name: Button; var openProject: () -> Void = {}, left: () -> Void = {}, right: () -> Void = {}; private var branch = "", counts = "", inset: CGFloat = 88, calls = false
+  let name: Button; var openProject: () -> Void = {}, left: () -> Void = {}, right: () -> Void = {}; private var branch = "", counts = "", inset: CGFloat = 88, calls = false
   let meter = Meter()
   /// The other open projects, after the one you see. A yellow dot waits for you, a blue one works.
   struct Other: Equatable { var path: String, name: String, calls: Bool, works: Bool }
@@ -98,11 +98,11 @@ final class TopBar: Pane {
   override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; Shortcuts.tip(name, "Home", "Home"); Shortcuts.tip(l, "Agents and files", "Agents and Files"); Shortcuts.tip(r, "Agent details", "Agent Details"); [name, l, r, meter].forEach { addSubview($0); $0.isHidden = true } }
   required init?(coder: NSCoder) { fatalError() }
   func panels(_ a: Bool, _ b: Bool, any: Bool) { if l.on != a { l.on = a; needsDisplay = true }; if r.on != b { r.on = b }; if r.enabled != (any || b) { r.enabled = any || b } }
-  func show(_ p: Project?, _ cards: [Card], loose: Bool = false, full: Bool) {
+  func show(_ p: Project?, _ cards: [Card], loose: String? = nil, full: Bool) {
     let n = { (s: [Card.State]) in cards.filter { s.contains($0.state) }.count }, me = n([.needsMe]), was = (branch, inset, calls, name.title, name.isHidden); inset = full ? 12 : 84; calls = me > 0
     counts = [(n([.working]), "working"), (me, me == 1 ? "needs you" : "need you"), (n([.queued]), "queued"), (n([.done, .failed]), "to review")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
     branch = ""; if let g = p?.git { branch = g.detached ? "detached at \(g.branch ?? "a commit")" : g.branch ?? ""; if let o = g.operation { branch += ", \(o) in progress" } }
-    name.title = p?.name ?? (loose ? "Terminal" : ""); let none = p == nil && !loose; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil) else { return }; name.isHidden = none; [l, r].forEach { $0.isHidden = p == nil }; meter.isHidden = none; place(); needsDisplay = true
+    name.title = p?.name ?? loose ?? ""; let none = p == nil && loose == nil; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil) else { return }; name.isHidden = none; [l, r].forEach { $0.isHidden = p == nil }; meter.isHidden = none; place(); needsDisplay = true
   }
   func inset(_ full: Bool) { inset = full ? 12 : 84; place(); needsDisplay = true }
   private static let mark: CGFloat = 60

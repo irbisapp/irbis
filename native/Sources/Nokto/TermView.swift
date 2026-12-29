@@ -16,14 +16,14 @@ final class TermView: NSView, NSTextInputClient {
   /// Web servers a program says it started. Read from the screen at most once a second, and only while a command runs.
   var served: ([URL]) -> Void = { _ in }; private var seeking = false, servers: [URL] = []
   private func seek() {
-    guard !seeking else { return }; let l = session.lastCommand; guard l != nil, l!.exit == nil else { servers = []; return }; seeking = true
+    guard !seeking, session.far == nil else { return }; let l = session.lastCommand; guard l != nil, l!.exit == nil else { servers = []; return }; seeking = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in guard let self else { return }; self.seeking = false; let l = Address.servers(self.session.screen.rows.joined(separator: "\n")); if l != self.servers { self.servers = l; if !l.isEmpty { self.served(l) } } }
   }
   /// The agent you started here yourself, and whether it works. Looked at once a second, and only while something is written.
   private(set) var guest: Guest?, pulse = Pulse(); var guested: () -> Void = {}; private var greeting = false, front: pid_t = 0, heard = 0, yours = 0.0, titledAt = 0.0
   private func greet() { guard !greeting else { return }; greeting = true; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.meet() } }
   private func meet() {
-    greeting = false; let f = session.front, was = (guest, pulse.working), n = session.heard; if f != front || guest == nil { front = f; let g = Guest.find(group: f); if g != guest { guest = g; pulse = Pulse() } }
+    greeting = false; let far = session.far, f = far?.front ?? session.front, was = (guest, pulse.working), n = session.heard; if f != front || guest == nil { front = f; let g = far.map { Guest.find($0, before: guest) } ?? Guest.find(group: f); if g != guest { guest = g; pulse = Pulse() } }
     if guest != nil, pulse.beat(output: n != heard, yours: CACurrentMediaTime() - yours < 1.5) { greet() }; heard = n; if was.0 != guest || was.1 != pulse.working { guested() }
   }
   /// A terminal that went on without Nokto: whoever is in it is found again.
@@ -43,7 +43,7 @@ final class TermView: NSView, NSTextInputClient {
     session.changed = { [weak self] in self?.poke() }; registerForDraggedTypes(Self.takes)
   }
   /// Something could not be dropped or pasted. And the mark while you drag something over it.
-  var troubled: (String) -> Void = { _ in }, frameMark: DropMark?
+  var troubled: (String) -> Void = { _ in }, carry: ([String]) -> Void = { _ in }, frameMark: DropMark?
   required init?(coder: NSCoder) { fatalError() }
   private static func blank() -> CALayer { let l = CALayer(); l.isOpaque = false; l.contentsGravity = .topLeft; return l }
   override var acceptsFirstResponder: Bool { true }; override var isFlipped: Bool { true }; override var isOpaque: Bool { false }

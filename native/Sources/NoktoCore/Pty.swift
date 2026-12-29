@@ -10,9 +10,9 @@ public final class Pty {
   private var source: DispatchSourceRead?, exitSource: DispatchSourceProcess?
   public struct Failed: Error { public let what: String; public let code: Int32 }
 
-  public init(shell: String, cwd: String, env: [String: String], cols: UInt16, rows: UInt16, data: @escaping (UnsafeRawBufferPointer) -> Void, exit: @escaping (Int32) -> Void) throws {
+  public init(shell: String, words: [String]? = nil, cwd: String, env: [String: String], cols: UInt16, rows: UInt16, data: @escaping (UnsafeRawBufferPointer) -> Void, exit: @escaping (Int32) -> Void) throws {
     var m: Int32 = -1, failed: Int32 = 0, size = winsize(ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0)
-    var argv: [UnsafeMutablePointer<CChar>?] = [strdup("-" + (shell as NSString).lastPathComponent), nil], envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0)=\($1)") } + [nil]
+    var argv: [UnsafeMutablePointer<CChar>?] = (words ?? ["-" + (shell as NSString).lastPathComponent]).map { strdup($0) } + [nil], envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0)=\($1)") } + [nil]
     defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
     pid = nokto_spawn_pty(shell, &argv, &envp, cwd, &size, &m, &failed); master = m
     guard pid > 0 else { throw Failed(what: "forkpty", code: errno) }
@@ -47,6 +47,8 @@ public final class Pty {
   public func resize(cols: UInt16, rows: UInt16, width: UInt16, height: UInt16) { var s = winsize(ws_row: rows, ws_col: cols, ws_xpixel: width, ws_ypixel: height); _ = ioctl(master, TIOCSWINSZ, &s) }
   /// The group of programs that has the terminal now: the shell itself, or what it runs.
   public var front: pid_t { tcgetpgrp(master) }
+  /// Only for the program itself, which knows what this one means.
+  func signal(_ s: Int32) { if pid > 0 { kill(pid, s) } }
   /// Hangs up the whole session, like closing a terminal window.
   public func hangUp() { if pid > 0 { kill(-pid, SIGHUP); kill(pid, SIGHUP) } }
 }

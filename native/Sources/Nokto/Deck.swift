@@ -39,11 +39,11 @@ import NoktoCore
   }
   /// Ends every shell of one project. Its tabs are there again when you open it next time.
   func leave(_ p: String) {
-    guard let t = tabs(p) else { return }; if p == project { closeFind(); save(); project = ""; tabs = Tabs(list: [], active: "", pane: "") }; parked[p] = nil; rooms.removeAll { $0 == p }; for l in t.list.flatMap(\.root.leaves) { drop(l.id) }; guested()
+    guard let t = tabs(p) else { return }; if p == project { closeFind(); save(); project = ""; tabs = Tabs(list: [], active: "", pane: "") }; parked[p] = nil; rooms.removeAll { $0 == p }; for l in t.list.flatMap(\.root.leaves) { drop(l.id, stay: Remote.name(p) != nil) }; guested()
   }
   private func fresh(_ folder: String?) -> Tab { Tab(title: ((folder ?? project) as NSString).lastPathComponent, root: .term(id: UUID().uuidString, folder: folder)) }
   /// Before the shells of a project end: asks if a command still runs.
-  func sure(_ p: String, _ then: @escaping () -> Void) { ask(tabs(p)?.list.flatMap(\.root.leaves).map(\.id) ?? [], then) }
+  func sure(_ p: String, _ then: @escaping () -> Void) { if Remote.name(p) != nil { return then() }; ask(tabs(p)?.list.flatMap(\.root.leaves).map(\.id) ?? [], then) }
   /// The helper that lets terminals go on without Nokto: what it has for this one from before, a terminal it should know, and one that is closed.
   var spared: (String) -> Keeper.Kept? = { _ in nil }, hold: (String, Session) -> Void = { _, _ in }, letGo: (String) -> Void = { _ in }, rejoin: (String, [String: String]) -> Void = { _, _ in }
   /// Starts the terminals that were kept, also those you do not see, so that none of them waits for a reader.
@@ -51,13 +51,13 @@ import NoktoCore
   /// Nokto closes, and what runs here goes on.
   func part(_ k: Keeper) { closeFind(); for (id, v) in terms { v.stop(); if !dead.contains(id), v.session.terminal != nil { k.note(id, v.session.pack()) } else { k.drop(id) } } }
   /// Ends every shell.
-  func shut() { closeFind(); for id in Array(terms.keys) { drop(id) } }
+  func shut() { closeFind(); for id in Array(terms.keys) { drop(id, stay: true) } }
 
   // ---- after an update or a restart ----
 
   /// What must still be typed into terminals that came back, such as `claude --resume …`.
   private var words: [String: String] = [:], talk: [String: Past.Talk] = [:]
-  func talks(_ claude: String, _ copilot: String) -> [String: Past.Talk] { talk.merging(terms.compactMapValues { $0.guest?.talk(claude: claude, copilot: copilot) }.filter { $0.value.command(alone: true) != nil }) { $1 } }
+  func talks(_ claude: String, _ copilot: String) -> [String: Past.Talk] { talk.merging(terms.compactMapValues { $0.guest.flatMap { $0.far ? nil : $0 }?.talk(claude: claude, copilot: copilot) }.filter { $0.value.command(alone: true) != nil }) { $1 } }
   /// Puts back tabs, splits and folders. The shells of agents start by themselves, all others when you look at them.
   func bring(_ l: [String], _ t: [String: Tabs], _ who: [String: Past.Talk]) {
     for p in l { guard var x = t[p], x.sound else { continue }; if !rooms.contains(p) { rooms.append(p) }; if let now = tabs(p) { let ids = Set(now.list.flatMap(\.root.leaves).map(\.id)); x.list.removeAll { $0.root.leaves.contains { ids.contains($0.id) } }; x = Tabs(list: now.list + x.list, active: now.active, pane: now.pane) }; put(x, p); for id in x.list.flatMap(\.root.leaves).map(\.id) { talk[id] = who[id] } }
@@ -79,7 +79,8 @@ import NoktoCore
     guard let s = terms[id]?.session else { return false }; try fine(); let n = s.commands; s.send("\u{15}"); s.paste(c); s.send("\r")
     let wait = Date().addingTimeInterval(2); while s.prompted, s.commands == n, Date() < wait, !Task.isCancelled { try? await Task.sleep(nanoseconds: 20_000_000) }; return true
   }
-  private func drop(_ id: String) { guard let v = terms.removeValue(forKey: id) else { return }; history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); v.session.hangUp(); v.removeFromSuperview(); margins.removeValue(forKey: id)?.removeFromSuperview(); letGo(id); dropped(id); if v.guest != nil { guested() } }
+  /// `stay` is for terminals on a server: they go on there, and only the connection ends.
+  private func drop(_ id: String, stay: Bool = false) { guard let v = terms.removeValue(forKey: id) else { return }; signs.removeValue(forKey: id)?.removeFromSuperview(); history.end(id, nil); born[id] = nil; dead.remove(id); v.stop(); if v.session.far != nil { v.session.leave(end: !stay) } else { v.session.hangUp() }; v.removeFromSuperview(); margins.removeValue(forKey: id)?.removeFromSuperview(); letGo(id); dropped(id); if v.guest != nil { guested() } }
 
   /// The terminal in which this conversation goes on right now.
   func holds(_ talk: String) -> String? { let h = homes(); return terms.first { $0.value.guest?.talk(claude: h.claude, copilot: h.copilot).id == talk }?.key }
@@ -96,7 +97,7 @@ import NoktoCore
     let set = store.settings, old = spared(id), was = old.flatMap(Session.trail), s = Session(cols: was?.cols ?? 80, rows: was?.rows ?? 24, theme: .named(set.colors, light: set.light), scrollbackBytes: set.scrollbackBytes); s.apply(set); if let old { s.resume(old) }; let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
     let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
     if !plain { v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } } }
-    v.guested = { [weak self] in self?.guested() }; v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.troubled = { [weak self] in self?.toast($0, true) }; v.link = { [weak self] in self?.follow($0) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
+    v.guested = { [weak self] in self?.guested() }; v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.troubled = { [weak self] in self?.toast($0, true) }; v.link = { [weak self] in self?.follow($0, id) }; v.carry = { [weak self] in self?.send($0, id) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
     v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
     s.bell = { [weak self] in self?.rang() }
     s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in self?.told(id) }
@@ -106,13 +107,31 @@ import NoktoCore
       // The last terminal stays, and so does one that failed at once, so you can read why.
       if Date().timeIntervalSince(self.born[id] ?? .distantPast) > 1, let r = self.room(id), self.tabs(r)!.list.flatMap(\.root.leaves).count > 1 { self.close(id, quiet: true) } else { self.dead.insert(id); s.feed("\r\n\u{1b}[2mThe shell ended\(code == 0 ? "" : " with code \(code)"). Press Return for a new one.\u{1b}[0m") }
     }
+    if let n = room(id).flatMap(Remote.name) { return reach(n, id, folder, s, v, old != nil) }
     if old != nil { born[id] = Date(); if let c = s.lastCommand, c.exit == nil { history.start(id, c.command, was?.from, at: was?.at ?? 0) }; rejoin(id, s.pass); hold(id, s); v.back(); return }
     var env = ProcessInfo.processInfo.environment; if !set.shell.isEmpty, FileManager.default.isExecutableFile(atPath: set.shell) { env["SHELL"] = set.shell }; var dir: ObjCBool = false; let cwd = folder.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &dir) && dir.boolValue ? $0 : nil } ?? project, mine = pass(id); born[id] = Date(); s.pass = mine
     do { try s.start(shell: env["SHELL"] ?? "/bin/zsh", cwd: cwd, env: ShellEnv.make(env, integration: Bundle.main.resourceURL.map { $0.path + "/shell" }, bin: Bundle.main.resourceURL.map { $0.path + "/bin" }).merging(mine) { $1 }); hold(id, s) } catch { dead.insert(id); s.feed("Nokto could not start your shell: \(error)\r\nPress Return to try again.\r\n") }
   }
+  /// A terminal on a server. What runs there is not in the history of this Mac.
+  private func reach(_ n: String, _ id: String, _ folder: String?, _ s: Session, _ v: TermView, _ kept: Bool) {
+    s.commandStarted = nil; s.commandEnded = { [weak v] in v?.spoke($0) }; born[id] = Date(); if kept { hold(id, s); v.back(); return sign(id, s.far?.sign(n)) }
+    // With the PATH of your shell, because ssh may start other programs that your config names.
+    DispatchQueue.global(qos: .userInitiated).async { let e = LoginEnv.get(); DispatchQueue.main.async { [weak self, weak v] in
+      guard let self, let v, terms[id] === v else { return }; let at = folder.flatMap { Remote.name($0) == nil ? $0 : nil }
+      do { try s.start(link: Self.helper, server: n, id: id, folder: at, env: ShellEnv.make(e)); hold(id, s) } catch { dead.insert(id); s.feed("Nokto could not start its helper: \(error)\r\nPress Return to try again.\r\n") }
+    } }
+  }
+  /// How the connection to a server stands, over the lower edge of its terminal, while something is wrong with it.
+  private(set) var signs: [String: Hint] = [:]
+  private func sign(_ id: String, _ t: String?) {
+    guard let t, let v = terms[id] else { signs.removeValue(forKey: id)?.removeFromSuperview(); return }; if signs[id]?.text == t { return }; let new = signs[id] == nil, h = signs[id] ?? Hint(); signs[id] = h; h.text = t; if new { addSubview(h); h.appear() }; putSigns()
+    NSAccessibility.post(element: v, notification: .announcementRequested, userInfo: [.announcement: t.replacingOccurrences(of: "**", with: ""), .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+  }
+  private func putSigns() { for (id, h) in signs { guard let v = terms[id], v.superview === self else { h.isHidden = true; continue }; h.isHidden = false; let f = v.frame, s = h.wanted, w = min(s.width, f.width - 24); h.frame = NSRect(x: (f.midX - w / 2).rounded(), y: f.maxY - s.height - 12, width: w, height: s.height) } }
+  static let helper = (Bundle.main.executableURL?.deletingLastPathComponent().path ?? "") + "/nokto-keep"
   /// A command started or ended, or the folder changed. Tab titles and saved folders follow.
   private func told(_ id: String) {
-    guard let v = terms[id], let p = room(id), var all = tabs(p), let i = all.at(id) else { return }; var t = all.list[i]; let f = v.session.cwd; hold(id, v.session)
+    guard let v = terms[id], let p = room(id), var all = tabs(p), let i = all.at(id) else { return }; var t = all.list[i]; let f = v.session.cwd; hold(id, v.session); if let n = Remote.name(p) { sign(id, v.session.far?.sign(n)); v.back() }
     if let f { t.root = t.root.map(id) { _ in .term(id: id, folder: f) } ?? t.root }; if t.id != all.active || all.pane == id { t.title = name(v) }; if t != all.list[i] { all.list[i] = t; put(all, p) }
   }
   /// Agents you started yourself, in the order of the tabs.
@@ -128,7 +147,7 @@ import NoktoCore
     history.runs(l.command, l.cwd) { [weak self] r in guard let self, let n = self.term?.session.lastRun, n == l else { return }; self.runs.show(l.command, r) }
   }
   func pointed() { runs.hint = false }
-  private func name(_ v: TermView) -> String { let c = v.session.lastCommand, run = c?.exit == nil ? c?.command.split(whereSeparator: \.isWhitespace).prefix(2).joined(separator: " ") : nil; return String((run?.isEmpty == false ? run! : (v.session.cwd as NSString?)?.lastPathComponent ?? "Terminal").prefix(60)) }
+  private func name(_ v: TermView) -> String { let c = v.session.lastCommand, run = v.session.far?.program ?? (c?.exit == nil ? c?.command.split(whereSeparator: \.isWhitespace).prefix(2).joined(separator: " ") : nil); return String((run?.isEmpty == false ? run! : (v.session.cwd as NSString?)?.lastPathComponent ?? "Terminal").prefix(60)) }
   private func save() { keep(tabs, project) }
   private func focused(_ id: String) { guard tabs.pane != id, visible.contains(where: { $0 === terms[id] }) else { return }; tabs.pane = id; closeFind(); titled(terms[id]?.title ?? ""); told(id); recent(); save() }
 
@@ -142,12 +161,12 @@ import NoktoCore
   private func running(_ ids: [String]) -> [String] { ids.compactMap { id in dead.contains(id) ? nil : terms[id]?.session.runs } }
   /// Closing by hand. Asks first when that would end a command.
   private func ask(_ ids: [String], _ then: @escaping () -> Void) {
-    let r = running(ids); guard store.settings.closeWarning, let c = r.first, let w = window else { return then() }; let a = NSAlert(); a.messageText = r.count == 1 ? "End \(c.prefix(60))?" : "End \(r.count) running commands?"; a.informativeText = "Closing this terminal stops what runs in it."; a.addButton(withTitle: "Close"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { if $0 == .alertFirstButtonReturn { then() } }
+    let r = running(ids); guard store.settings.closeWarning, let c = r.first, let w = window else { return then() }; let a = NSAlert(); a.messageText = r.count == 1 ? "End \(c.prefix(60))?" : "End \(r.count) running commands?"; a.informativeText = Remote.name(project).map { "Closing this tab stops it on \($0)." } ?? "Closing this terminal stops what runs in it."; a.addButton(withTitle: "Close"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: w) { if $0 == .alertFirstButtonReturn { then() } }
   }
   /// Everything but this tab, after one question for all of it.
   private func closeOthers(_ i: Int) { guard tabs.list.indices.contains(i) else { return }; let id = tabs.list[i].id; ask(tabs.list.filter { $0.id != id }.flatMap(\.root.leaves).map(\.id)) { [weak self] in while let self, let n = tabs.list.firstIndex(where: { $0.id != id }) { closeTab(n) } } }
-  /// Everything that runs here, for the question before an update.
-  var going: [String] { running(terms.keys.sorted()) }
+  /// Everything that runs on this Mac, for the question before Nokto quits. What runs on a server goes on there.
+  var going: [String] { running(terms.filter { $0.value.session.far == nil }.keys.sorted()) }
   func closeByHand() { let id = tabs.pane; ask([id]) { [weak self] in self?.close(id) } }
 
   // ---- tabs and splits ----
@@ -165,7 +184,7 @@ import NoktoCore
     for (id, r) in p.terms { if let v = terms[id] { if v.frame != r { v.frame = r }; if v.superview == nil { addSubview(v, positioned: .below, relativeTo: nil) }; if let g = margins[id] { if g.superview == nil { addSubview(g, positioned: .above, relativeTo: v) }; g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height) } } else { make(id, folders[id] ?? nil, r) } }
     while bars.count > p.bars.count { bars.removeLast().removeFromSuperview() }; while bars.count < p.bars.count { let d = Divider(); bars.append(d); addSubview(d, positioned: .below, relativeTo: strip) }
     for (d, b) in zip(bars, p.bars) { d.row = b.row; d.frame = b.rect.insetBy(dx: b.row ? -3 : 0, dy: b.row ? 0 : -3); d.moved = { [unowned self] q, end in let q = convert(q, from: nil), at = b.row ? (q.x - b.whole.minX) / b.whole.width : (q.y - b.whole.minY) / b.whole.height; if let i = tab { tabs.list[i].root = tabs.list[i].root.resized(b.path[...], at); place(); if end { save() } } } }
-    putFind()
+    putSigns(); putFind()
   }
   override func setFrameSize(_ n: NSSize) { let old = bounds.size; super.setFrameSize(n); if n != old { place() } }
   func newTab() { guard !project.isEmpty else { return }; let t = fresh(store.settings.newTab == "Same folder" ? term?.session.cwd ?? project : project); tabs.list.append(t); tabs.active = t.id; tabs.pane = t.root.leaves[0].id; show() }
@@ -222,7 +241,17 @@ import NoktoCore
   // ---- links ----
 
   /// Only web addresses are ever opened, whatever a program prints.
-  private func follow(_ s: String) { guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }; if Address.local(u) { return local(u) }; outside(s) }
+  private func follow(_ s: String, _ id: String) { guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }; if Address.local(u) { if let n = room(id).flatMap(Remote.name) { return lend(u, n) }; return local(u) }; outside(s) }
+  /// A web address of the server itself, such as localhost:3000. It opens in your browser, over the same connection.
+  private func lend(_ u: URL, _ n: String) {
+    let port = u.port ?? (u.scheme == "https" ? 443 : 80); var c = URLComponents(url: u, resolvingAgainstBaseURL: false); c?.host = "localhost"; let to = c?.string ?? u.absoluteString
+    DispatchQueue.global(qos: .userInitiated).async { let r = Result { try Remote.lend(port, of: n, plain: u.scheme != "https") }; DispatchQueue.main.async { [weak self] in switch r { case .success: self?.outside(to); case .failure(let e): self?.toast("\(e)", true) } } }
+  }
+  /// Files for a program on a server. It gets the path they have there.
+  private func send(_ l: [String], _ id: String) {
+    guard let n = room(id).flatMap(Remote.name), let v = terms[id] else { return }; guard let s = v.session.far?.state, s == .on || s == .plain else { return toast("Not connected to \(n), so nothing was sent.", true) }; toast(l.count == 1 ? "Sending \((l[0] as NSString).lastPathComponent) to \(n)" : "Sending \(l.count) files to \(n)", false)
+    DispatchQueue.global(qos: .userInitiated).async { let r = Result { try l.map { try Remote.send($0, to: n) } }; DispatchQueue.main.async { [weak self, weak v] in switch r { case .success(let p): v?.put(Dropped.words(p)); case .failure(let e): self?.toast("\(e)", true) } } }
+  }
   var served: ([URL]) -> Void = { _ in }, local: (URL) -> Void = { _ in }
   func outside(_ s: String) { guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }; if always { opened.append(s) } else { NSWorkspace.shared.open(u) } }
   /// Shows where a link goes when its text does not say.

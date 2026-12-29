@@ -64,7 +64,7 @@ extension Guest {
   public static func tool(_ logo: String) -> String { logo == "claude-acp" ? "claude" : logo == "codex-acp" ? "codex" : Added.mark + logo }
   /// Claude Code and Copilot leave a small file that says which program is in which conversation. Only the number is taken from it, and nothing of what was said is read.
   public func talk(claude: String, copilot: String) -> Past.Talk {
-    let fm = FileManager.default, group = Self.group(getpgid(pid)); func said(_ id: String, _ ok: Bool) -> Past.Talk { Past.Talk(logo: logo, id: ok ? id : "", since: since) }
+    if far { return Past.Talk(logo: logo, id: nil, since: since) }; let fm = FileManager.default, group = Self.group(getpgid(pid)); func said(_ id: String, _ ok: Bool) -> Past.Talk { Past.Talk(logo: logo, id: ok ? id : "", since: since) }
     if logo == "claude-acp" { for p in group { if let id = Disk.json("\(claude)/sessions/\(p).json")?["sessionId"] as? String, Past.Talk.sound(id) { let all = claude + "/projects"; return said(id, ((try? fm.contentsOfDirectory(atPath: all)) ?? []).contains { fm.fileExists(atPath: "\(all)/\($0)/\(id).jsonl") }) } } }
     if logo == "github-copilot-cli" { let all = copilot + "/session-state"; for id in (try? fm.contentsOfDirectory(atPath: all)) ?? [] where Past.Talk.sound(id) && group.contains(where: { fm.fileExists(atPath: "\(all)/\(id)/inuse.\($0).hold") }) { return said(id, fm.fileExists(atPath: "\(all)/\(id)/events.jsonl")) } }
     return Past.Talk(logo: logo, id: nil, since: since)

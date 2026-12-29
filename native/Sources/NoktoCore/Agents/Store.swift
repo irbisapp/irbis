@@ -72,8 +72,9 @@ public final class Store {
 
   // ---- terminal tabs, one file per project ----
 
-  private func tabFile(_ project: String) -> String { home + "/tabs/" + SHA256.hash(data: Data(project.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".json" }
-  func noteFile(_ project: String) -> String { tabFile(project).replacingOccurrences(of: home + "/tabs/", with: home + "/notes/") }
+  /// Tabs on servers lie in a folder of their own: what runs there goes on, so they are never forgotten.
+  private func tabFile(_ project: String, _ folder: String? = nil) -> String { home + "/" + (folder ?? (Remote.name(project) == nil ? "tabs" : "servers")) + "/" + SHA256.hash(data: Data(project.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".json" }
+  func noteFile(_ project: String) -> String { tabFile(project, "notes") }
   public func tabs(_ project: String) -> Tabs? { disk.sync {}; let t: Tabs? = Self.load(tabFile(project)); return t?.sound == true ? t : nil }
   public func save(_ t: Tabs, _ project: String) { write(t, tabFile(project)) }
 
@@ -90,7 +91,7 @@ public final class Store {
   /// Just before it is brought back. If that ends badly twice, it no longer happens by itself.
   public func trying(_ p: Past) { var p = p; p.tries += 1; write(p, older) }
   public func forget() { disk.async { [older] in try? FileManager.default.removeItem(atPath: older) } }
-  /// A fresh start: projects open with one tab again.
+  /// A fresh start: projects open with one tab again. Servers keep theirs.
   public func fresh() { disk.sync { try? FileManager.default.removeItem(atPath: home + "/tabs") } }
 
   // ---- logs: straight to disk, read only while one is open ----

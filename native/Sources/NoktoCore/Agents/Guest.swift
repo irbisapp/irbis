@@ -4,7 +4,8 @@ import Foundation
 /// An agent you started yourself in a terminal. Told by the names of the programs in front there, so it works in every shell and behind an alias. Nothing the agent says is read.
 public struct Guest: Equatable {
   /// `logo` is its id in the list of agents.
-  public var logo: String, name: String, pid: pid_t, since: Double
+  public var logo: String, name: String, pid: pid_t, since: Double, /// It runs on a server.
+    far = false
   static let known: [String: (String, String)] = [
     "claude": ("claude-acp", "Claude Code"), "codex": ("codex-acp", "Codex"), "opencode": ("opencode", "OpenCode"), "copilot": ("github-copilot-cli", "GitHub Copilot"), "cursor-agent": ("cursor", "Cursor"), "agy": ("antigravity-acp", "Antigravity"), "antigravity": ("antigravity-acp", "Antigravity"),
     "gemini": ("gemini", "Gemini CLI"), "amp": ("amp-acp", "Amp"), "auggie": ("auggie", "Auggie"), "cline": ("cline", "Cline"), "droid": ("factory-droid", "Factory Droid"), "goose": ("goose", "goose"), "kilo": ("kilo", "Kilo"), "kimi": ("kimi-code", "Kimi Code"), "kiro-cli": ("kiro", "Kiro"), "qwen": ("qwen-code", "Qwen Code"), "vibe": ("mistral-vibe", "Mistral Vibe"), "junie": ("junie", "Junie")]
