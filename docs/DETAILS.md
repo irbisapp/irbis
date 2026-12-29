@@ -25,6 +25,17 @@ Commit is in the Files list, on a kept change, and under File (<kbd>⌥</kbd> <k
 - Files that may hold secrets are not ticked. If a line looks like a real key, Nokto names it and asks again. It works by pattern, so it can miss one.
 - Nokto never force-pushes. If a push fails the commit stays, and the next try does only the rest.
 
+## Follow pull requests
+
+With GitHub's `gh` signed in, your open pull requests of a project are in the Agents list, with their checks and reviews. They are also in the menu bar and on the first screen. Nokto asks GitHub every five minutes, and every minute while checks run. Turn it off in Settings.
+
+- Click one to read the failed checks and the open comments. **Ask an agent to fix it** gives them to an agent that starts from the code of the pull request.
+- When it is done you read the change, and **Push to #12** adds it to the same pull request. Nokto never forces a push.
+- What others wrote is handed over as text to read, not as orders. The agent still asks before every command.
+- **File, Start from an Issue** lists the open issues of the project. The agent gets the one you pick, and the pull request closes it.
+
+This works with GitHub only. On GitLab you still get a commit, a push and the form for a merge request.
+
 ## Branches, pull and conflicts
 
 Click the branch in the top bar, or press <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>B</kbd>. You get your branches, the newest first, then those that are only on the server. Type a name that does not exist to make a new branch.
@@ -92,9 +103,19 @@ The first time, Nokto asks if it may put a small helper on the server, `~/.nokto
 - A click on a `localhost` link opens that port through the connection, only for your Mac. The server has to allow it (`AllowTcpForwarding`).
 - To see or end what runs there without Nokto: `~/.nokto/keep-1 list` and `~/.nokto/keep-1 end ID`. To remove it all, end the terminals and delete `~/.nokto`.
 
-The file list beside the terminal follows you: `cd` into a project and you see its files, what changed since the last commit, and the change of each file. Click a line number to write a note, then send the notes to the agent you started there, or copy them. Nokto only reads there, and looks again every few seconds while you look at it. It needs `git` and `find` on the server.
+The file list beside the terminal follows you: `cd` into a project and you see its files, what changed since the last commit, and the change of each file. Click a line number to write a note, then send the notes to an agent, or copy them. Nokto looks again every few seconds while you look at it. It needs `git` and `find` on the server.
 
-Not there yet: pointing at things, commits from the panel, and Nokto's own agents with Keep and Toss work only on your Mac. On a server you start agents yourself in a tab, and the Agents list shows if they work or wait for you.
+### Agents on a server
+
+<kbd>⌘</kbd> <kbd>K</kbd> works there too, in any folder with a git repository. Point at an error or a file and say what should happen.
+
+- The agent runs on the server, with the Claude Code and the login you have there. Nokto never sees that login. Claude Code has to be signed in on your Mac as well, because the list of models comes from there.
+- It works in its own copy under `~/.nokto/work`. Files that may hold secrets stay out of it. **Keep** puts the change in your folder there, if it still fits. **Toss** removes the copy.
+- Every command that does more than read asks you, on your Mac, in the menu bar or on your phone. An allowed command runs on the server as you, and nothing there keeps it inside the copy, so read it first.
+- The project's own check runs there after a yes.
+- When the connection breaks, the agent stops. **Resume** goes on where it was, with its files.
+
+Not there yet: agents other than Claude Code, proof before and after, Try it and Compare, and commits or pull requests from the panel. For those, use git in the terminal there.
 
 ## Reporting a problem
 
