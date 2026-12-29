@@ -13,7 +13,7 @@ import NoktoCore
   private var watch: Watch?, minute: Timer?
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; manager = Manager(s); history = History(s.home + "/history.jsonl"); clip = c; always = a
-    manager.changed = { [unowned self] c in shells.forEach { $0.changed(c) }; save() }; manager.removed = { [unowned self] id in shells.forEach { $0.removed(id) } }; manager.filesChanged = { [unowned self] in shells.forEach { $0.project?.refresh() } }; manager.limitsChanged = { [unowned self] in limits() }
+    manager.changed = { [unowned self] c in shells.forEach { $0.changed(c) }; tray.tick(); save() }; manager.removed = { [unowned self] id in shells.forEach { $0.removed(id) }; tray.tick() }; manager.filesChanged = { [unowned self] in shells.forEach { $0.project?.refresh() } }; manager.limitsChanged = { [unowned self] in limits() }
     manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.note = { [unowned self] n in if NSApp.isActive || always { front?.say("\(n.title). \(n.body)") }; notes.add(n) }
     if let r = Bundle.main.resourceURL { manager.bin = r.path + "/bin"; manager.makePage = { Site(mine: false) } }
     watch = Watch(line.limits) { [unowned self] d, at in manager.terminal(d, at: at) }
@@ -40,6 +40,8 @@ import NoktoCore
   /// The window that has this project open. It is never open twice, except for plain terminals.
   func has(_ p: String, but me: Shell? = nil) -> Shell? { p == Shell.den ? nil : shells.first { $0 !== me && $0.deck.rooms.contains(p) } }
 
+  /// The mark in the menu bar.
+  private(set) lazy var tray = Tray(self)
   /// The terminal that drops down over any app.
   private(set) lazy var quick = Quick(self)
 
@@ -68,7 +70,7 @@ import NoktoCore
   private var back: [String] = [], restored = false
   /// Agents of Nokto's own go on where they were stopped.
   private func cards() { let l = back; back = []; for id in l { guard let c = manager.card(id) else { continue }; if c.state == .queued { manager.unpause(id) } else if c.state == .failed, c.failure?.kind == .interrupted { try? manager.resume(id) } } }
-  func boot() { quick.listen(); Task { await manager.restore(); restored = true; if store.settings.phoneOn { phone.start() }; shells.forEach { $0.refill() }; findTools(); cards() } }
+  func boot() { quick.listen(); tray.tick(); Task { await manager.restore(); restored = true; if store.settings.phoneOn { phone.start() }; shells.forEach { $0.refill() }; tray.tick(); findTools(); cards() } }
   func quit() {
     store.note(now(ending)); quiet = true; link.stop(); phone.quit(); let k = keeps ? helper() : nil; for s in shells { s.end(k) }; quick.end(k); if let k { k.leave() } else { keeper?.end(); if Keeper.waits(room) { Keeper.finish(room) } }; leaveRest() }
 
@@ -113,7 +115,7 @@ import NoktoCore
     let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.light != was.light { Shell.wear(n.light) }; if n.see != was.see || n.light != was.light { shells.forEach { $0.glass() }; quick.glass() }; if n.updates != was.updates { updates?.auto(n.updates) }; if n.keys != was.keys { Shortcuts.apply(n.keys) }
     let style = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, "\(s.looks)", s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if style(n) != style(was) { shells.forEach { $0.restyle() }; quick.restyle() }
     if n.quick != was.quick || n.quickCode != was.quickCode, !quick.listen() { front?.say("macOS does not allow these keys here. Try others.", bad: true) }
-    if n.bars != was.bars { limits(); if n.bars { look("codex", after: 600) } }
+    if n.tray != was.tray { tray.tick() }; if n.bars != was.bars { limits(); if n.bars { look("codex", after: 600) } }
   }
 
   // ---- limits and use ----

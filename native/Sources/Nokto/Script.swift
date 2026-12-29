@@ -195,10 +195,13 @@ private final class Dragged: NSObject, NSDraggingInfo {
       if let p = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"), let i = unsafeBitCast(p, to: F.self)(.null, 8, UInt32(app.window.windowNumber), 1)?.takeRetainedValue() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: str)); say(["seen": [i.width, i.height]]) } else { say(["seen": []]) }; after(0)
     case "ran": let end = Date().addingTimeInterval(20); func look() { if self.v.session.lastCommand?.exit != nil { self.after(100) } else if Date() > end { self.say(["failed": "the command did not end"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
     // The Commit panel. `shipped` waits until it is not busy.
+    case "tray": say(["tray": app.base.tray.lines(), "calls": app.base.tray.calls, "real": app.base.tray.real]); after(0)
+    case "tray-go": if app.base.tray.choose(s.dropFirst().compactMap { $0 as? String }) { after(300) } else { say(["failed": "not in the menu: \(s)", "text": app.base.tray.lines().joined(separator: "\n")]); app.quit(nil) }
     case "far": let l = app.shell.deck.terms.compactMap { id, v in v.session.far.map { ["state": $0.state.rawValue, "front": $0.front, "folder": $0.folder, "program": $0.program ?? "", "sign": app.shell.deck.signs[id].flatMap { $0.isHidden || $0.superview == nil || !app.shell.deck.bounds.contains($0.frame) ? nil : $0.text } ?? "", "bar": app.shell.bar.name.title, "agent": v.guest?.name ?? "", "works": v.pulse.working] as [String: Any] } }; say(["far": l]); after(0)
     case "report": say(app.shell.reporting?.state ?? ["none": true, "offer": app.shell.offer != nil, "opened": app.shell.deck.opened, "toast": app.shell.toastText]); after(0)
     case "ship": say(app.shell.ship?.state ?? ["none": true, "toast": app.shell.toastText]); after(0)
     case "shipped": let end = Date().addingTimeInterval(30); func look() { if let v = self.app.shell.ship, v.state["busy"] as? Bool == false { self.after(60) } else if self.app.shell.ship == nil, !self.app.shell.looking { self.after(60) } else if Date() > end { self.say(["failed": "the panel is still busy"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() }
+    case "clash": say(app.shell.clash?.state ?? ["none": true, "toast": app.shell.toastText]); after(0)
     case "tick": app.shell.ship?.tick(str); after(60)
     case "fold": app.shell.details.page.toggle(str); after(60)
     // Clicks on the number of a line of the change: file, number, and "old" for one that was taken out. `rest` only puts the mouse there.

@@ -79,7 +79,7 @@ final class Side: Pane {
 
 /// Name and branch, the panel buttons, and room on the right for the usage meter. Also the handle that moves the window.
 final class TopBar: Pane {
-  let name: Button; var openProject: () -> Void = {}, left: () -> Void = {}, right: () -> Void = {}; private var branch = "", counts = "", inset: CGFloat = 88, calls = false
+  let name: Button; var openProject: () -> Void = {}, branches: () -> Void = {}, left: () -> Void = {}, right: () -> Void = {}; private var branch = "", counts = "", inset: CGFloat = 88, calls = false
   let meter = Meter()
   /// The other open projects, after the one you see. A yellow dot waits for you, a blue one works.
   struct Other: Equatable { var path: String, name: String, calls: Bool, works: Bool }
@@ -102,7 +102,7 @@ final class TopBar: Pane {
     let n = { (s: [Card.State]) in cards.filter { s.contains($0.state) }.count }, me = n([.needsMe]), was = (branch, inset, calls, name.title, name.isHidden); inset = full ? 12 : 84; calls = me > 0
     counts = [(n([.working]), "working"), (me, me == 1 ? "needs you" : "need you"), (n([.queued]), "queued"), (n([.done, .failed]), "to review")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
     branch = ""; if let g = p?.git { branch = g.detached ? "detached at \(g.branch ?? "a commit")" : g.branch ?? ""; if let o = g.operation { branch += ", \(o) in progress" } }
-    name.title = p?.name ?? loose ?? ""; let none = p == nil && loose == nil; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil) else { return }; name.isHidden = none; [l, r].forEach { $0.isHidden = p == nil }; meter.isHidden = none; place(); needsDisplay = true
+    name.title = p?.name ?? loose ?? ""; let none = p == nil && loose == nil; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil) else { return }; name.isHidden = none; [l, r].forEach { $0.isHidden = p == nil }; meter.isHidden = none; place(); needsDisplay = true; window?.invalidateCursorRects(for: self)
   }
   func inset(_ full: Bool) { inset = full ? 12 : 84; place(); needsDisplay = true }
   private static let mark: CGFloat = 60
@@ -117,6 +117,9 @@ final class TopBar: Pane {
     if !branch.isEmpty { T.icon("git-branch", T.quiet)?.at(x, 12); T.draw(T.str(branch, T.ui(), T.dim), NSRect(x: x + 22, y: 10, width: max(0, (rule ?? meter.frame.minX - 6) - x - 30), height: 20)) }
     if calls, !l.on { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: l.frame.minX - 8, y: 17, width: 6, height: 6)).fill() }
   }
-  override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) } }
+  /// The name of the branch, which opens the list of them.
+  private var twig: NSRect { branch.isEmpty || name.isHidden ? .zero : NSRect(x: name.frame.maxX + 2, y: 8, width: 26 + min(T.str(branch, T.ui(), T.dim).size().width.rounded(.up), max(0, (rule ?? meter.frame.minX - 6) - name.frame.maxX - 36)), height: 24) }
+  override func resetCursorRects() { if twig != .zero { addCursorRect(twig, cursor: .pointingHand) } }
+  override func mouseDown(with e: NSEvent) { if twig.contains(convert(e.locationInWindow, from: nil)) { return branches() }; if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) } }
   override func accessibilityRole() -> NSAccessibility.Role? { .group }; override func accessibilityLabel() -> String? { counts.isEmpty ? "No agents running" : counts }; override func isAccessibilityElement() -> Bool { true }
 }

@@ -53,7 +53,7 @@ final class ReportSheet: Pane {
 extension Shell {
   /// The last crash comes along when there was one in the past week. You can leave it out.
   func report(_ c: Trouble.Crash? = nil) {
-    guard reporting == nil else { return }; closeTalks(); closePalette(); closePoint(); closeShip(); hideOffer(); if panel != nil { usage() }; if sheet != nil { settings() }
+    guard reporting == nil else { return }; closeTalks(); closePalette(); closePoint(); closeShip(); closeClash(); hideOffer(); if panel != nil { usage() }; if sheet != nil { settings() }
     let show = { [weak self] (c: Trouble.Crash?) in
       guard let self, reporting == nil else { return }; let v = ReportSheet(c, facts: Trouble.facts(Base.version), home: Base.home); v.frame = bounds; v.say = { [weak self] in self?.say($0, bad: $1) }; v.visit = { [weak self] in self?.deck.outside($0) }
       v.close = { [weak self, weak v] in guard let self else { return }; v?.removeFromSuperview(); reporting = nil; focusTerm() }; reporting = v; addSubview(v); v.appear(); v.focus()

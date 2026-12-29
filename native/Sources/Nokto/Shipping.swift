@@ -135,13 +135,13 @@ final class ShipSheet: Pane {
 extension Shell {
   /// Your changed files, the ones of a kept card, or the change of a finished agent by itself.
   func ship(_ id: String? = nil) {
-    guard ship == nil, !looking, let p = here else { return }; closeTalks(); closePalette(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = p.path, card = id.flatMap(manager.card), parcel = id.flatMap(manager.parcel), kept = manager.cards(dir).filter { $0.state == .kept && $0.commit == nil }, goal = Ship.Goal(rawValue: store.settings.after) ?? .commit; looking = true
+    guard ship == nil, clash == nil, !looking, let p = here else { return }; closeTalks(); closePalette(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; let dir = p.path, card = id.flatMap(manager.card), parcel = id.flatMap(manager.parcel), kept = manager.cards(dir).filter { $0.state == .kept && $0.commit == nil }, goal = Ship.Goal(rawValue: store.settings.after) ?? .commit; looking = true
     DispatchQueue.global(qos: .userInitiated).async {
       let r = Result { () throws -> ShipSheet.Parcel? in try parcel.map { x in ShipSheet.Parcel(card: id!, patch: FileManager.default.contents(atPath: x.patch) ?? Data(), on: "", main: true, dir: x.dir, home: x.home, files: card?.files ?? []) } }, look = Result { try Ship.look(dir) }
       var q = try? r.get(), lost = false; if let l = try? look.get(), let x = q { if let g = Ship.ground(l, patch: x.patch) { q!.on = g.ref; q!.main = g.main } else { lost = true } }
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }; looking = false; guard here?.path == dir, ship == nil else { return }; let l: Ship.Place; do { l = try look.get() } catch { return say("\(error)", bad: true) }
-        if lost { return say("This change builds on edits you have not committed. Keep it, then commit both.", bad: true) }; if q != nil, l.remote == nil { return say("This project has no server to send it to.", bad: true) }
+        if id == nil, l.busy != nil { return conflicts() }; if lost { return say("This change builds on edits you have not committed. Keep it, then commit both.", bad: true) }; if q != nil, l.remote == nil { return say("This project has no server to send it to.", bad: true) }
         if q == nil, l.files.isEmpty, l.remote == nil || l.ahead == 0 && (l.onMain || l.over == 0) { return say("There is nothing to commit") }
         // The files of one card, or what you staged, or everything that is safe to take.
         let free = l.files.filter { $0.flag == nil }, names = Set(free.map(\.path)), mine = card.map { Set($0.files.flatMap { [$0.path, $0.oldPath].compactMap { $0 } }) }, staged = free.filter(\.staged).map(\.path), from = card.map { [$0] } ?? kept.filter { !names.isDisjoint(with: $0.files.map(\.path)) }

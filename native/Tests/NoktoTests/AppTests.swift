@@ -251,6 +251,13 @@ final class AppTests: XCTestCase {
     XCTAssertEqual(o[3]["shells"] as? Int, 2); XCTAssertEqual(o[3]["panes"] as? Int, 1); XCTAssertEqual(o[3]["focus"] as? Bool, true); let u = o[4]["text"] as! String; XCTAssertTrue(u.contains("t1 is not a tab you opened"), u); XCTAssertTrue(u.contains("There is no tab t9"))
     XCTAssertEqual(o[5]["front"] as? String, "api"); XCTAssertEqual((o[5]["others"] as! [String]).count, 1, "the first project is still open"); XCTAssertEqual(o[5]["shells"] as? Int, 2); XCTAssertNotEqual(o[6]["front"] as? String, "api"); XCTAssertEqual(o[6]["shells"] as? Int, 1); XCTAssertEqual(o[6]["others"] as? [String], [])
   }
+  func testTheMenuBar() throws {
+    let go = { (f: String, t: String, n: Int) -> [[Any]] in (n > 1 ? [["press", "Files"]] : []) + [["cmd", "k"], ["file-row", f], ["type", t], ["key", "return"], ["count", n]] }
+    let o = try run([prompt, ["tray"]] + go("notes.txt", "First [write notes.txt a]", 1) + [["card", "Done, not verified"]] + go("app.js", "Second [ask touch one] [sleep 60000]", 2) + [["card", "Needs you"], ["tray"], ["tray-go", "Second", "Show in Nokto"], ["state"], ["tray-go", "Second", "Allow Once"], ["card", "Working"], ["tray"], ["tray-go", "First"], ["wait", 200], ["state"], ["tray-go", "New Terminal"], ["wait", 300], ["tabs"], ["tray-go", "Connect to a Server"], ["wait", 200], shotUI("tray-servers")], agent: true, setup: shop)
+    let l = { (n: Int) in o[n]["tray"] as! [String] }; XCTAssertEqual(l(0).first, "No agents running"); XCTAssertEqual(o[0]["calls"] as? Int, 0)
+    XCTAssertEqual(o[1]["calls"] as? Int, 1); XCTAssertEqual(l(1).prefix(2).map { $0.components(separatedBy: " [").first! }, ["Needs you", "Second"]); XCTAssertTrue(l(1).contains("  touch one"), "\(l(1))"); XCTAssertTrue(l(1).contains("  Allow Once")); XCTAssertTrue(l(1).contains("  Deny")); XCTAssertTrue(l(1).contains("To review")); XCTAssertFalse(l(1).contains { $0.contains("Always") || $0.contains("this agent") }, "\(l(1))")
+    XCTAssertEqual(o[3]["calls"] as? Int, 0); XCTAssertTrue(l(3).contains("Agents")); XCTAssertFalse(l(3).contains("Needs you")); XCTAssertEqual((o[5]["titles"] as! [String]).count, 2)
+  }
   func testAnAgentAsksBeforeItRuns() throws {
     let o = try hired([["type", "nokto tab --run 'touch no.txt'; echo o''ne"], ["key", "return"], ["want", "touch no.txt"], ["key", "return"], ["key", "return"], ["wait", 300], ["shell", "ls $HOME > $HOME/before"], shotUI("want"), ["press", "Don’t allow"], ["until", "one"], ["tabs"]]
       + [["type", "nokto tab --run 'touch yes.txt; false' && nokto wait t2; echo t''wo"], ["key", "return"], ["want", "touch yes.txt; false"], ["press", "Allow for this agent"], ["until", "two"], ["text"]]
