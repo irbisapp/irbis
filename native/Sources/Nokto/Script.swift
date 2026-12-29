@@ -100,6 +100,8 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "at": app.window.level = .screenSaver; lamps(); put(NSPoint(x: n[0], y: n[1])); after(0)
     case "glide": go(NSPoint(x: n[0], y: n[1])) {}; after(0)
     case "until": let end = Date().addingTimeInterval(8); func look() { if self.v.session.allText.range(of: str, options: .regularExpression) != nil { self.after(40) } else if Date() > end { self.say(["failed": "until \(str)", "text": self.v.session.allText]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { look() } } }; look()
+    // Until git is done, however busy the Mac is. With "closed" also until the panel of the conflicts is gone.
+    case "settled": let end = Date().addingTimeInterval(8); func look() { let c = self.app.shell.clash; if !self.app.shell.looking, c?.state["busy"] as? Bool != true, str != "closed" || c == nil { self.after(250) } else if Date() > end { self.say(["failed": "git did not finish"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { look() } } }; look()
     case "size": app.window.setContentSize(NSSize(width: n[0], height: n[1])); after(150)
     case "drag": mouse(.leftMouseDown, n[0], n[1]); mouse(.leftMouseDragged, n[2], n[3]); mouse(.leftMouseUp, n[2], n[3]); after(60)
     case "double": mouse(.leftMouseDown, n[0], n[1], clicks: 1); mouse(.leftMouseUp, n[0], n[1]); mouse(.leftMouseDown, n[0], n[1], clicks: 2); mouse(.leftMouseUp, n[0], n[1]); after(60)
