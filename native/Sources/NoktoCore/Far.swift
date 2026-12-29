@@ -14,7 +14,7 @@ public enum Remote {
 /// Two things besides the terminal itself, over the connection that is open already. Both only after you did something: a click, or a file you dropped. They block, so never on the main thread.
 extension Remote {
   static func target(_ n: String) -> String { let p = n.components(separatedBy: ":"); return p.last?.isEmpty == false && p.last!.allSatisfy(\.isNumber) && (p.count == 2 || p.count > 2 && n.contains("]")) ? "ssh://" + n : n }
-  private static func ssh(_ name: String, _ options: [String], _ words: [String] = [], input: Data = Data(), timeout: TimeInterval) throws -> Exec {
+  static func ssh(_ name: String, _ options: [String], _ words: [String] = [], input: Data = Data(), timeout: TimeInterval) throws -> Exec {
     guard fine(name), let s = LoginEnv.which("ssh") else { throw Problem("ssh was not found.") }; return try Exec.run(s, ["-o", "BatchMode=yes", "-o", "ControlPath=/tmp/nokto-ssh-\(getuid())/%C"] + options + [target(name)] + words, cwd: NSHomeDirectory(), env: ShellEnv.make(LoginEnv.get()), input: input, timeout: timeout)
   }
   /// A web server there answers under the same port here, for this Mac only, as long as the connection lasts.

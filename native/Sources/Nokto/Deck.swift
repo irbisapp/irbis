@@ -97,10 +97,10 @@ import NoktoCore
     let set = store.settings, old = spared(id), was = old.flatMap(Session.trail), s = Session(cols: was?.cols ?? 80, rows: was?.rows ?? 24, theme: .named(set.colors, light: set.light), scrollbackBytes: set.scrollbackBytes); s.apply(set); if let old { s.resume(old) }; let v = TermView(session: s, renderer: Renderer(scale: window?.backingScaleFactor ?? 2), board: clip, frame: r); v.always = always; terms[id] = v; addSubview(v, positioned: .below, relativeTo: nil); v.fit()
     let g = Margin(); margins[id] = g; addSubview(g, positioned: .above, relativeTo: v); g.frame = NSRect(x: r.minX, y: r.minY, width: Margin.width, height: r.height); g.pick = { [weak self] in self?.point($0, $1) }
     if !plain { v.looked = { [weak g, weak v] s in if let g, let v { g.show(s.map { (v.rect($0.rows), $0.item) }) } } }
-    v.guested = { [weak self] in self?.guested() }; v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in self?.focused(id) }; v.troubled = { [weak self] in self?.toast($0, true) }; v.link = { [weak self] in self?.follow($0, id) }; v.carry = { [weak self] in self?.send($0, id) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
+    v.guested = { [weak self] in self?.guested() }; v.served = { [weak self] in self?.served($0) }; v.gotFocus = { [weak self] in guard let self else { return }; focused(id); if Remote.name(project) != nil { wandered() } }; v.troubled = { [weak self] in self?.toast($0, true) }; v.link = { [weak self] in self?.follow($0, id) }; v.carry = { [weak self] in self?.send($0, id) }; v.hovered = { [weak self, weak v] u in if let self, let v { self.show(u, v) } }
     v.closed = { [weak self, weak v] in guard let self, let v, self.dead.contains(id) else { return false }; let f = self.terms[id]?.session.cwd ?? folder, r = v.frame; self.drop(id); self.make(id, f, r); self.focus(); return true }
     s.bell = { [weak self] in self?.rang() }
-    s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in self?.told(id) }
+    s.titleChanged = { [weak self, weak v] t in v?.title = t; if self?.tabs.pane == id { self?.titled(t) } }; s.shellChanged = { [weak self] in guard let self else { return }; told(id); if tabs.pane == id, Remote.name(project) != nil { wandered() } }
     s.commandStarted = { [weak self] c, d, at in self?.history.start(id, c, d, at: at) }; s.commandEnded = { [weak self, weak v] in v?.spoke($0); self?.history.end(id, $0); if self?.tabs.pane == id { self?.recent() } }
     s.ended = { [weak self, weak v] code in
       guard let self, let v, self.terms[id] === v else { return }; self.history.end(id, nil)
@@ -135,7 +135,8 @@ import NoktoCore
     if let f { t.root = t.root.map(id) { _ in .term(id: id, folder: f) } ?? t.root }; if t.id != all.active || all.pane == id { t.title = name(v) }; if t != all.list[i] { all.list[i] = t; put(all, p) }
   }
   /// Agents you started yourself, in the order of the tabs.
-  var guested: () -> Void = {}
+  var guested: () -> Void = {}, /// The terminal in front is another one, or it went somewhere on its server.
+    wandered: () -> Void = {}
   func guests(_ p: String? = nil) -> [AgentList.Visitor] { let l = tabs(p ?? project)?.list ?? [], named = l.reduce(into: [String: String]()) { if let n = $1.name, $1.root.leaves.count == 1 { $0[$1.root.leaves[0].id] = n } }; return l.flatMap(\.root.leaves).compactMap { l in terms[l.id].flatMap { v in v.guest.map { AgentList.Visitor(id: l.id, name: named[l.id] ?? v.topic, tool: $0.name, logo: $0.logo, since: $0.since, working: v.pulse.working) } } } }
   /// Puts words into what an agent in a terminal has to type in, and goes there. You press Return yourself.
   func hand(_ id: String, _ t: String) -> Bool { guard let v = terms[id], v.guest != nil else { return false }; visit(id); v.session.paste(v.session.pasteIsSafe(t) ? t : t.components(separatedBy: .newlines).joined(separator: " ")); v.window?.makeFirstResponder(v); return true }
@@ -171,7 +172,7 @@ import NoktoCore
 
   // ---- tabs and splits ----
 
-  private func show() { closeFind(); place(); strip.show(tabs); save(); titled(term?.title ?? ""); recent(); focus() }
+  private func show() { closeFind(); place(); strip.show(tabs); save(); titled(term?.title ?? ""); recent(); focus(); if Remote.name(project) != nil { wandered() } }
   /// The same, for a change you did not make yourself: the keyboard and the search stay.
   private func settle() { place(); strip.show(tabs); save() }
   func focus() { if let t = term, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(t) } }

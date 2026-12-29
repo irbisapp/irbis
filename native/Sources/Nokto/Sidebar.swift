@@ -11,7 +11,7 @@ final class Tree: Rows {
   func reset(_ p: Project) { project = p; open = []; shownHidden = []; cursor = -1; load(); scroll(to: 0) }
   func load() {
     guard let p = project else { return }; let was = rows.indices.contains(cursor) ? rows[cursor] : nil
-    do { rows = try p.rows(open: open, shown: shownHidden); problem = rows.isEmpty ? "This folder is empty." : nil } catch { rows = []; problem = "\(error)" }
+    do { rows = try p.rows(open: open, shown: shownHidden); problem = rows.isEmpty ? p.far != nil && !p.ready ? "Reading the folder" : "This folder is empty." : nil } catch { rows = []; problem = "\(error)" }
     set(heights: rows.enumerated().map { $1.kind != .gap ? 26 : $0 == 0 ? 24 : 38 }); if let was { cursor = rows.firstIndex { $0.entry.path == was.entry.path && $0.depth == was.depth && Self.same($0.kind, was.kind) } ?? -1 }; needsDisplay = true
   }
   private static func same(_ a: FileRow.Kind, _ b: FileRow.Kind) -> Bool { switch (a, b) { case (.changed, .changed), (.entry, .entry), (.hidden, .hidden): return true; default: return false } }
@@ -65,9 +65,9 @@ final class Side: Pane {
   private func askGit() { guard let p = project else { return }; setUp.enabled = false; DispatchQueue.global().async { let r = Result { try p.setUpGit() }; DispatchQueue.main.async { self.setUp.enabled = true; if case .failure(let e) = r { self.toast("\(e)", true) }; p.refresh() } } }
   /// Room at the bottom for the button that updates Nokto.
   var foot: CGFloat = 0 { didSet { if foot != oldValue { place(); needsDisplay = true } } }
-  private var noGit: Bool { project.map { $0.ready && $0.git == nil } ?? false }
+  private var noGit: Bool { project.map { $0.ready && $0.git == nil && $0.far == nil } ?? false }
   private func place() {
-    let w = bounds.width, H = bounds.height - foot, ask = noGit && view == .files; a.frame = NSRect(x: 8, y: 8, width: a.wanted.width, height: 24); f.frame = NSRect(x: a.frame.maxX + 2, y: 8, width: f.wanted.width, height: 24); setUp.isHidden = !ask; let c = commit.wanted; commit.isHidden = view != .files || project?.git == nil || project?.status.isEmpty != false || w - 8 - c.width < f.frame.maxX + 4; commit.frame = NSRect(x: w - 8 - c.width, y: 8, width: c.width, height: 24)
+    let w = bounds.width, H = bounds.height - foot, ask = noGit && view == .files; a.frame = NSRect(x: 8, y: 8, width: a.wanted.width, height: 24); f.frame = NSRect(x: a.frame.maxX + 2, y: 8, width: f.wanted.width, height: 24); setUp.isHidden = !ask; let c = commit.wanted; commit.isHidden = view != .files || project?.far != nil || project?.git == nil || project?.status.isEmpty != false || w - 8 - c.width < f.frame.maxX + 4; commit.frame = NSRect(x: w - 8 - c.width, y: 8, width: c.width, height: 24)
     let r = NSRect(x: 0, y: 40, width: w, height: max(0, H - 40)); agents.frame = r; tree.frame = NSRect(x: 0, y: 40, width: w, height: max(0, r.height - (ask ? 124 : 0))); let s = setUp.wanted; setUp.frame = NSRect(x: 6, y: H - 40, width: s.width, height: s.height)
   }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); place(); needsDisplay = true }
@@ -98,11 +98,11 @@ final class TopBar: Pane {
   override init() { var f: () -> Void = {}; name = Button("", .ghost) { f() }; super.init(); f = { [weak self] in self?.openProject() }; name.color = T.text; Shortcuts.tip(name, "Home", "Home"); Shortcuts.tip(l, "Agents and files", "Agents and Files"); Shortcuts.tip(r, "Agent details", "Agent Details"); [name, l, r, meter].forEach { addSubview($0); $0.isHidden = true } }
   required init?(coder: NSCoder) { fatalError() }
   func panels(_ a: Bool, _ b: Bool, any: Bool) { if l.on != a { l.on = a; needsDisplay = true }; if r.on != b { r.on = b }; if r.enabled != (any || b) { r.enabled = any || b } }
-  func show(_ p: Project?, _ cards: [Card], loose: String? = nil, full: Bool) {
+  func show(_ p: Project?, _ cards: [Card], loose: String? = nil, away: Project? = nil, full: Bool) {
     let n = { (s: [Card.State]) in cards.filter { s.contains($0.state) }.count }, me = n([.needsMe]), was = (branch, inset, calls, name.title, name.isHidden); inset = full ? 12 : 84; calls = me > 0
     counts = [(n([.working]), "working"), (me, me == 1 ? "needs you" : "need you"), (n([.queued]), "queued"), (n([.done, .failed]), "to review")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
-    branch = ""; if let g = p?.git { branch = g.detached ? "detached at \(g.branch ?? "a commit")" : g.branch ?? ""; if let o = g.operation { branch += ", \(o) in progress" } }
-    name.title = p?.name ?? loose ?? ""; let none = p == nil && loose == nil; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil) else { return }; name.isHidden = none; [l, r].forEach { $0.isHidden = p == nil }; meter.isHidden = none; place(); needsDisplay = true; window?.invalidateCursorRects(for: self)
+    branch = ""; if let g = p?.git ?? away?.git { branch = g.detached ? "detached at \(g.branch ?? "a commit")" : g.branch ?? ""; if let o = g.operation { branch += ", \(o) in progress" } }
+    name.title = p?.name ?? loose ?? ""; let none = p == nil && loose == nil; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil && away == nil) else { return }; name.isHidden = none; [l, r].forEach { $0.isHidden = p == nil && away == nil }; meter.isHidden = none; place(); needsDisplay = true; window?.invalidateCursorRects(for: self)
   }
   func inset(_ full: Bool) { inset = full ? 12 : 84; place(); needsDisplay = true }
   private static let mark: CGFloat = 60

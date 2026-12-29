@@ -4,7 +4,11 @@ import Foundation
 public struct Entry: Equatable { public var path: String, name: String, dir: Bool }
 /// The open folder: its files, its git state, and a call when either changes.
 public final class Project {
-  public let path: String; public var name: String { (path as NSString).lastPathComponent }
+  public private(set) var path: String; public var name: String { guard let far else { return (path as NSString).lastPathComponent }; return git == nil ? far : "\((root as NSString).lastPathComponent) on \(far)" }
+  /// The server this folder is on, and the folder there. nil and empty on this Mac.
+  public let far: String?; public private(set) var root = "", /// Why the server says nothing, when it does not.
+    trouble: String?
+  private var lists: [String: [Entry]] = [:], open: Set<String> = [""], asked = ""
   /// Set on the main thread. nil until first read, or when there is no repository.
   public private(set) var git: RepoInfo?, ready = false
   /// Changed files with paths relative to this folder.
@@ -15,7 +19,11 @@ public final class Project {
   public private(set) var hosted = false
   public var changed: (() -> Void)?
   private var stream: FSEventStreamRef?, reading = false, again = false; private let q = DispatchQueue(label: "nokto.project", qos: .userInitiated)
-  public init(_ dir: String) throws { var d: ObjCBool = false; guard let r = Disk.real(dir), FileManager.default.fileExists(atPath: r, isDirectory: &d), d.boolValue else { throw Problem("That folder is not there anymore.") }; path = r; watch() }
+  public init(_ dir: String) throws { var d: ObjCBool = false; guard let r = Disk.real(dir), FileManager.default.fileExists(atPath: r, isDirectory: &d), d.boolValue else { throw Problem("That folder is not there anymore.") }; path = r; far = nil; watch() }
+  /// A folder on a server. Nobody tells when something changes there, so whoever shows it asks again from time to time.
+  public init(_ folder: String, on server: String) { far = server; asked = folder; root = folder; path = Remote.room(server) + folder }
+  /// You went to another folder there.
+  public func move(to folder: String) { guard far != nil, !folder.isEmpty, folder != asked else { return }; asked = folder; refresh() }
   deinit { if let stream { FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream) } }
 
   private static let quiet = Rx(#"/node_modules/|/\.git/(objects|logs|refs/nokto|worktrees)(/|$)|\.lock$"#)
@@ -26,7 +34,7 @@ public final class Project {
   }
   /// Reads git again. Many calls while one read runs cost one more read.
   public func refresh() {
-    if reading { again = true; return }; reading = true; let p = path
+    if reading { again = true; return }; reading = true; let p = path; if let far { return look(far) }
     q.async { [weak self] in
       let r = try? RepoInfo.read(p), sub = r.flatMap { Disk.relative(p, to: $0.root) } ?? "", s = (r?.status ?? []).compactMap { e in (sub.isEmpty ? e.path : Disk.relative(e.path, to: sub)).map { (code: e.code.trimmingCharacters(in: .whitespaces), path: $0) } }
       let ig = r == nil ? [] : Set(((try? Git.zlist(p, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory"])) ?? []).map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
@@ -34,17 +42,31 @@ public final class Project {
       DispatchQueue.main.async { guard let self else { return }; self.git = r; self.hosted = far; self.ignored = ig; self.status = s; self.ready = true; self.reading = false; self.changed?(); if self.again { self.again = false; self.refresh() } }
     }
   }
+  private func look(_ server: String) {
+    let f = asked, l = open.sorted(); q.async { [weak self] in
+      let r = Result { try Remote.survey(server, f, l) }
+      DispatchQueue.main.async { guard let self else { return }; self.reading = false; let more = self.again; self.again = false
+        if case .success(let s) = r, f == self.asked {
+          self.trouble = nil; if s.root != self.root || !self.ready { if s.root != self.root { self.open = [""] }; self.root = s.root; self.path = Remote.room(server) + s.root }
+          self.git = s.git; self.status = s.status.map { (code: $0.code.trimmingCharacters(in: .whitespaces), path: $0.path) }; self.ignored = s.ignored; self.lists = s.lists; self.ready = true
+        } else if case .failure(let e) = r { self.trouble = "\(e)" }
+        self.changed?(); if more || !self.open.isSubset(of: self.lists.keys) && self.trouble == nil { self.refresh() } }
+    }
+  }
   private func inside(_ rel: String) throws -> String { guard let r = Disk.real(rel.isEmpty ? path : path + "/" + rel), Disk.relative(r, to: path) != nil else { throw Problem("That is outside the project.") }; return r }
   public func list(_ rel: String) throws -> [Entry] {
+    if far != nil { if let l = lists[rel] { return l }; if let trouble, !ready { throw Problem(trouble) }; if open.insert(rel).inserted { refresh() }; return [] }
     let d = try inside(rel); return try FileManager.default.contentsOfDirectory(atPath: d).filter { $0 != ".git" && $0 != ".DS_Store" }.map { n in var s = stat(); let dir = lstat(d + "/" + n, &s) == 0 && s.st_mode & S_IFMT == S_IFDIR; return Entry(path: rel.isEmpty ? n : rel + "/" + n, name: n, dir: dir) }.sorted { $0.dir != $1.dir ? $0.dir : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
   }
   /// The text, or a plain reason why it is not shown. Blocks.
   public func read(_ rel: String) throws -> (text: String, note: String?) {
+    if let far { return try Remote.text(far, root, rel) }
     let p = try inside(rel), n = (try FileManager.default.attributesOfItem(atPath: p))[.size] as? Int ?? 0; if n > 2_000_000 { return ("", "This file is too large to show here.") }; let d = FileManager.default.contents(atPath: p) ?? Data()
     return d.prefix(8000).contains(0) ? ("", "This is a binary file.") : d.isEmpty ? ("", "This file is empty.") : (String(decoding: d, as: UTF8.self), nil)
   }
   /// The change of one file since the last commit. Blocks.
   public func diff(_ rel: String) throws -> String {
+    if let far { return try Remote.change(far, root, rel) }
     guard let g = try RepoInfo.read(path) else { return "" }; let abs = Disk.resolve(path, rel); guard Disk.relative(abs, to: path) != nil, let r = Disk.relative(abs, to: g.root) else { throw Problem("That is outside the project.") }
     let tracked = try Git.raw(g.root, ["ls-files", "--error-unmatch", "--", r]).code == 0; return String(decoding: try Git.raw(g.root, tracked && g.hasCommits ? ["diff", "--no-ext-diff", "HEAD", "--", r] : ["diff", "--no-ext-diff", "--no-index", "--", "/dev/null", r]).out, as: UTF8.self)
   }

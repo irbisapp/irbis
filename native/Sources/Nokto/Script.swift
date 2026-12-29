@@ -201,6 +201,9 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "report": say(app.shell.reporting?.state ?? ["none": true, "offer": app.shell.offer != nil, "opened": app.shell.deck.opened, "toast": app.shell.toastText]); after(0)
     case "ship": say(app.shell.ship?.state ?? ["none": true, "toast": app.shell.toastText]); after(0)
     case "shipped": let end = Date().addingTimeInterval(30); func look() { if let v = self.app.shell.ship, v.state["busy"] as? Bool == false { self.after(60) } else if self.app.shell.ship == nil, !self.app.shell.looking { self.after(60) } else if Date() > end { self.say(["failed": "the panel is still busy"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() }
+    // The file list, with its letters, and what the details show, as plain lines.
+    case "aside": let h = app.shell.side; say(["aside": h.isHidden ? [] : h.tree.rows.map { r in switch r.kind { case .changed(let c), .entry(let c?): return "\(r.entry.name) \(c)"; default: return r.entry.name } }, "name": app.shell.bar.name.title, "branch": app.shell.beside?.git?.branch ?? "", "trouble": app.shell.beside?.trouble ?? "", "problem": h.tree.problem ?? ""]); after(0)
+    case "details": let p = app.shell.details.page; say(["body": p.lines.compactMap { l -> String? in if let r = l.diff?.right, let o = l.diff?.left, r.text == o.text { return r.text }; if let r = l.diff?.right { return "+" + r.text }; if let o = l.diff?.left { return "-" + o.text }; return l.text.isEmpty ? nil : l.text }]); after(0)
     case "clash": say(app.shell.clash?.state ?? ["none": true, "toast": app.shell.toastText]); after(0)
     case "tick": app.shell.ship?.tick(str); after(60)
     case "fold": app.shell.details.page.toggle(str); after(60)

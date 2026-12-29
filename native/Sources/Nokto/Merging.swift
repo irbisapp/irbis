@@ -82,7 +82,7 @@ final class ClashSheet: Pane {
 extension Shell {
   /// Your branches, the newest first, with a pull and a new branch.
   func branches() {
-    guard palette == nil else { return closePalette() }; guard ship == nil, !looking, let dir = here?.path else { return }; closeTalks(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; looking = true
+    guard palette == nil else { return closePalette() }; guard ship == nil, !looking, let dir = here?.path else { if away != nil { say("On a server, use git in the terminal there") }; return }; closeTalks(); closePoint(); if panel != nil { usage() }; if sheet != nil { settings() }; looking = true
     DispatchQueue.global(qos: .userInitiated).async {
       let r = Result { try Branches.look(dir) }, clash = try? Branches.clash(dir)
       DispatchQueue.main.async { [weak self] in

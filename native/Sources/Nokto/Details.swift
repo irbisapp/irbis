@@ -358,7 +358,9 @@ final class Details: Pane {
     if case .agent(let id)? = what { let m = manager; return [Button("Send \(n)", .main) { [unowned self] in act { [unowned self] in stopWriting(); try m.sendRemarks(id); decided(id) } }] }
     guard let p = project?.path else { return [] }; let who = visitors(), text = Remark.message(l, code: true), sent = { [weak self] in self?.loose = (p, []); self?.store.save([], p); self?.stopWriting(); self?.layOut() }
     let give = { [weak self] (v: AgentList.Visitor) in guard let self else { return }; if hand(v.id, text) { sent(); toast("Your notes are in \(v.tool). Press Return there to send them.", false) } else { toast("\(v.tool) is not open anymore.", true) } }
-    let new = Button("Start an agent with them", who.isEmpty ? .main : .plain) { [unowned self] in act { [unowned self] in if await begin(text) { sent() } } }; if who.isEmpty { return [Button("Give \(n) to a new agent", .main, go: new.go)] }
+    // Agents of Nokto work on this Mac only, so notes on a server go to an agent you started there, or along with you.
+    let copy = Button("Copy \(n)", who.isEmpty ? .main : .plain) { [unowned self] in NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string); toast("Copied", false) }; if project?.far != nil, who.isEmpty { return [copy] }
+    let new = project?.far != nil ? copy : Button("Start an agent with them", who.isEmpty ? .main : .plain) { [unowned self] in act { [unowned self] in if await begin(text) { sent() } } }; if who.isEmpty { return [Button("Give \(n) to a new agent", .main, go: new.go)] }
     if who.count == 1 { return [Button("Send \(n) to \(who[0].tool)", .main) { give(who[0]) }, new] }
     return [Button("Send \(n) to", .main) { [unowned self] in let m = NSMenu(); for v in who { m.addItem(Choose(v.name == v.tool ? v.tool : "\(v.tool), \(v.name)") { give(v) }) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }, new]
   }
