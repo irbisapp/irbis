@@ -2,7 +2,7 @@ import Foundation
 
 /// Claude Code, driven through its streamed JSON in both directions.
 final class Claude: AgentTool {
-  let id = "claude", name = "Claude Code"
+  let id = "claude", name = "Claude Code", far = true
   private static let tools = "Bash,Read,Edit,Write,NotebookEdit,WebFetch,WebSearch,AskUserQuestion,TodoWrite", readTools = "Read,Grep,Glob"
   // Settings files are not loaded, so an allow rule or hook in one cannot get around Nokto's approvals.
   static let common = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--strict-mcp-config", "--permission-prompt-tool", "stdio"]
@@ -11,8 +11,8 @@ final class Claude: AgentTool {
   static let guarded = #"{"disableAllHooks":true,"disableSkillShellExecution":true,"permissions":{"ask":["Bash","WebFetch","WebSearch","mcp__*"]},"sandbox":{"autoAllowBashIfSandboxed":false}}"#
   static func arguments(_ o: RunOptions) -> [String] {
     let mine = o.personal && !o.readOnly, home = (o.env["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? (o.env["HOME"] ?? "/") + "/.claude"), read = { (f: String) in Disk.read(f).map { String($0.prefix(40_000)) } }
-    let memory = ["CLAUDE.md", ".claude/CLAUDE.md"].compactMap { read(o.cwd + "/" + $0) }.joined(separator: "\n\n"), own = o.personal ? read(home + "/CLAUDE.md") ?? "" : ""
-    var a = mine ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--settings", guarded, "--permission-prompt-tool", "stdio"] : common
+    let memory = o.far.map { Remote.memory($0, o.cwd) } ?? ["CLAUDE.md", ".claude/CLAUDE.md"].compactMap { read(o.cwd + "/" + $0) }.joined(separator: "\n\n"), own = o.personal ? read(home + "/CLAUDE.md") ?? "" : ""
+    var a = mine ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--settings", guarded, "--permission-prompt-tool", "stdio"] : o.far != nil ? common + ["--settings", guarded] : common // On a server nothing else stands around its copy, so no command goes without Nokto.
     a += ["--tools", o.readOnly ? readTools : tools + (mine ? ",Skill" : ""), "--permission-mode", o.readOnly ? "manual" : "acceptEdits", "--disallowedTools", "Bash(git push *)"]
     if !o.model.isEmpty, o.model != "default" { a += ["--model", o.model] }; if let r = o.resume { a += ["--resume", r] }; if !o.folders.isEmpty { a += ["--add-dir"] + o.folders }
     let say = [own.isEmpty ? nil : "The user's own instructions from ~/.claude/CLAUDE.md:\n\n" + own, memory.isEmpty ? nil : "Project instructions from CLAUDE.md:\n\n" + memory].compactMap { $0 }.joined(separator: "\n\n"); return say.isEmpty ? a : a + ["--append-system-prompt", say]
@@ -44,19 +44,19 @@ final class Claude: AgentTool {
     t.send(json(Self.hello)); _ = done.wait(timeout: .now() + 20); t.stop(); return out
   }
   func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun {
-    guard let bin = LoginEnv.which("claude") else { throw Tracked.Failed(description: "Claude Code is not installed.") }; return try Run(bin, o, on)
+    if o.far != nil { return try Run("claude", o, on) }; guard let bin = LoginEnv.which("claude") else { throw Tracked.Failed(description: "Claude Code is not installed.") }; return try Run(bin, o, on)
   }
 
   final class Run: AgentRun {
-    private var t: Tracked!, pending: [String: [String: Any]] = [:], seen: [String: (Int, Int)] = [:], calls: [String: Step?] = [:], last = "", model = "", errors = "", over = false; private let cwd: String, on: (AgentEvent) -> Void, lock = NSRecursiveLock()
+    private var t: Tracked!, pending: [String: [String: Any]] = [:], seen: [String: (Int, Int)] = [:], calls: [String: Step?] = [:], last = "", model = "", errors = "", over = false; private let cwd: String, server: String?, on: (AgentEvent) -> Void, lock = NSRecursiveLock()
     init(_ bin: String, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
-      cwd = o.cwd; self.on = on; var env = o.env; if o.personal { env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1" } // Nokto hands them over itself, so none comes twice.
+      cwd = o.cwd; server = o.far; self.on = on; var env = o.env; if o.personal { env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1" } // Nokto hands them over itself, so none comes twice.
       let lines = JSONLines({ [weak self] m in self?.locked { $0.got(m) } }, other: { [weak self] l in self?.locked { $0.errors += l + "\n" } })
-      t = try Tracked(bin, Claude.arguments(o), cwd: o.cwd, env: env, owner: o.owner, out: { lines.feed($0) }, err: { [weak self] d in self?.locked { $0.errors += String(decoding: d, as: UTF8.self) } }, exit: { [weak self] c in lines.end(); self?.locked { $0.fail($0.last + "\n" + $0.errors, c) } })
+      t = try Tracked.at(o, [bin] + Claude.arguments(o), env: env, out: { lines.feed($0) }, err: { [weak self] d in self?.locked { $0.errors += String(decoding: d, as: UTF8.self) } }, exit: { [weak self] c in lines.end(); self?.locked { $0.fail($0.last + "\n" + $0.errors, c) } })
       t.send(json(Claude.hello)); t.send(json(["type": "user", "message": ["role": "user", "content": [["type": "text", "text": o.prompt]]]]))
     }
     private func locked(_ f: (Run) -> Void) { lock.lock(); defer { lock.unlock() }; f(self) }
-    private func fail(_ s: String, _ c: Int32?) { if !over { over = true; on(.failed(.explain(s, "Claude Code", c))) } }
+    private func fail(_ s: String, _ c: Int32?) { if !over { over = true; on(.failed(.far(server, s, "Claude Code", c))) } }
     private static func tokens(_ u: [String: Any]) -> (Int, Int) { let n = { (k: String) in u[k] as? Int ?? 0 }; return (n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens"), n("output_tokens")) }
 
     private func got(_ m: [String: Any]) {

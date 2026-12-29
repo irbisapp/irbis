@@ -2,7 +2,7 @@ import Foundation
 
 enum Disk {
   static func has(_ f: String) -> Bool { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: f, isDirectory: &d) && !d.boolValue }
-  static func exists(_ f: String) -> Bool { FileManager.default.fileExists(atPath: f) }
+  static func exists(_ f: String) -> Bool { if let r = Remote.split(f) { return Remote.has(r) }; return FileManager.default.fileExists(atPath: f) }
   static func read(_ f: String, max: Int = 1_000_000) -> String? { guard has(f), let n = (try? FileManager.default.attributesOfItem(atPath: f))?[.size] as? Int, n < max, let d = FileManager.default.contents(atPath: f) else { return nil }; return String(decoding: d, as: UTF8.self) }
   /// Joins and tidies a path without touching the disk.
   static func resolve(_ dir: String, _ p: String) -> String { var o: [Substring] = []; for x in (p.hasPrefix("/") ? p : dir + "/" + p).split(separator: "/") where x != "." { if x == ".." { _ = o.popLast() } else { o.append(x) } }; return "/" + o.joined(separator: "/") }

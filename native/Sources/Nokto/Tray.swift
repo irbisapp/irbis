@@ -61,7 +61,7 @@ import NoktoCore
     menu.addItem(.separator()); add(menu, "Quit Nokto") { (NSApp.delegate as? App)?.quit(nil) }
   }
   private static func what(_ a: Ask) -> String { switch a.kind { case .permission, .rerun: return a.own == true ? "Wants to use your Claude setup" : "Wants to run a command"; case .site: return "Wants to open a site"; case .question: return "Has a question"; case .stuck: return "May be stuck"; case .budget: return "Used its budget" } }
-  private func show(_ c: Card) { open(base.has(c.project) ?? base.front); base.find(c.id) }
+  private func show(_ c: Card) { open(base.has(Remote.home(c.project)) ?? base.front); base.find(c.id) }
   /// Yes and no, but only below the whole command. One that is too long to read here is decided in the window.
   private func decide(_ command: String, _ reason: String?, _ risk: String?, show: @escaping () -> Void, _ done: @escaping (Bool) -> Void) -> NSMenu {
     let m = NSMenu(); m.autoenablesItems = false; let lines = command.components(separatedBy: .newlines), fits = lines.count <= 6 && lines.allSatisfy { $0.count <= 90 } && !command.isEmpty

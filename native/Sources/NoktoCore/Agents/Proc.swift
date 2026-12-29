@@ -21,7 +21,8 @@ enum Procs {
 /// A program whose whole family can be stopped, including grandchildren that detached.
 public final class Tracked {
   public private(set) var pid: pid_t = 0
-  let mark: String
+  let mark: String; /// What else ends with it, such as its other half on a server.
+  var after: (() -> Void)?
   private let lock = NSLock(), input: Int32
   private var family: [pid_t: Double] = [:], over = false, inputOpen = true, readers = DispatchGroup(), exitSource: DispatchSourceProcess?, sources: [DispatchSourceRead] = []
   private static let q = DispatchQueue(label: "nokto.proc", qos: .utility), all = NSLock()
@@ -66,7 +67,7 @@ public final class Tracked {
     for r in rows where known.contains(r.pid) { family[r.pid] = r.start }
   }
   /// Ends every process this one started. Blocks until they are gone, so never call it on the main thread.
-  public func stop() { scan(Procs.table()); lock.lock(); let f = family; lock.unlock(); Self.end(f, group: pid, mark: mark); Self.all.lock(); Self.live[ObjectIdentifier(self)] = nil; Self.all.unlock() }
+  public func stop() { scan(Procs.table()); lock.lock(); let f = family; lock.unlock(); Self.end(f, group: pid, mark: mark); Self.all.lock(); Self.live[ObjectIdentifier(self)] = nil; Self.all.unlock(); after?(); after = nil }
   /// When Nokto quits: a program that was only being asked something must not stay behind.
   public static func stopAll() { all.lock(); let l = Array(live.values); all.unlock(); let g = DispatchGroup(); for t in l { DispatchQueue.global().async(group: g) { t.stop() } }; _ = g.wait(timeout: .now() + 4) }
   /// After a crash of Nokto itself: ends whatever an earlier run of this card left behind.
@@ -92,6 +93,10 @@ public enum Shell {
   public struct Result { public var code: Int32, output: String, timedOut: Bool }
   /// Blocks. Never call it on the main thread. `fence` is the copy it may not reach out of, see Fence.
   public static func run(_ cmd: String, cwd: String, env: [String: String], owner: String, shell: String = "/bin/sh", timeout: TimeInterval = 600, fence: String? = nil, started: ((Tracked) -> Void)? = nil) -> Result {
+    if let f = Remote.split(cwd) {
+      let c = "cd -- \(Remote.quoted(f.path)) || exit 1; export CI=1 NO_COLOR=1 FORCE_COLOR=0 NOKTO_OWNER=\(Remote.quoted(owner + ":check")) " + env.sorted { $0.key < $1.key }.map { "\($0.key)=\(Remote.quoted($0.value))" }.joined(separator: " ") + "; P=$(\"${SHELL:-/bin/sh}\" -lc 'printf \"NOKTO_PATH=%s\\n\" \"$PATH\"' </dev/null 2>/dev/null | sed -n 's/^NOKTO_PATH=//p' | tail -n 1); PATH=\"${P:-$PATH}\"; exec /bin/sh -c \(Remote.quoted(cmd)) </dev/null 2>&1"
+      do { let r = try Remote.run(f.server, c, timeout: timeout); return Result(code: r.code, output: String(String(decoding: r.out, as: UTF8.self).suffix(300_000)), timedOut: false) } catch { Remote.kill(f.server, owner: owner + ":check"); return Result(code: 124, output: "\(error)", timedOut: true) }
+    }
     var e = env; e["CI"] = "1"; e["FORCE_COLOR"] = "0"; e["NO_COLOR"] = "1"; let lock = NSLock(), done = DispatchSemaphore(value: 0); var out = Data(), code: Int32 = 1, late = false
     let add = { (d: Data) in lock.lock(); out.append(d); if out.count > 400_000 { let s = out.suffix(300_000); out = Data(s[(s.firstIndex(of: 10) ?? s.startIndex)...]) }; lock.unlock() }
     guard let c = try? Fence.wrap([shell, "-c", cmd], root: fence, also: []), let t = try? Tracked(c[0], Array(c.dropFirst()), cwd: cwd, env: e, owner: owner, out: add, err: add, exit: { code = $0; done.signal() }) else { return Result(code: 127, output: "This command could not start.", timedOut: false) }

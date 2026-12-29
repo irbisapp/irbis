@@ -141,6 +141,6 @@ extension Manager {
   /// Which agent's version an address shows.
   public func owner(of u: URL) -> Card? { guard Address.local(u), let p = u.port else { return nil }; return agents.values.first { $0.web.trying && $0.card.port == p }?.card }
   /// The command that Try it would run, or nil when this project has no web server Nokto knows.
-  public func canTry(_ c: Card) -> String? { guard c.state == .done, c.kind != .explain, let a = agents[c.id], makePage != nil else { return nil }; if let k = tries[c.project] { return k.isEmpty ? nil : k }; let k = Self.serve(store.settings, c.project, in: folder(a)) ?? ""; tries[c.project] = k; return k.isEmpty ? nil : k }
+  public func canTry(_ c: Card) -> String? { guard c.state == .done, c.kind != .explain, let a = agents[c.id], Remote.server(c.project) == nil, makePage != nil else { return nil }; if let k = tries[c.project] { return k.isEmpty ? nil : k }; let k = Self.serve(store.settings, c.project, in: folder(a)) ?? ""; tries[c.project] = k; return k.isEmpty ? nil : k }
   public func servesChanged() { tries = [:] }
 }

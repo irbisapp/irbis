@@ -54,6 +54,10 @@ public enum Keep {
   private static let failed = Rx(#"^error: patch failed: (.+):\d+$"#), refused = Rx(#"^error: (.+): (?:patch does not apply|already exists in working directory|No such file or directory|does not (?:exist|match).*|wrong type|is a directory.*)$"#)
 
   public static func keep(_ root: String, patch: Data, backup: String) throws -> KeepResult {
+    if let f = Remote.split(root) {
+      try FileManager.default.createDirectory(atPath: backup, withIntermediateDirectories: true); let all = paths(patch); guard !Disk.exists(backup + "/keep.json") else { throw Problem("This change is already kept") }; if patch.isEmpty { return .kept([]) }; guard !all.isEmpty else { throw Problem("The saved change can't be read") }
+      if let c = try Remote.apply(f.server, f.path, patch, back: false) { return .conflict(c, "These files changed since the agent started, so its changes no longer fit.") }; try save(Record(root: root, files: []), backup + "/keep.json"); return .kept(all)
+    }
     one.lock(); defer { one.unlock() }; let fm = FileManager.default, all = paths(patch); try fm.createDirectory(atPath: backup + "/blobs", withIntermediateDirectories: true); guard !fm.fileExists(atPath: backup + "/keep.json") else { throw GitError(args: ["apply"], code: 1, err: "This change is already kept") }; if all.isEmpty { if patch.isEmpty { return .kept([]) }; throw GitError(args: ["apply"], code: 1, err: "The saved change can't be read") }
     // A path that leaves the project, or goes through a file or link of mine, never gets further.
     var blocked = Set<String>(); let gone = Set(try all.filter { let e = try entry(root + "/" + $0); return e?.kind != .folder && patchDeletes(patch, $0) })
@@ -83,6 +87,7 @@ public enum Keep {
   /// Takes the change out again, unless one of its files changed since.
   public static func undo(_ backup: String) throws -> UndoResult {
     one.lock(); defer { one.unlock() }; guard let r = load(Record.self, backup + "/keep.json") else { return .gone }
+    if let f = Remote.split(r.root) { guard let p = FileManager.default.contents(atPath: backup + "/change.patch") else { return .gone }; if let c = try Remote.apply(f.server, f.path, p, back: true) { return .changed(c) }; if unlink(backup + "/keep.json") != 0 { throw posix() }; return .undone }
     let moved = try r.files.filter { try !unchanged(r.root + "/" + $0.path, $0.after) }.map(\.path); if !moved.isEmpty { return .changed(moved) }
     for f in r.files { if let b = f.before, b.kind == .file, !FileManager.default.fileExists(atPath: backup + "/blobs/" + b.hash) { return .gone } }
     if let c = try swap(r.root, backup, undo: true, r.files.map { ($0.path, $0.after, $0.before) }, contents: { _, e in backup + "/blobs/" + e.hash }, done: { try step?("record"); if unlink(backup + "/keep.json") != 0 { throw posix() } }) { return .changed(c) }

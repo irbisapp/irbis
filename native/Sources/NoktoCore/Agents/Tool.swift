@@ -10,7 +10,8 @@ public enum AgentEvent {
   case limits([String: Any]), step(Step), boundary
 }
 public struct RunOptions { public var owner: String, cwd: String, prompt: String, model: String, readOnly: Bool, resume: String?, folders: [String], env: [String: String], images: [String] = [], /// With your own Claude setup: skills, CLAUDE.md and MCP servers.
-    personal = false }
+    personal = false, /// The server it runs on.
+    far: String? = nil }
 public protocol AgentRun: AnyObject {
   func decide(_ id: String, allow: Bool, note: String?)
   func answer(_ id: String, _ answers: [String: String])
@@ -25,12 +26,16 @@ public protocol AgentTool {
   var asks: Bool { get }; var browser: Bool { get }
   /// Whether it may only ever work in a copy, because nothing else holds it back.
   var needsCopy: Bool { get }
+  /// Whether it can work on a server. It has to ask before every command, because nothing else holds it back there.
+  var far: Bool { get }
   var id: String { get }; var name: String { get }; func detect() -> ToolStatus; func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun
 }
-public extension AgentTool { var asks: Bool { true }; var browser: Bool { true }; var needsCopy: Bool { false } }
+public extension AgentTool { var asks: Bool { true }; var browser: Bool { true }; var needsCopy: Bool { false }; var far: Bool { false } }
 
 public enum Tools {
   /// Models of these makers can look at pictures. The others get none, instead of a picture they would only pretend to see.
+  /// Whether it can work on a server.
+  public static func far(_ m: Model) -> Bool { find(m.tool)?.far == true }
   public static func photos(_ m: Model) -> Bool { [.claude, .openai, .gemini].contains(m.maker) }
   #if NOKTO_DRIVER
   /// A scripted agent, only in the test build and only when NOKTO_FAKE_AGENT points at its script.
@@ -77,12 +82,13 @@ final class Fake: AgentTool {
     let m = [("claude-test-1", "Claude Test 1", nil), ("gpt-test-2", "GPT Test 2", nil), ("deepseek/deepseek-test", "DeepSeek Test", "OpenCode"), ("mystery-9", "Mystery 9", nil)] as [(String, String, String?)]
     return ToolStatus(id: id, name: name, signedIn: true, models: m.map { Model(tool: id, id: $0.0, name: $0.1, via: $0.2) }, at: Date().timeIntervalSince1970)
   }
+  var far: Bool { true }
   func start(_ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws -> AgentRun { try Run(script, o, on) }
   final class Run: AgentRun {
     private var t: Tracked!, over = false, err = ""; private let lock = NSLock()
     init(_ script: String, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
       let lines = JSONLines({ [weak self] m in if let self, !self.over { self.got(m, on) } }, other: { _ in }); var env = o.env; if let d = ProcessInfo.processInfo.environment["NOKTO_FAKE_DIR"] { env["NOKTO_FAKE_DIR"] = d }
-      t = try Tracked(ProcessInfo.processInfo.environment["NOKTO_FAKE_NODE"] ?? LoginEnv.which("node") ?? "/usr/bin/false", [script, o.model, o.resume ?? "", o.readOnly ? "ro" : "rw"], cwd: o.cwd, env: env, owner: o.owner, out: { d in lines.feed(d) }, err: { [weak self] d in self?.err += String(decoding: d, as: UTF8.self) }, exit: { [weak self] c in guard let self, !self.over else { return }; self.over = true; on(.failed(.explain(self.err, "Fake agent", c))) })
+      t = try Tracked.at(o, [ProcessInfo.processInfo.environment["NOKTO_FAKE_NODE"] ?? LoginEnv.which("node") ?? "/usr/bin/false", script, o.model, o.resume ?? "", o.readOnly ? "ro" : "rw"], env: env, out: { d in lines.feed(d) }, err: { [weak self] d in self?.err += String(decoding: d, as: UTF8.self) }, exit: { [weak self] c in guard let self, !self.over else { return }; self.over = true; on(.failed(.far(o.far, self.err, "Fake agent", c))) })
       t.send(json(["prompt": o.prompt]))
     }
     private func got(_ m: [String: Any], _ on: (AgentEvent) -> Void) {

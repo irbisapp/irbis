@@ -22,7 +22,7 @@ import NoktoCore
     desk.opened = { [unowned self] p in store.settings.projects = Array((store.settings.projects.filter { $0 != p } + [p]).suffix(12)); store.settings.visited[p] = Date().timeIntervalSince1970; count() }; bar.go = { [unowned self] in turn(to: $0) }; bar.shut = { [unowned self] in shut($0) }; agents.visit = { [unowned self] in closePoint(); deck.visit($0) }; agents.see = { [unowned self] in see(pull: $0) }; details.feed = { [unowned self] in feed($0) }
     details.visitors = { [unowned self] in deck.guests() }; details.hand = { [unowned self] id, t in deck.hand(id, t) }
     details.begin = { [unowned self] t in
-      guard let p = project else { return false }; let all = store.tools.filter(\.signedIn).flatMap(\.models); guard let m = all.first(where: { $0.key == store.settings.defaultModel ?? store.settings.model }) ?? all.first else { say(store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready", bad: true); return false }
+      guard let p = workplace else { return false }; let all = able(store.tools.filter(\.signedIn).flatMap(\.models)); guard let m = all.first(where: { $0.key == store.settings.defaultModel ?? store.settings.model }) ?? all.first else { say(store.tools.first { !$0.signedIn }?.hint ?? (p.far.map { "On \($0) only Claude Code can work for now" } ?? "No agent is ready"), bad: true); return false }
       do { let c = try await manager.start(project: p.path, request: t, items: [], model: m); agents.put(manager.card(c.id) ?? c); side.show(.agents); open(.agent(c.id)); count(); return true } catch { say("\(error)", bad: true); return false } }
     details.ship = { [unowned self] in ship($0) }; details.see = { [unowned self] in deck.outside($0) }; side.ship = { [unowned self] in ship() }
     details.tryIt = { [unowned self] in tryIt($0, compare: $1) }; grips[2].moved = { [unowned self] x, end in store.settings.browserWidth = Double(max(280, (browser?.frame.maxX ?? 0) - x)); place(live: !end) }
@@ -40,16 +40,16 @@ import NoktoCore
 
   // ---- what the shared part tells ----
 
-  func changed(_ c: Card) { if c.project == project?.path { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; count() }
+  func changed(_ c: Card) { if holds(c) { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; count() }
   func removed(_ id: String) { agents.remove(id); if details.what?.card == id { closeDetails() }; count() }
-  func refill() { if let p = project { fill(p) }; count(); followed() }
+  func refill() { if let p = project { fill(p) } else if let r = room { agents.reset(manager.cards(r)) }; count(); followed() }
   func change(_ f: (inout Settings) -> Void) { base.change(f) }; func findTools(force: Bool = false) { base.findTools(force: force) }; func add(_ a: Added, icon: String? = nil) { base.add(a, icon: icon) }; func drop(_ id: String) { base.drop(id) }
   func testNews() { base.testNews() }; func newsBlocked(_ f: @escaping (Bool) -> Void) { base.newsBlocked(f) }
   func teach(_ on: Bool) { do { if on { try guide.add(); say("Added. New sessions of Claude Code and Codex know it") } else { try guide.remove(); say("Removed") } } catch { say("\(error)", bad: true) } }
   func join(_ on: Bool) -> Bool { do { if on { try line.connect(); say("Connected. Your status line looks the same") } else { try line.disconnect(); say("Disconnected. Your status line is as it was") } } catch { say("\(error)", bad: true) }; return line.on }
 
   /// A notification opens its agent, also when another project is in front.
-  func find(_ id: String) { guard let c = manager.card(id) else { return }; closePoint(); if here?.path != c.project { open(c.project) }; if project?.path == c.project { side.show(.agents); open(.agent(id)) } }
+  func find(_ id: String) { guard let c = manager.card(id) else { return }; closePoint(); if home || !holds(c) { if let n = Remote.server(c.project) { server(n) } else { open(c.project) } }; if holds(c) { side.show(.agents); open(.agent(id)) } }
   /// Opens the panel at one agent, or at the first. The logo of the open one closes it, another logo changes to that one.
   func usage(_ id: String? = nil) {
     if let p = panel { if let id, id != p.chosen { return p.pick(id) }; p.removeFromSuperview(); panel = nil; focusTerm(); return }; closePalette(); guard !home, sheet == nil else { return }; closePoint(); let p = UsagePanel(self, id); p.frame = bounds; p.close = { [unowned self] in usage() }; panel = p; addSubview(p); p.appear(); window?.makeFirstResponder(p)
@@ -100,7 +100,7 @@ import NoktoCore
   func hush() { toastEnd?.cancel(); toastView?.removeFromSuperview(); toastView = nil }
   var toastText: String { toastView?.text ?? "" }
   private func putToast() { if let v = toastView { let s = v.wanted; v.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) }; if let o = offer { let s = o.wanted; o.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) } }
-  func count() { let all = here.map { manager.cards($0.path) } ?? []; if home { greet() }; bar.show(here, all, loose: loose && !home ? away.flatMap { $0.ready ? $0.name : nil } ?? Self.called(deck.front) : nil, away: home ? nil : away, full: window?.styleMask.contains(.fullScreen) == true)
+  func count() { let all = room.map(manager.cards) ?? []; if home { greet() }; bar.show(here, all, loose: loose && !home ? away.flatMap { $0.ready ? $0.name : nil } ?? Self.called(deck.front) : nil, away: home ? nil : away, full: window?.styleMask.contains(.fullScreen) == true)
     bar.others = home ? [] : deck.rooms.filter { $0 != deck.front }.map { p in let c = manager.cards(p), g = deck.guests(p); return .init(path: p, name: Self.called(p), calls: c.contains { $0.state == .needsMe } || g.contains { !$0.working }, works: c.contains { $0.state == .working } || g.contains(where: \.working)) }; side.calls = all.contains { $0.state == .needsMe }; bar.panels(!side.isHidden, !details.isHidden, any: !agents.cards.isEmpty) }
 
   // ---- project and terminal ----
@@ -138,7 +138,7 @@ import NoktoCore
     if loose, deck.front == r { leaveHome(); return false }; closePoint(); project = nil; loose = true; home = false; closeBrowser(); hideOffer(); closeDetails(); place(); deck.runStrip.hint = false; deck.open(r); track(); count(); return true
   }
   static let den = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-  static func called(_ p: String) -> String { if let n = Remote.name(p) { return n }; return p == den ? "Terminal" : (p as NSString).lastPathComponent }
+  static func called(_ p: String) -> String { if let n = Remote.server(p) { return "\((p as NSString).lastPathComponent) on \(n)" }; if let n = Remote.name(p) { return n }; return p == den ? "Terminal" : (p as NSString).lastPathComponent }
   /// Brings an open project to the front.
   func turn(to p: String) { closePoint(); if p == Self.den { terminal() } else { open(p) } }
   /// A server from your ssh config, one you had before, or any other name.
@@ -230,14 +230,14 @@ import NoktoCore
   private var usable: ([Model], String?) { (store.tools.filter(\.signedIn).flatMap(\.models), base.finding || store.tools.isEmpty ? nil : store.tools.first { !$0.signedIn }?.hint ?? "No agent is ready") }
   func ready() { let u = usable; if !u.0.isEmpty || u.1 != nil { point?.know(u.0, none: u.1) }; if home { greet() }; agents.missing = store.tools.isEmpty || store.tools.contains(where: \.signedIn) ? nil : store.tools.first }
   func togglePoint(_ again: Item? = nil, at spot: NSRect? = nil) {
-    if point != nil { return closePoint() }; closePalette(); guard here != nil, sheet == nil, ship == nil else { return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
+    if point != nil { return closePoint() }; closePalette(); guard workplace != nil, sheet == nil, ship == nil else { if away?.ready == true, away?.git == nil { say("Agents on a server need a git repository") }; return }; if panel != nil { usage() }; DispatchQueue.global(qos: .utility).async { _ = LoginEnv.get() }; var t: [Point.Target] = []
     for v in deck.visible { t += v.session.spots().map { Point.Target(item: $0.item, rect: convert(v.rect($0.rows), from: v)) } }
     let web = browser.flatMap { $0.isHidden ? nil : $0 }; if let web { t += web.errorRows().map { .init(item: $0.0, rect: convert($0.1, from: web)) } }
     if !side.isHidden {
       let l = side.list; for i in l.shown { let r = l.rect(i); guard r.minY >= -1, r.maxY <= l.bounds.height + 1, l.can(i) else { continue }; let at = convert(r.insetBy(dx: 6, dy: 0), from: l)
         if side.view == .files { let f = side.tree.rows[i]; if case .hidden = f.kind { continue }; t.append(.init(item: Item(kind: .path, label: f.entry.path, path: f.entry.path, dir: f.entry.dir), rect: at)) }
         else if case .card(let id) = agents.cells[i], let c = agents.cards[id], [.done, .kept].contains(c.state) { var i = Item(kind: .card, label: c.request, text: (try? String(contentsOfFile: store.folder(id) + "/change.diff", encoding: .utf8)).map { String($0.prefix(200_000)) } ?? c.answer ?? ""); i.card = id; i.request = c.request; t.append(.init(item: i, rect: at)) } } }
-    let u = usable, v = Point(t, models: u.0, recents: store.settings.recents, wanted: store.settings.defaultModel ?? store.settings.model, none: u.1); v.experimental = { [unowned self] in store.settings.experimental($0) }; v.frame = bounds; v.close = { [unowned self] in closePoint() }
+    var u = usable; if workplace?.far != nil, !u.0.isEmpty { u.0 = able(u.0); if u.0.isEmpty { u.1 = "Servers need Claude Code" } }; let v = Point(t, models: u.0, recents: store.settings.recents, wanted: store.settings.defaultModel ?? store.settings.model, none: u.1); v.experimental = { [unowned self] in store.settings.experimental($0) }; v.frame = bounds; v.close = { [unowned self] in closePoint() }
     v.start = { [unowned self] text, items, model, from in Task { await launch(text, items, model, from) } }; point = v; addSubview(v)
     if let web { let l = web.sights.filter { !$0.site.view.isHidden && $0.site.address != nil }; v.pages = l.map { s in let r = convert(s.site.view.bounds, from: s.site.view); return Point.Page(rect: r) { [weak self, weak s] p in guard let self, let s, let (i, at) = await s.site.at(s.site.view.convert(p, from: self)) else { return nil }; return .init(item: i, rect: self.convert(at, from: s.site.view)) } }; Task { [weak v] in for s in l { let f = await s.site.all(); v?.add(f.map { .init(item: $0.0, rect: self.convert($0.1, from: s.site.view)) }) } } }
     v.begin(); if !store.settings.pointed { store.settings.pointed = true; deck.pointed() }
@@ -247,7 +247,7 @@ import NoktoCore
   func closePalette() { guard let p = palette else { return }; palette = nil; p.removeFromSuperview(); focusTerm() }
   func closePoint() { closePalette(); guard let p = point else { return }; point = nil; p.tidy(); p.removeFromSuperview(); focusTerm() }
   private func launch(_ text: String, _ items: [Item], _ model: Model, _ from: NSRect) async {
-    guard let p = project else { return }; var items = items; let sites = browser?.sights ?? []; for (n, i) in items.enumerated() where [.element, .console].contains(i.kind) && i.image == nil { if let s = sites.first(where: { $0.site.address?.absoluteString == i.url }) { items[n] = await s.site.finish(i) } }
+    guard let p = workplace else { return }; var items = items; let sites = browser?.sights ?? []; for (n, i) in items.enumerated() where [.element, .console].contains(i.kind) && i.image == nil { if let s = sites.first(where: { $0.site.address?.absoluteString == i.url }) { items[n] = await s.site.finish(i) } }
     // Pointing at an agent's own version tells that agent. A new one would not have its changes.
     if let u = items.first?.url.flatMap(URL.init(string:)), let c = manager.owner(of: u) { closePoint(); do { if let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; await manager.endTry(c.id); try await manager.redirect(c.id, text, items); say("Sent to the agent that made this version"); open(.agent(c.id)) } catch { say("\(error)", bad: true) }; return }
     do {

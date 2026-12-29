@@ -13,7 +13,7 @@ import NoktoCore
   private var watch: Watch?, minute: Timer?
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; manager = Manager(s); history = History(s.home + "/history.jsonl"); clip = c; always = a
-    manager.changed = { [unowned self] c in shells.forEach { $0.changed(c) }; tray.tick(); save() }; manager.removed = { [unowned self] id in shells.forEach { $0.removed(id) }; tray.tick() }; manager.filesChanged = { [unowned self] in shells.forEach { $0.project?.refresh() } }; manager.limitsChanged = { [unowned self] in limits() }
+    manager.changed = { [unowned self] c in shells.forEach { $0.changed(c) }; tray.tick(); save() }; manager.removed = { [unowned self] id in shells.forEach { $0.removed(id) }; tray.tick() }; manager.filesChanged = { [unowned self] in shells.forEach { $0.beside?.refresh() } }; manager.limitsChanged = { [unowned self] in limits() }
     manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.note = { [unowned self] n in if NSApp.isActive || always { front?.say("\(n.title). \(n.body)") }; notes.add(n) }
     if let r = Bundle.main.resourceURL { manager.bin = r.path + "/bin"; manager.makePage = { Site(mine: false) } }
     watch = Watch(line.limits) { [unowned self] d, at in manager.terminal(d, at: at) }
@@ -216,7 +216,7 @@ import NoktoCore
   private(set) lazy var notes = Notifier(settings: { [unowned self] in store.settings }, away: { [unowned self] in !NSApp.isActive || shells.allSatisfy(\.closed) }, show: { [unowned self] in banner.show($0) })
   #endif
   /// A notification opens its agent, in the window that has its project.
-  func find(_ id: String?) { guard let c = id.flatMap(manager.card), let s = has(c.project) ?? front else { if shells.allSatisfy(\.closed) { reopen() }; return }; show(s); s.find(c.id) }
+  func find(_ id: String?) { guard let c = id.flatMap(manager.card), let s = has(Remote.home(c.project)) ?? front else { if shells.allSatisfy(\.closed) { reopen() }; return }; show(s); s.find(c.id) }
 
   // ---- your phone and Chrome ----
 

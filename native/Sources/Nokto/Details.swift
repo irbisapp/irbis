@@ -362,9 +362,8 @@ final class Details: Pane {
     if case .agent(let id)? = what { let m = manager; return [Button("Send \(n)", .main) { [unowned self] in act { [unowned self] in stopWriting(); try m.sendRemarks(id); decided(id) } }] }
     guard let p = project?.path else { return [] }; let who = visitors(), text = Remark.message(l, code: true), sent = { [weak self] in self?.loose = (p, []); self?.store.save([], p); self?.stopWriting(); self?.layOut() }
     let give = { [weak self] (v: AgentList.Visitor) in guard let self else { return }; if hand(v.id, text) { sent(); toast("Your notes are in \(v.tool). Press Return there to send them.", false) } else { toast("\(v.tool) is not open anymore.", true) } }
-    // Agents of Nokto work on this Mac only, so notes on a server go to an agent you started there, or along with you.
-    let copy = Button("Copy \(n)", who.isEmpty ? .main : .plain) { [unowned self] in NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string); toast("Copied", false) }; if project?.far != nil, who.isEmpty { return [copy] }
-    let new = project?.far != nil ? copy : Button("Start an agent with them", who.isEmpty ? .main : .plain) { [unowned self] in act { [unowned self] in if await begin(text) { sent() } } }; if who.isEmpty { return [Button("Give \(n) to a new agent", .main, go: new.go)] }
+    let copy = Button("Copy \(n)", who.isEmpty ? .main : .plain) { [unowned self] in NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string); toast("Copied", false) }; let able = project?.far == nil || project?.git != nil; if !able, who.isEmpty { return [copy] }
+    let new = !able ? copy : Button("Start an agent with them", who.isEmpty ? .main : .plain) { [unowned self] in act { [unowned self] in if await begin(text) { sent() } } }; if who.isEmpty { return [Button("Give \(n) to a new agent", .main, go: new.go)] }
     if who.count == 1 { return [Button("Send \(n) to \(who[0].tool)", .main) { give(who[0]) }, new] }
     return [Button("Send \(n) to", .main) { [unowned self] in let m = NSMenu(); for v in who { m.addItem(Choose(v.name == v.tool ? v.tool : "\(v.tool), \(v.name)") { give(v) }) }; if let e = NSApp.currentEvent { NSMenu.popUpContextMenu(m, with: e, for: self) } }, new]
   }
@@ -437,10 +436,10 @@ final class Details: Pane {
     case .done:
       if c.kind == .explain { return [Button("Done", .main) { [unowned self] in act { [unowned self] in try await m.toss(id); decided(id) } }, again] }
       if c.conflicts != nil { return [Button("Resolve with an agent", .main) { [unowned self] in act { [unowned self] in let n = try await m.resolve(id); go(.agent(n.id)) } }, again, toss] }
-      return (c.onto != nil && !c.files.isEmpty ? [out(c, .main)] : []) + (c.files.isEmpty ? [] : [Button("Keep", c.onto == nil ? .main : .plain) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty || project?.hosted != true || c.onto != nil ? [] : [out(c)]) + (c.files.isEmpty ? [] : seeing(c)) + [again, toss]
+      return (c.onto != nil && !c.files.isEmpty ? [out(c, .main)] : []) + (c.files.isEmpty ? [] : [Button("Keep", c.onto == nil ? .main : .plain) { [unowned self] in act { [unowned self] in if try await m.keep(id) == nil { toast("Kept. The changes are in your folder, not staged.", false); decided(id) } } }]) + (c.files.isEmpty || Remote.server(c.project) != nil || project?.hosted != true || c.onto != nil ? [] : [out(c)]) + (c.files.isEmpty ? [] : seeing(c)) + [again, toss]
     case .failed: let retry = { (l: Button.Look) in Button("Retry", l) { [unowned self] in act { try await m.retry(id) } } }; let back = (c.failure?.kind == .interrupted || c.failure?.kind == .limit) && c.session != nil
       return (back ? [Button(c.failure?.kind == .limit ? "Continue" : "Resume", .main) { [unowned self] in act { try m.resume(id) } }, retry(.plain)] : [retry(.main)]) + other(c, c.failure?.kind == .limit) + [again, toss]
-    case .kept: return (c.pull != nil ? [out(c)] : c.commit == nil ? [Button("Commit", .main) { [unowned self] in ship(id) }] : []) + [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]
+    case .kept: return (c.pull != nil ? [out(c)] : c.commit == nil && Remote.server(c.project) == nil ? [Button("Commit", .main) { [unowned self] in ship(id) }] : []) + [Button("Undo Keep") { [unowned self] in act { [unowned self] in try await m.undo(id); toast("Undone. Your earlier files are back.", false) } }]
     case .tossed: return (c.pull != nil ? [out(c)] : []) + (c.files.isEmpty && c.kind != .explain ? [] : [Button("Bring back") { [unowned self] in act { try await m.bringBack(id) } }]) }
   }
   /// The pull request it is in, or a new one.
