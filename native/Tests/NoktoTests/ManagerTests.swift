@@ -24,6 +24,12 @@ import XCTest
     XCTAssertTrue(prompts.contains("saw the same error, exit code 1")); XCTAssertTrue(prompts.contains("Full output, if you need more:")); XCTAssertEqual(c.model.name, "Claude Test 1"); XCTAssertEqual(c.usage?.output, 80); m.store.flush(); XCTAssertTrue(m.store.readLog(id).contains { $0.text.contains("Nokto is running again") })
     let r = try await m.keep(id); XCTAssertNil(r); XCTAssertTrue(file("app.js")!.contains("return \"hi\"")); XCTAssertEqual(try Git.text(dir, ["diff", "--cached", "--name-only"]), "", "Keep never stages"); try await m.undo(id); XCTAssertEqual(file("app.js"), Self.buggy["app.js"])
   }
+  func testAToolOfYourOwnServerAsksOnceWhenYouSaySo() async throws {
+    try open(); let id = try await ask("Go [own mcp__mine__shout shout one] [own mcp__mine__shout shout two] [own mcp__mine__whisper whisper]"), c = try await until(id, .needsMe), q = try XCTUnwrap(c.ask)
+    XCTAssertEqual(q.command, "shout one"); XCTAssertEqual(q.own, true); XCTAssertEqual(q.reason, "It wants to use your MCP server mine:"); XCTAssertNotNil(q.risk); m.decide(id, q.id, .always)
+    let end = Date().addingTimeInterval(10); while m.card(id)?.ask?.command != "whisper", Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }; let w = try XCTUnwrap(m.card(id)?.ask); XCTAssertEqual(w.command, "whisper", "a yes is for one tool, not the whole server"); m.decide(id, w.id, .deny)
+    try await until(id, .done); XCTAssertEqual(Disk.read((m.agents[id]?.own.worktree ?? "") + "/own.txt"), "shout one allow\nshout two allow\nwhisper deny\n")
+  }
   func testNotesGoToTheAgentWithTheLineTheyAreAbout() async throws {
     try open(); let id = try await ask("Change it [sub app.js user.name=>1]"); try await until(id, .done); let n = { (t: String) in Remark(path: "app.js", line: 4, text: t, code: "  return 1") }
     try m.remark(id, n("Return the name [sub app.js 1=>user.name]")); m.store.flush(); XCTAssertEqual(m.store.cards().first?.card.remarks?.count, 1, "they are still there after quitting")

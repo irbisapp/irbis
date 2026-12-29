@@ -21,7 +21,8 @@ public struct Item: Codable, Equatable {
 public struct CheckResult: Codable, Equatable { public enum Status: String, Codable { case none, running, passed, failed }; public var status = Status.none, command: String?, exitCode: Int32?, output: String?, failedBefore = false, warnings: [String] = [], note: String?; public init() {} }
 public struct Question: Codable, Equatable { public struct Option: Codable, Equatable { public var label: String, description: String? = nil }; public var question: String, options: [Option] }
 /// Something only you can decide.
-public struct Ask: Codable, Equatable { public enum Kind: String, Codable { case permission, rerun, question, stuck, budget, site }; public var id: String, kind: Kind, command = "", reason: String? = nil, risk: String? = nil, canAlwaysAllow = false, questions: [Question] = []
+public struct Ask: Codable, Equatable { public enum Kind: String, Codable { case permission, rerun, question, stuck, budget, site }; public var id: String, kind: Kind, command = "", reason: String? = nil, risk: String? = nil, canAlwaysAllow = false, questions: [Question] = [], /// Something of your own setup asks, not a command.
+    own: Bool? = nil
   /// Nokto stopped the agent between two steps. Nothing runs until you choose.
   public var paused: Bool { kind == .stuck || kind == .budget } }
 public struct Usage: Codable, Equatable { public var input = 0, output = 0, cost: Double? = nil, context: Int? = nil, window: Int? = nil; public var total: Int { input + output }

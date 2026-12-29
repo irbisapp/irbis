@@ -89,6 +89,16 @@ public enum Policy {
     let v = judge(c, worktree: worktree), key = allowKey(c); guard v.canAlwaysAllow, !key.isEmpty else { return nil }
     let out = commands(c).map(strip).contains { $0.dropFirst().contains { w in let p = pathFlag.replace(w, ""); return p != "/dev/null" && outside(p, worktree) } }; return out ? nil : key
   }
+  private static let readers: Set = ["ls", "pwd", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "cut", "tr", "basename", "dirname", "nl", "stat", "echo", "true"], gitReads: Set = ["status", "log", "diff", "show", "blame", "ls-files", "rev-parse"]
+  /// Only looks at files in the worktree. Short on purpose: what is not plainly harmless is asked. With your own setup Claude Code asks about every command, and nobody wants to be asked about `ls`.
+  public static func reads(_ c: String, worktree: String) -> Bool {
+    guard !c.contains(where: { "$`<>(){}~\\\n\r".contains($0) }), judge(c, worktree: worktree) == Verdict(blocked: false) else { return false }; let all = commands(c); guard !all.isEmpty else { return false }
+    return all.allSatisfy { w in
+      guard let p = w.first, !w.dropFirst().contains(where: { outside(pathFlag.replace($0, ""), worktree) || Secrets.isSecret(path: $0) }) else { return false }; if p != "git" { return readers.contains(p) }
+      // Options before the word can run programs, and so can these after it.
+      return w.count > 1 && gitReads.contains(w[1]) && !w.contains { $0.hasPrefix("--output") || $0.hasPrefix("--ext") || $0.hasPrefix("--textconv") || $0.hasPrefix("-O") }
+    }
+  }
   /// Makes git itself refuse to push, whatever command line gets there.
   public static let noPush = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.nokto-push-blocked://.pushInsteadOf", "GIT_CONFIG_VALUE_0": ""]
 }

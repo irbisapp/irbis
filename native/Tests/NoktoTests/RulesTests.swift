@@ -27,6 +27,19 @@ final class RulesTests: XCTestCase {
   }
   func testOrdinaryOutputIsNotAnError() { XCTAssertEqual(one("$ ls\nREADME.md  src\n$ git log\nFix error handling\nAll tests passed\n200 OK in 5ms\n  ● Welcome back"), []) }
 
+  func testOnlyPlainLookingNeedsNoQuestion() {
+    for c in ["ls", "ls -la src", "cat a.js | head -20", "git status --short", "git diff -- a.js", "grep -rn 'a b' src", "wc -l /w/tree/a.js", "ls && pwd"] { XCTAssertTrue(Policy.reads(c, worktree: "/w/tree"), c) }
+    for c in ["", "ls ..", "cat ~/.zshrc", "cat /etc/passwd", "cat .env", "ls > a", "echo $HOME", "echo `id`", "git push", "git -c a=b diff", "git diff --output=x", "git log --ext-diff", "ls; rm a", "A=1 ls", "xargs ls", "find . -delete", "sort -o a b", "ls\nrm a", "/tmp/ls", "cat a\\", "head -c5 --x=/etc/passwd"] { XCTAssertFalse(Policy.reads(c, worktree: "/w/tree"), c) }
+  }
+  func testYourOwnClaudeSetup() throws {
+    let home = try tempFolder([".claude/CLAUDE.md": "Write short words."]), dir = try tempFolder(["CLAUDE.md": "Use tabs."]); var o = RunOptions(owner: "x", cwd: dir, prompt: "p", model: "m", readOnly: false, resume: nil, folders: [], env: ["HOME": home])
+    let after = { (a: [String], k: String) in a.firstIndex(of: k).map { a[$0 + 1] } }; var a = Claude.arguments(o)
+    XCTAssertEqual(after(a, "--setting-sources"), ""); XCTAssertTrue(a.contains("--strict-mcp-config")); XCTAssertFalse(after(a, "--append-system-prompt")!.contains("short words")); XCTAssertFalse(after(a, "--tools")!.contains("Skill")); XCTAssertNil(after(a, "--settings"))
+    o.personal = true; a = Claude.arguments(o); XCTAssertEqual(after(a, "--setting-sources"), "user", "never the project's own settings"); XCTAssertFalse(a.contains("--strict-mcp-config")); XCTAssertTrue(after(a, "--tools")!.hasSuffix(",Skill")); let s = after(a, "--append-system-prompt")!; XCTAssertTrue(s.contains("short words")); XCTAssertTrue(s.contains("Use tabs."))
+    let g = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(after(a, "--settings")!.utf8)) as? [String: Any]); XCTAssertEqual(g["disableAllHooks"] as? Bool, true); XCTAssertEqual((g["permissions"] as? [String: [String]])?["ask"], ["Bash", "WebFetch", "WebSearch", "mcp__*"])
+    o.readOnly = true; a = Claude.arguments(o); XCTAssertEqual(after(a, "--setting-sources"), "", "one that only reads gets the words, not the programs"); XCTAssertTrue(a.contains("--strict-mcp-config")); XCTAssertTrue(after(a, "--append-system-prompt")!.contains("short words"))
+    XCTAssertEqual(Claude.own("mcp__mine__shout", ["text": "hi"])?.key, "mcp__mine__shout"); XCTAssertEqual(Claude.own("mcp__mine__shout", ["text": "hi"])?.text, #"shout {"text":"hi"}"#); XCTAssertEqual(Claude.own("Skill", ["skill": "hello"])?.key, "skill:hello"); XCTAssertNil(Claude.own("Bash", ["command": "mcp__mine__shout"]))
+  }
   func testPolicyBlocksEveryPush() { for c in ["git push", "git -C /x push origin main", "git -c a=b push", "cd a && git push -f", "sh -c \"git push\"", "bash -lc \"cd x; git push\"", "echo $(git push)", "FOO=1 env git push", "/usr/bin/git push", "echo x | xargs git push", "git -c alias.p=push p", "true; `git push`", "eval 'git push'", "git subtree push -P a o m"] { XCTAssertTrue(Policy.judge(c, worktree: "/w/tree").blocked, c) } }
   func testWhatAllowForThisAgentRemembers() {
     let key = { (c: String) in Policy.repeatable(c, worktree: "/w/tree") }

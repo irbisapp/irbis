@@ -4,11 +4,13 @@ public enum AgentEvent {
   case session(String), model(String), action(String), text(String), log(LogLine.Kind, String)
   /// Totals so far, for this run or for everything the session ever used.
   case usage(Usage, session: Bool)
-  case permission(id: String, command: String, reason: String?), question(id: String, [Question]), done(String), failed(Failure)
+  case permission(id: String, command: String, reason: String?), /// Something of your own setup: a tool of an MCP server, or a skill.
+    own(id: String, key: String, text: String, reason: String), question(id: String, [Question]), done(String), failed(Failure)
   /// What the tool said about your plan, a finished tool call, and the moment between calls when it can be paused.
   case limits([String: Any]), step(Step), boundary
 }
-public struct RunOptions { public var owner: String, cwd: String, prompt: String, model: String, readOnly: Bool, resume: String?, folders: [String], env: [String: String], images: [String] = [] }
+public struct RunOptions { public var owner: String, cwd: String, prompt: String, model: String, readOnly: Bool, resume: String?, folders: [String], env: [String: String], images: [String] = [], /// With your own Claude setup: skills, CLAUDE.md and MCP servers.
+    personal = false }
 public protocol AgentRun: AnyObject {
   func decide(_ id: String, allow: Bool, note: String?)
   func answer(_ id: String, _ answers: [String: String])
@@ -89,6 +91,7 @@ final class Fake: AgentTool {
       case "session": on(.session(s("id"))); case "model": on(.model(s("id"))); case "action": on(.action(s("text"))); case "text": on(.text(s("text"))); case "log": on(.log(LogLine.Kind(rawValue: s("kind")) ?? .info, s("text")))
       case "usage": let u = m["usage"] as? [String: Any] ?? [:]; on(.usage(Usage(input: u["inputTokens"] as? Int ?? 0, output: u["outputTokens"] as? Int ?? 0, context: u["contextTokens"] as? Int, window: u["contextWindow"] as? Int), session: false))
       case "permission": on(.permission(id: s("id"), command: s("command"), reason: nil))
+      case "own": on(.own(id: s("id"), key: s("key"), text: s("text"), reason: s("reason")))
       case "question": on(.question(id: s("id"), (m["questions"] as? [[String: Any]] ?? []).map(Claude.question)))
       case "limits": on(.limits(m["info"] as? [String: Any] ?? [:])); case "boundary": on(.boundary)
       case "step": let x = m["step"] as? [String: Any] ?? [:], k = x["key"] as? String ?? ""; on(.step(Step(kind: x["kind"] as? String == "edit" ? .edit : .command, key: k, label: x["label"] as? String ?? k, failed: x["failed"] as? Bool ?? false)))

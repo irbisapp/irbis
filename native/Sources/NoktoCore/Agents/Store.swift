@@ -8,6 +8,10 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var look = 2
   /// Looks for a newer Nokto every hour.
   public var updates = true
+  /// The Nokto mark in the menu bar.
+  public var tray = true
+  /// Agents on Claude Code get your own skills, CLAUDE.md and MCP servers. Off, because MCP servers are programs of yours.
+  public var personal = false
   /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.
   public var budget = 2_000_000, saver = false, notify = true, muted: [String] = [], windows: [String: Int] = [:]; public init() {}
   /// Dark, as Nokto always was, or Light.

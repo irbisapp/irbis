@@ -126,7 +126,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       let c = a.card; prompt = resume != nil ? message + (moved.map { "\n\nIf you start a dev server, use port \($0) now. The earlier port is taken." } ?? "") : Prompt.build(c, request: message, check: check, browser: sees, asks: asks) + "\n\nEarlier request, already worked on in this folder: \(c.request)" + (c.summary.map { "\nWhat was done so far: \($0)" } ?? "") + (c.files.isEmpty ? "" : "\nFiles changed so far: \(c.files.prefix(40).map(\.path).joined(separator: ", "))")
     }
     for t in a.own.said ?? [message ?? a.card.request] { log(a, .you, t) }; a.own.said = nil; set(a) { $0.action = "Starting" }; guard let tool = Tools.find(a.card.model.tool) else { throw Problem("\(a.card.model.name) is no longer available.") }
-    let out = store.folder(a.card.id) + "/output"; if sees { try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true) }; let o = RunOptions(owner: a.card.id, cwd: cwd, prompt: prompt, model: a.card.requested, readOnly: a.card.kind == .explain, resume: resume, folders: Disk.exists(out) ? [out] : [], env: env, images: a.card.items.compactMap(\.image).filter(Disk.exists))
+    let out = store.folder(a.card.id) + "/output"; if sees { try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true) }; let o = RunOptions(owner: a.card.id, cwd: cwd, prompt: prompt, model: a.card.requested, readOnly: a.card.kind == .explain, resume: resume, folders: Disk.exists(out) ? [out] : [], env: env, images: a.card.items.compactMap(\.image).filter(Disk.exists), personal: store.settings.personal)
     let run = try await background { try tool.start(o) { e in DispatchQueue.main.async { [weak self, weak a] in MainActor.assumeIsolated { if let self, let a, a.token == token { self.handle(a, e, cwd, token) } } } } }
     guard a.token == token, !closing else { try? await background { run.stop() }; return }; a.run = run; for e in early.removeValue(forKey: a.card.id) ?? [] { answerEarly(a, e) }
     if info != nil, a.card.kind != .explain { a.poll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self, weak a] _ in MainActor.assumeIsolated { if let self, let a { self.look(a, token) } } }; a.poll?.tolerance = 0.5 }
@@ -262,6 +262,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       if browser(a), Browse.plain(bareCommand(command, cwd)) { return reply(a, id, true) }
       let v = Policy.judge(command, worktree: a.own.worktree), bare = bareCommand(command, cwd)
       if v.blocked { log(a, .error, "Blocked: \(command)\n\(v.reason ?? "")"); set(a) { let n = "Blocked \(bare.prefix(80))"; if !$0.notices.contains(n) { $0.notices.append(n) } }; return reply(a, id, false, v.reason) }
+      if store.settings.personal, Policy.reads(bare, worktree: a.own.worktree) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
       let key = Policy.repeatable(command, worktree: a.own.worktree); if let key, a.own.allow.contains(key) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
       let own = a.own, proof = a.card.proof
       Task { // the project's own check, and the proven command, need no question when they are harmless
@@ -270,6 +271,9 @@ private func now() -> Double { Date().timeIntervalSince1970 }
         if free { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
         a.asks.append(Ask(id: id, kind: .permission, command: Secrets.redact(command), reason: reason, risk: v.risk, canAlwaysAllow: key != nil)); a.keys[id] = key; show(a)
       }
+    case .own(let id, let key, let text, let reason):
+      if a.own.allow.contains(key) { log(a, .info, "Allowed: \(text)"); return reply(a, id, true) }
+      a.asks.append(Ask(id: id, kind: .permission, command: Secrets.redact(text), reason: reason, risk: key.hasPrefix("mcp__") ? "It runs as you, outside the worktree" : nil, canAlwaysAllow: true, own: true)); a.keys[id] = key; show(a)
     case .question(let id, let q): a.asks.append(Ask(id: id, kind: .question, questions: q)); show(a)
     case .failed(let f): let t = token; a.poll?.invalidate(); Task { try? await take(a, t); guard a.token == t else { return }; log(a, .error, f.message); fail(a, Failure(kind: f.kind, message: f.message, output: f.output.map(Secrets.redact))) }
     case .done(let s): Task { do { try await finish(a, s, cwd, token) } catch is Stale {} catch { if a.token == token { fail(a, Failure(kind: .git, message: "\(error)")) } } }

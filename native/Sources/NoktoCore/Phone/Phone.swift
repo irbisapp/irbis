@@ -174,7 +174,7 @@ import Foundation
   private func place(_ c: Card) -> String { (manager.agents[c.id].map { $0.own.base == nil ? $0.own.project : manager.folder($0) } ?? c.project).replacingOccurrences(of: LoginHome.path + "/", with: "~/") }
   nonisolated private static func model(_ m: Model) -> [String: Any] { ["key": m.key, "name": m.name, "logo": m.maker == .other ? "" : m.maker.rawValue + (m.maker == .deepseek ? ".png" : ".svg"), "via": m.via ?? "", "photos": Tools.photos(m)] }
   /// Why a question is not for the phone. Asked again at every step, never taken from the phone.
-  private func macOnly(_ a: Manager.Agent, _ q: Ask) -> String? { [.permission, .rerun].contains(q.kind) ? Policy.macOnly(q.command, worktree: manager.folder(a)) : q.command.contains("[hidden]") ? "It touches secrets." : nil }
+  private func macOnly(_ a: Manager.Agent, _ q: Ask) -> String? { q.own == true ? "It is part of your own Claude setup." : [.permission, .rerun].contains(q.kind) ? Policy.macOnly(q.command, worktree: manager.folder(a)) : q.command.contains("[hidden]") ? "It touches secrets." : nil }
   private func onMac(_ a: Manager.Agent, _ q: Ask) throws { if let w = macOnly(a, q) { throw No(code: 403, why: "Only on your Mac. " + w, more: ["mac": w]) } }
   nonisolated static func title(_ c: Card) -> String { String((c.request.components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "").prefix(200)) }
   nonisolated static func row(_ c: Card, _ mark: String?) -> [String: Any] {

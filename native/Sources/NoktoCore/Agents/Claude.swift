@@ -6,6 +6,22 @@ final class Claude: AgentTool {
   private static let tools = "Bash,Read,Edit,Write,NotebookEdit,WebFetch,WebSearch,AskUserQuestion,TodoWrite", readTools = "Read,Grep,Glob"
   // Settings files are not loaded, so an allow rule or hook in one cannot get around Nokto's approvals.
   static let common = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--strict-mcp-config", "--permission-prompt-tool", "stdio"]
+  /// With your own setup. What it brings may never answer in your place: hooks are off, because one could say yes, and so are commands inside skills.
+  /// A rule to ask beats every rule to allow, wherever that one stands, so each command, web page and MCP tool still comes to Nokto.
+  static let guarded = #"{"disableAllHooks":true,"disableSkillShellExecution":true,"permissions":{"ask":["Bash","WebFetch","WebSearch","mcp__*"]},"sandbox":{"autoAllowBashIfSandboxed":false}}"#
+  static func arguments(_ o: RunOptions) -> [String] {
+    let mine = o.personal && !o.readOnly, home = (o.env["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? (o.env["HOME"] ?? "/") + "/.claude"), read = { (f: String) in Disk.read(f).map { String($0.prefix(40_000)) } }
+    let memory = ["CLAUDE.md", ".claude/CLAUDE.md"].compactMap { read(o.cwd + "/" + $0) }.joined(separator: "\n\n"), own = o.personal ? read(home + "/CLAUDE.md") ?? "" : ""
+    var a = mine ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--settings", guarded, "--permission-prompt-tool", "stdio"] : common
+    a += ["--tools", o.readOnly ? readTools : tools + (mine ? ",Skill" : ""), "--permission-mode", o.readOnly ? "manual" : "acceptEdits", "--disallowedTools", "Bash(git push *)"]
+    if !o.model.isEmpty, o.model != "default" { a += ["--model", o.model] }; if let r = o.resume { a += ["--resume", r] }; if !o.folders.isEmpty { a += ["--add-dir"] + o.folders }
+    let say = [own.isEmpty ? nil : "The user's own instructions from ~/.claude/CLAUDE.md:\n\n" + own, memory.isEmpty ? nil : "Project instructions from CLAUDE.md:\n\n" + memory].compactMap { $0 }.joined(separator: "\n\n"); return say.isEmpty ? a : a + ["--append-system-prompt", say]
+  }
+  /// Who asks, when it is something of your own setup: what "Allow for this agent" remembers, what you read, and why.
+  static func own(_ tool: String, _ i: [String: Any]) -> (key: String, text: String, reason: String)? {
+    let all = String(shorten(String(decoding: json(i), as: UTF8.self), 1200)); if tool == "Skill" { let n = i["skill"] as? String ?? "", a = i["args"] as? String ?? ""; return ("skill:" + n, n + (a.isEmpty ? "" : " " + shorten(a, 600)), "It wants to use your skill:") }
+    guard tool.hasPrefix("mcp__") else { return nil }; let p = tool.dropFirst(5).components(separatedBy: "__"); return (tool, (p.count > 1 ? p.dropFirst().joined(separator: "__") : tool) + (i.isEmpty ? "" : " " + all), "It wants to use your MCP server \(p[0]):")
+  }
   static let hello: [String: Any] = ["type": "control_request", "request_id": "init", "request": ["subtype": "initialize"]]
   static func question(_ q: [String: Any]) -> Question { Question(question: q["question"] as? String ?? "", options: (q["options"] as? [[String: Any]] ?? []).map { .init(label: $0["label"] as? String ?? "", description: $0["description"] as? String) }) }
 
@@ -34,11 +50,9 @@ final class Claude: AgentTool {
   final class Run: AgentRun {
     private var t: Tracked!, pending: [String: [String: Any]] = [:], seen: [String: (Int, Int)] = [:], calls: [String: Step?] = [:], last = "", model = "", errors = "", over = false; private let cwd: String, on: (AgentEvent) -> Void, lock = NSRecursiveLock()
     init(_ bin: String, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
-      cwd = o.cwd; self.on = on; let memory = ["CLAUDE.md", ".claude/CLAUDE.md"].compactMap { Disk.read(o.cwd + "/" + $0).map { String($0.prefix(40_000)) } }.joined(separator: "\n\n")
-      var a = Claude.common + ["--tools", o.readOnly ? Claude.readTools : Claude.tools, "--permission-mode", o.readOnly ? "manual" : "acceptEdits", "--disallowedTools", "Bash(git push *)"]
-      if !o.model.isEmpty, o.model != "default" { a += ["--model", o.model] }; if let r = o.resume { a += ["--resume", r] }; if !o.folders.isEmpty { a += ["--add-dir"] + o.folders }; if !memory.isEmpty { a += ["--append-system-prompt", "Project instructions from CLAUDE.md:\n\n" + memory] }
+      cwd = o.cwd; self.on = on; var env = o.env; if o.personal { env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1" } // Nokto hands them over itself, so none comes twice.
       let lines = JSONLines({ [weak self] m in self?.locked { $0.got(m) } }, other: { [weak self] l in self?.locked { $0.errors += l + "\n" } })
-      t = try Tracked(bin, a, cwd: o.cwd, env: o.env, owner: o.owner, out: { lines.feed($0) }, err: { [weak self] d in self?.locked { $0.errors += String(decoding: d, as: UTF8.self) } }, exit: { [weak self] c in lines.end(); self?.locked { $0.fail($0.last + "\n" + $0.errors, c) } })
+      t = try Tracked(bin, Claude.arguments(o), cwd: o.cwd, env: env, owner: o.owner, out: { lines.feed($0) }, err: { [weak self] d in self?.locked { $0.errors += String(decoding: d, as: UTF8.self) } }, exit: { [weak self] c in lines.end(); self?.locked { $0.fail($0.last + "\n" + $0.errors, c) } })
       t.send(json(Claude.hello)); t.send(json(["type": "user", "message": ["role": "user", "content": [["type": "text", "text": o.prompt]]]]))
     }
     private func locked(_ f: (Run) -> Void) { lock.lock(); defer { lock.unlock() }; f(self) }
@@ -63,7 +77,7 @@ final class Claude: AgentTool {
       } else if type == "rate_limit_event" { if let i = m["rate_limit_info"] as? [String: Any] { on(.limits(i)) }
       } else if type == "control_request", let r = m["request"] as? [String: Any], r["subtype"] as? String == "can_use_tool", let i = m["request_id"] as? String {
         pending[i] = r; let tool = r["tool_name"] as? String ?? "", input = r["input"] as? [String: Any] ?? [:]
-        if tool == "AskUserQuestion" { on(.question(id: i, (input["questions"] as? [[String: Any]] ?? []).map(Claude.question))) } else { on(.permission(id: i, command: tool == "Bash" ? input["command"] as? String ?? "" : describe(tool, input).1, reason: r["description"] as? String ?? input["description"] as? String)) }
+        if tool == "AskUserQuestion" { on(.question(id: i, (input["questions"] as? [[String: Any]] ?? []).map(Claude.question))) } else if let w = Claude.own(tool, input) { on(.own(id: i, key: w.key, text: w.text, reason: w.reason)) } else { on(.permission(id: i, command: tool == "Bash" ? input["command"] as? String ?? "" : describe(tool, input).1, reason: r["description"] as? String ?? input["description"] as? String)) }
       } else if type == "control_cancel_request" { if let i = m["request_id"] as? String { pending[i] = nil } }
       else if type == "result" {
         // modelUsage and the cost cover the whole session, even after a resume. usage covers only this run.
@@ -90,7 +104,8 @@ final class Claude: AgentTool {
       switch tool {
       case "Bash": return ("Running \(shorten(s("command"), 80))", "$ \(s("command"))"); case "Read": return ("Reading \(f)", "Read \(f)"); case "Edit", "NotebookEdit": return ("Editing \(f)", "Edit \(f)"); case "Write": return ("Writing \(f)", "Write \(f)")
       case "Grep", "Glob": return ("Searching for \(shorten(s("pattern"), 60))", "Search \(s("pattern"))"); case "WebFetch": return ("Reading \(shorten(s("url"), 80))", "Fetch \(s("url"))"); case "WebSearch": return ("Searching the web for \(shorten(s("query"), 60))", "Web search: \(s("query"))")
-      default: return (tool, "\(tool) \(shorten(String(decoding: json(i), as: UTF8.self), 300))") }
+      case "Skill": return ("Using the skill \(s("skill"))", "Skill \(s("skill"))")
+      default: if let w = Claude.own(tool, i) { return ("Using \(shorten(w.text, 60))", "\(tool) \(shorten(String(decoding: json(i), as: UTF8.self), 300))") }; return (tool, "\(tool) \(shorten(String(decoding: json(i), as: UTF8.self), 300))") }
     }
   }
 }
