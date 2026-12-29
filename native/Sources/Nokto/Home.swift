@@ -26,6 +26,9 @@ final class Welcome: Pane {
     rows = recents.prefix(6).map { r in let c = Choice(Shell.called(r.path), Shell.path(r.path), icon: Remote.name(r.path) == nil ? "folder" : "server", news: r.news, calls: r.calls) { [weak self] in self?.open(r.path) }; c.toolTip = r.path; addSubview(c); return c }
     place(); if let at, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(all[min(at, all.count - 1)]) }
   }
+  /// What the tour shows: the tiles, and the line about your agents.
+  var starts: NSRect { tiles.dropFirst().reduce(tiles[0].frame) { $0.union($1.frame) } }
+  var helpers: NSRect? { need == nil ? NSRect(x: (bounds.width - told) / 2 - 10, y: bounds.height - 54, width: told + 20, height: 32) : nil }; private var told: CGFloat { min(Self.wide, T.str(agents.text, T.ui(12), Self.soft).size().width.rounded(.up)) + CGFloat(min(8, agents.logos.count)) * 24 }
   private func place() {
     let w = min(Self.wide, bounds.width - 48), x = ((bounds.width - w) / 2).rounded(), list = (resume == nil ? 0 : 52) + (rows.isEmpty ? 0 : 60 + CGFloat(rows.count) * 40), foot: CGFloat = 96; top = max(16, ((bounds.height - foot - 216 - list) / 2).rounded()); var y = top + 112
     let n = CGFloat(tiles.count), one = ((w - 12 * (n - 1)) / n).rounded(.down); for (i, t) in tiles.enumerated() { t.frame = NSRect(x: x + CGFloat(i) * (one + 12), y: y, width: one, height: 104) }; y += 104; if let r = resume { r.frame = NSRect(x: x + 4, y: y + 12, width: w - 8, height: 40); y += 52 }; y += 28; head = y; y += 28

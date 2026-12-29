@@ -217,6 +217,11 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "bottom": app.shell.details.page.toEnd(); after(60)
     case "menu": say(["text": app.shell.point?.menuLines ?? []]); after(0)
     case "race": let l = s.dropFirst().compactMap { $0 as? String }; if app.shell.point?.race(l) != true { say(["failed": "no race of \(l)"]); return app.quit(nil) }; after(30)
+    case "tour": say(app.shell.tour?.state ?? ["none": true]); after(0)
+    // You were gone for so many seconds, and are back now.
+    case "leave": app.base.leaves(); after(0)
+    case "return": app.base.left = Date().timeIntervalSince1970 - n[0]; app.base.returns(); after(250)
+    case "recap": say(app.shell.recapped?.state ?? ["none": true]); after(0)
     case "race-sheet": say(app.shell.racing?.state ?? ["closed": true]); after(0)
     // The menu of the button is macOS's own, so the driver says which model it would have been.
     case "opine": let end = Date().addingTimeInterval(20); if let m = app.shell.store.tools.flatMap(\.models).first(where: { $0.name == str }) { app.shell.details.opine(m) }; func look() { if let o = self.app.shell.details.c?.opinion, o.state != .working { self.after(200) } else if Date() > end { self.say(["failed": "no opinion of \(str)"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()

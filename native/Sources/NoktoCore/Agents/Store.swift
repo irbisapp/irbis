@@ -6,6 +6,8 @@ struct Private: Codable { var root: String, project: String, worktree: String, b
 public struct Settings: Codable, Equatable { public var see = 50, sidebar = true, detailsWidth = 480.0, beside = false, pointed = false, agents = 4, model: String? = nil, recents: [String] = [], projects: [String] = [], sidebarWidth = 240.0, frame: [Double]? = nil
   /// Which defaults the file has seen. Without it, a `see` that was an earlier default was never your choice, and becomes the new one.
   public var look = 2
+  /// The parts of the tour you have seen. Whoever used Nokto before there was one has seen it all.
+  public var toured: [String] = []
   /// Looks for a newer Nokto every hour.
   public var updates = true
   /// The Nokto mark in the menu bar.
@@ -58,7 +60,7 @@ public final class Store {
   struct Saved: Codable { var card: Card, more: Private }
   public init(_ home: String) { self.home = home; try? FileManager.default.createDirectory(atPath: home + "/cards", withIntermediateDirectories: true); settings = Self.settings(home + "/settings.json"); tools = Self.load(home + "/tools.json") ?? []; limits = Self.load(home + "/limits.json"); reports = Self.load(home + "/reports.json") ?? [:]; Tools.use(settings.added); Theme.own = settings.looks }
   /// Saved values on top of the defaults, so a new setting never loses the old ones.
-  private static func settings(_ f: String) -> Settings { var was = Disk.json(f) ?? [:]; if was["look"] == nil, let s = was["see"] as? Int, [65, 75, 85].contains(s) { was["see"] = nil }; let d = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings()))) as? [String: Any] ?? [:], all = d.merging(was) { $1 }; return (try? JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: all))) ?? Settings() }
+  private static func settings(_ f: String) -> Settings { var was = Disk.json(f) ?? [:]; if was["look"] == nil, let s = was["see"] as? Int, [65, 75, 85].contains(s) { was["see"] = nil }; if was["toured"] == nil, (was["visited"] as? [String: Any])?.isEmpty == false || (was["projects"] as? [Any])?.isEmpty == false { was["toured"] = ["home", "work"] }; let d = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings()))) as? [String: Any] ?? [:], all = d.merging(was) { $1 }; return (try? JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: all))) ?? Settings() }
   private static func load<T: Decodable>(_ f: String) -> T? { FileManager.default.contents(atPath: f).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
   private func write(_ v: some Encodable, _ f: String) { guard let d = try? JSONEncoder().encode(v) else { return }; disk.async { try? FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? d.write(to: URL(fileURLWithPath: f), options: .atomic) } }
   public var settings: Settings { didSet { if settings.looks != oldValue.looks { Theme.own = settings.looks }; if settings.added != oldValue.added { Tools.use(settings.added) }; if settings != oldValue { write(settings, home + "/settings.json") } } }
