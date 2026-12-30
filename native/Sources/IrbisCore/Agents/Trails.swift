@@ -98,8 +98,8 @@ extension Manager {
   private func raise(_ a: Agent) { guard a.card.trail != nil, shows(a.card), let r = root(a.card.id) else { return }; let b = r.budget ?? Budget.size(store.settings), was = a.card.budget ?? 0; if b == 0 || was != 0 && was < b { set(a) { $0.budget = b; $0.near = Budget.step($0.usage?.total ?? 0, b) == .ok ? nil : true } } }
   /// An agent asked something. Unless a rule says no, it goes on with two of the answers at once, each in a copy of its own, and the one that asked rests.
   func split(_ a: Agent, _ ask: String, _ token: Int) async {
-    let id = a.card.id; func open() -> Bool { a.token == token && a.card.ask?.id == ask && !closed }
-    func alone(_ why: String) { guard open() else { return }; if let i = a.asks.firstIndex(where: { $0.id == ask }) { a.asks[i].alone = why }; set(a) { $0.ask?.alone = why }; log(a, .info, "Irbis waits for your answer, because \(why)."); if a.card.trail != nil { rest(a) }; tell(a, .needsMe) }
+    let id = a.card.id, asked = Date().timeIntervalSince1970; func open() -> Bool { a.token == token && a.card.ask?.id == ask && !closed }
+    func alone(_ why: String) { guard open() else { return }; if let i = a.asks.firstIndex(where: { $0.id == ask }) { a.asks[i].alone = why }; set(a) { $0.ask?.alone = why }; self.alone(); log(a, .info, "Irbis waits for your answer, because \(why)."); if a.card.trail != nil { rest(a) }; tell(a, .needsMe) }
     guard let q = a.card.ask?.questions, let first = q.first else { return }; if let why = Crossing.why(q) ?? Crossing.why(request: [a.card.request] + a.card.redirects) ?? crowded(a) { return alone(why) }
     do {
       try await take(a, token); guard open() else { return }; let own = a.own, card = a.card, mine = store.settings.checks[card.project], cwd = folder(a), env = try await environment(a)
@@ -108,7 +108,7 @@ extension Manager {
       var made: [Agent] = []; for o in Crossing.best(first.options) { made.append(try await side(a, o, q, session, base, result, not: made.map(\.card.face))) }
       guard open() else { for m in made { let x = m.card.id, dir = store.folder(x); try? await background { Worktree.dropRefs(own.root, id: x); try FileManager.default.removeItem(atPath: dir) } }; return }
       // From here on nothing waits, so an answer of yours finds either the agent or its ways, never half of them.
-      for m in made { agents[m.card.id] = m }; a.card.fork = Fork(ways: made.map(\.card.id)); rest(a); log(a, .info, "Irbis tries both: \(made.map { $0.card.trail!.name }.joined(separator: ", "))")
+      for m in made { agents[m.card.id] = m }; a.card.fork = Fork(ways: made.map(\.card.id)); began(id, asked); rest(a); log(a, .info, "Irbis tries both: \(made.map { $0.card.trail!.name }.joined(separator: ", "))")
       for m in made { queue(m) }; pump()
     } catch { alone("its copies could not be made") }
   }
@@ -160,13 +160,13 @@ extension Manager {
 
   /// Takes this way. The others stop, and stay until you keep or toss, so you can still change your mind.
   public func pick(_ id: String) {
-    guard let a = agents[id] else { return }; if let f = a.card.fork, a.card.ask == nil, f.picked != id { set(a) { $0.fork?.picked = id }; for w in f.ways { halt(w) } } // back to an answer you wrote yourself
+    guard let a = agents[id] else { return }; if let f = a.card.fork, a.card.ask == nil, f.picked != id { ended(id, .own); set(a) { $0.fork?.picked = id }; for w in f.ways { halt(w) } } // back to an answer you wrote yourself
     choose(a, nil); go(a, all: false)
   }
   func choose(_ w: Agent, _ why: String?) {
     var x = w
     while let t = x.card.trail, let p = agents[t.parent] {
-      let me = x.card.id, others = p.card.fork?.ways.filter { $0 != me } ?? []; set(p) { $0.fork?.picked = me; $0.fork?.state = .ready; $0.fork?.needs = nil; $0.fork?.note = why }
+      let me = x.card.id, others = p.card.fork?.ways.filter { $0 != me } ?? []; if p.card.fork?.picked != me { ended(p.card.id, why == nil ? .one : .irbis) }; set(p) { $0.fork?.picked = me; $0.fork?.state = .ready; $0.fork?.needs = nil; $0.fork?.note = why }
       for o in others { halt(o) }; halt(p.card.id, whole: false); x = p
       // What Irbis settles by itself is this one question. The one before it stays yours.
       if let why { log(p, .info, why); if let t = p.card.trail { weigh(t.parent) }; break }
@@ -193,7 +193,7 @@ extension Manager {
   /// An answer to an agent that rests. One of its ways, or words of your own that it goes on with itself.
   func answered(_ a: Agent, _ q: Ask, _ answers: [String: String]) {
     let id = a.card.id, one = q.questions.count == 1 ? answers[q.questions[0].question] : nil; if let one, let w = a.card.fork?.ways.first(where: { card($0)?.trail?.answer == one }) { return pick(w) }
-    guard let s = a.card.session else { return }; let l = q.questions.compactMap { x in answers[x.question].map { (x.question, $0) } }; for w in a.card.fork?.ways ?? [] { halt(w) }
+    guard let s = a.card.session else { return }; ended(id, q.questions.allSatisfy { x in x.options.contains { $0.label == answers[x.question] } } ? .other : .own); let l = q.questions.compactMap { x in answers[x.question].map { (x.question, $0) } }; for w in a.card.fork?.ways ?? [] { halt(w) }
     set(a) { $0.ask = nil; $0.fork?.picked = id; $0.fork?.state = .ready; $0.fork?.needs = nil; $0.fork?.note = nil }; if a.card.trail != nil { choose(a, nil) }
     a.own.message = l.map { "Your question was: \($0.0)\nMy answer: \($0.1)" }.joined(separator: "\n\n") + "\n\nContinue the task with \(l.count == 1 ? "this answer" : "these answers")."; a.own.said = [l.map(\.1).joined(separator: ", ")]; a.own.resume = s
     Task { await a.parking?.value; guard agents[id] === a, !a.busy, !closed else { return }; queue(a); pump() }

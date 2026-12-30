@@ -62,6 +62,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   public func cards(_ project: String) -> [Card] { (agents.values.map(\.card) + gone.values.map(\.card)).filter { ($0.project == project || Remote.name(project) != nil && Remote.server($0.project) == Remote.name(project)) && shows($0) } }
   /// Tossed cards, kept for 7 days.
   private(set) var gone: [String: Store.Saved] = [:]
+  /// How the questions ended that Irbis tried.
+  var counted: Tally?
   var all: [Card] { agents.values.map(\.card) + gone.values.map(\.card) }
   /// Irbis's own agents of every project, tossed ones too.
   public var every: [Card] { agents.values.map(\.card) + gone.values.map(\.card) }
@@ -469,7 +471,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   /// Stops everything and puts the card away. Its change can come back for 7 days.
   public func toss(_ id: String) async throws { let all = tree(id); try await putAway(id); await leave(id, all) }
   func putAway(_ id: String) async throws {
-    let a = try must(id); endOpinion(id); a.token += 1; let token = a.token, r = a.run, own = a.own, home = Self.home(own, store), dir = store.folder(id); a.run = nil
+    let a = try must(id); if let f = a.card.fork, f.picked == nil { ended(id, a.card.trail == nil && f.state == .ready ? .left : .moot) }; endOpinion(id); a.token += 1; let token = a.token, r = a.run, own = a.own, home = Self.home(own, store), dir = store.folder(id); a.run = nil
     if a.busy { try? await background { r?.stop(); Tracked.stop(owner: id) }; try? await take(a, token) }; settle(a); set(a) { if $0.ask?.parked != true { $0.ask = nil }; $0.action = nil; $0.position = nil; $0.waitsForMemory = nil; $0.conflicts = nil; $0.overlaps = [] }; store.save(a.card, a.own); store.flush()
     try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) }; Worktree.dropRefs(own.root, id: id); if Disk.exists(dir + "/change.patch") { try TossBin(home: (dir as NSString).deletingLastPathComponent).toss(id) } else { try Data(String(now()).utf8).write(to: URL(fileURLWithPath: dir + "/tossed")) } }
     agents[id] = nil; if a.card.startedAt == nil { drop(id) } else { a.card.state = .tossed; a.card.decidedAt = now(); gone[id] = Store.Saved(card: a.card, more: a.own); changed?(a.card); heard?(.changed(a.card)) }; overlaps(a); pump()

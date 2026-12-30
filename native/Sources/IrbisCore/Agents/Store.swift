@@ -73,6 +73,7 @@ public final class Store {
   public var limits: Limits? { didSet { if let l = limits, l != oldValue { write(l, home + "/limits.json") } } }
   /// What the other agents said last about your plan, by tool.
   public var reports: [String: Report] { didSet { if reports != oldValue { write(reports, home + "/reports.json") } } }
+  func tally() -> Tally? { disk.sync {}; return Self.load(home + "/answers.json") }; func save(_ t: Tally) { write(t, home + "/answers.json") }
   public func folder(_ id: String) -> String { home + "/cards/" + id }
   var worktrees: String { home + "/worktrees" }
 

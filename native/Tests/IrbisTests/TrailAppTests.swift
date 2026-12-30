@@ -34,4 +34,8 @@ extension AppTests {
     let o = try run([prompt, ["size", 1200, 900], ["wait", 200], ["cmd", ","], ["wait", 150], ["press", "Agents"], ["settings"], ["press", "Fewer extra tokens"], ["press", "Fewer extra tokens"], ["settings"], ["press", "More extra tokens"], ["settings"], shotUI("settings-trails"), ["choose", "When an agent asks you something", "Off"], ["press", "Smaller budget"], ["settings"]], agent: true, setup: shopSite)
     let v = o.compactMap { ($0["settings"] as? [String: Any])?["extra"] as? Int }; XCTAssertEqual(v, [1_000_000, 250_000, 500_000, 500_000]); XCTAssertEqual((o.last?["settings"] as? [String: Any])?["trails"] as? String, "Off")
   }
+  func testTheNumbersInTheWindow() throws {
+    let o = try run(question + [["forked"], ["agent", "Make"], ["wait", 800], ["key", "return"], ["wait", 300], ["size", 1200, 900], ["cmd", ","], ["wait", 150], ["press", "Agents"], ["wait", 200], shotUI("settings-numbers"), ["settings"]], home: ["plan.json": Self.ways], agent: true, env: ["IRBIS_FAKE_TRAILS": "1"], setup: shopSite)
+    let seen = (o.last?["words"] as? [String] ?? []).joined(separator: "\n"); XCTAssertTrue(seen.contains("You took one of the two 1 of 1 times. Too early to say if it is worth it."), seen); XCTAssertTrue(seen.contains("1 question tried.")); XCTAssertTrue(seen.contains("less than a minute")); XCTAssertTrue(seen.contains("These numbers stay on this Mac."))
+  }
 }
