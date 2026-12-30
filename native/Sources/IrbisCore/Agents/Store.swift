@@ -42,6 +42,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   public var serves: [String: String] = [:], served: [String: [String]] = [:], pages: [String: String] = [:], browserWidth = 640.0
   /// Your phone: off until you turn it on. Up to 0.1.3 this was `phone`, a yes to Tailscale. That is no yes to the relay, so it is not read.
   public var phoneOn = false
+  /// Every agent has a cub, unless you turn that off. Then your own, and the one you used last.
+  public var showsCubs = true, cubs: [Cub] = [], cub: String? = nil
   /// Agents in your terminals may open tabs and projects. A command they want to run there is asked every time.
   public var agentTabs = true
   /// The limits next to the logos in the top bar. Off, because a logo alone is quieter.

@@ -55,6 +55,8 @@ public struct Card: Codable, Equatable {
   public var ended: String? = nil
   /// The race it is in with other models, and what another model said about its change.
   public var race: String? = nil, opinion: Opinion? = nil
+  /// Its cub, as it was when the agent started. Changing the cub later changes nothing about a running agent.
+  public var cub: Cub? = nil
 }
 extension Card {
   /// What a card is called in one or two words, and its color.

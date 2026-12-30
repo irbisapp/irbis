@@ -78,13 +78,13 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       if let l = i.log.map(Secrets.redact) { let f = out + "/output-\(n + 1).txt"; try l.write(toFile: f, atomically: true, encoding: .utf8); i.log = nil; i.tail = Trim.output(l); i.logFile = f }
       if let from = i.image { let f = out + "/pointed-\(UUID().uuidString.prefix(6)).png"; i.image = (try? FileManager.default.moveItem(atPath: from, toPath: f)) == nil ? nil : f }; return i }
   }
-  public func start(project: String, request: String, items: [Item], model: Model, issue: Int? = nil, onto: Onto? = nil, race: String? = nil, budget: Int? = nil) async throws -> Card {
+  public func start(project: String, request: String, items: [Item], model: Model, issue: Int? = nil, onto: Onto? = nil, race: String? = nil, budget: Int? = nil, cub: Cub? = nil) async throws -> Card {
     let kind = onto == nil ? Suggest.kind(request) : .fix, id = String(UInt64.random(in: 1 << 40...UInt64.max), radix: 36), dir = store.folder(id)
     let info = try await background { try RepoInfo.read(project) }; if info == nil, kind != .explain { throw Problem("Agents that edit files need a git repository.") }
     let ready = try await background { try Self.tidy(items, dir) }
     let far = Remote.server(project), work = try await background { try far.map(Remote.work) } ?? store.worktrees; if far != nil, info == nil { throw Problem("Agents on a server need a git repository.") }; if let far, Tools.find(model.tool)?.far != true { throw Problem("\(model.via ?? model.name) cannot work on \(far). Pick a model of Claude Code, Codex or OpenCode.") }
     let s = store.settings, model = s.saver && race == nil && Saver.simple(request, kind) ? Saver.lighter(store.tools.filter(\.signedIn).flatMap(\.models), than: model) ?? model : model
-    let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: work + "/" + id)); a.card.budget = budget ?? Budget.size(s); a.card.race = race; a.card.issue = issue; a.card.onto = onto; agents[id] = a; save(a); pump(); return a.card
+    let a = Agent(Card(id: id, project: project, kind: kind, request: Secrets.redact(request), items: ready, model: model, requested: model.id, createdAt: now()), Private(root: info?.root ?? project, project: project, worktree: work + "/" + id)); a.card.budget = budget ?? Budget.size(s); a.card.race = race; a.card.cub = cub.map { var c = $0.tidy; c.rule = Secrets.redact(c.rule); return c } ?? Cub(cat: freeCat()); a.card.issue = issue; a.card.onto = onto; agents[id] = a; save(a); pump(); return a.card
   }
   func pump() {
     guard !closing else { return }; retry?.invalidate(); retry = nil; let waiting = agents.values.filter { $0.card.state == .queued && !$0.own.paused }.sorted { ($0.own.queued ?? $0.card.createdAt) < ($1.own.queued ?? $1.card.createdAt) }; var held = false
