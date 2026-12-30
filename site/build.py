@@ -18,9 +18,17 @@ github='<svg class="apple github" viewBox="0 0 24 24" fill="currentColor" aria-h
 mark=re.search(r' d="([^"]+)"',open(R+'/brand/mark.svg').read())[1]; mark=f'<svg class="mark" viewBox="20 28 280 226" aria-hidden="true"><path fill="currentColor" d="{mark}"/></svg>'
 # Copies the command. The logo is Homebrew's own file, from brew.sh. The two small pictures are from Lucide, like those of the app.
 brew='<button class="brew" type="button" data-copy="brew install --cask irbisapp/tap/irbis"><span class="hide">Copy the Homebrew command: </span><img src="logos/homebrew.svg" alt="" width="16" height="24"><code>brew install --cask <span>irbisapp/tap/irbis</span></code><svg viewBox="0 0 24 24" aria-hidden="true"><g><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g><g><path d="M20 6 9 17l-5-5"/></g></svg><span class="hide" role="status"></span></button>'
-p=p.replace('{{word}}',word).replace('{{brew}}',brew).replace('{{mark}}',mark).replace('{{apple}}',apple).replace('{{github}}',github).replace('{{first}}','\n'.join(item(*x) for x in FIRST)).replace('{{rest}}','\n'.join(item(i,n) for i,n in sorted(NAMES.items(),key=lambda x:x[1].lower()))).replace('{{count}}',str(len(FIRST)+len(NAMES)))
-def film(m):
-  n,alt=m[1],m[2]; return f'<video muted playsinline loop preload="none" poster="films/{n}.jpg" data-src="films/{n}.mp4" aria-label="{alt}" width="1600" height="1070"></video>'
-p=re.sub(r'\{\{film (\S+) "([^"]+)"\}\}',film,p)
-p=re.sub(r'\{\{still (\S+) "([^"]+)"\}\}',r'<img src="films/\1.jpg" alt="\2" width="1920" height="1285" loading="lazy">',p)
-p=re.sub(r'\{\{phone (\S+) "([^"]+)"\}\}',lambda m: film(m).replace('width="1600" height="1070"','width="804" height="1624"'),p); open(H+'/index.html','w').write(p); print(len(p),len(FIRST)+len(NAMES))
+
+import app as A
+own=lambda f:re.sub(r'\s(width|height|class|id)="[^"]*"','',(s:=re.sub(r'<title>.*?</title>|<!--.*?-->|<\?xml.*?\?>','',open(f'{L}/{f}').read(),flags=re.S))[s.index('<svg'):].split('>',1)[0])+' aria-hidden="true">'+s[s.index('<svg'):].split('>',1)[1].strip()
+A.LOGO.update(word=word.replace('role="img" aria-label="Irbis"','class="lw" aria-hidden="true"'),mark=mark,claude=own('claude.svg').replace('<svg','<svg class="cl"',1),gpt=svg('codex-acp'),gemini=svg('gemini').replace('id="','id="m-').replace('url(#','url(#m-').replace('href="#','href="#m-'))
+def tabs(l,k): return ''.join(f'<button role="tab" id="{k}t{n}" aria-controls="{k}p{n}" aria-selected="{"true" if n==0 else "false"}"{"" if n==0 else " tabindex=-1"}><b>{t[0]}</b>{f"<span>{t[1]}</span>" if k=="b" else ""}<i></i></button>' for n,t in enumerate(l))
+def panes(l,k): return ''.join(f'<div class="play" role="tabpanel" id="{k}p{n}" aria-labelledby="{k}t{n}" data-len="{t[1] if k=="a" else 4200}"{"" if n==0 else " hidden"}>{t[2]()}</div>' for n,t in enumerate(l))
+ALL=sorted(FIRST+list(NAMES.items()),key=lambda x:x[1].lower())
+put={'word':word,'brew':brew,'mark':mark,'apple':apple,'github':github,'first':'\n'.join(item(*x) for x in FIRST),'all':'\n'.join(item(*x) for x in ALL).replace('id="','id="z-').replace('url(#','url(#z-').replace('href="#','href="#z-'),'count':str(len(ALL)),
+ 'hero-tabs':tabs(A.SCENES,'a')+f'<button class="hush" type="button" aria-label="Pause">{A.i("pause","a")}{A.i("play","b")}</button>','hero':panes(A.SCENES,'a'),'point-tabs':tabs(A.POINT,'b'),'point':panes(A.POINT,'b'),'phone':A.phone(),
+ 'art-proof':'<div class="mini">'+A.proof()+f'<div class="cm g1">{A.i("check")}<code>node --test</code><span>Check passed</span></div></div>','art-diff':'<div class="mini">'+A.diff('src/stats.js',1,1,A.FIX)+'</div>','art-ask':'<div class="mini"><p class="tx">It wants to run this:</p><pre>npm install left-pad</pre><div class="fx">'+A.bt('Allow once','Allow for this agent','Deny')+'</div></div>',
+ 'cards':''.join(f'<article data-point><div class="art">{f()}</div><h3>{t}</h3><p>{d}</p></article>' for t,d,f in A.CARDS)}
+for k,v in put.items(): p=p.replace('{{'+k+'}}',v)
+assert '{{' not in p, p[p.index('{{'):][:80]
+open(H+'/index.html','w').write(p); print(len(p),len(ALL))
