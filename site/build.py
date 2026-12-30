@@ -22,12 +22,12 @@ icon=lambda n,c='':re.sub(r'\s(width|height|class)="[^"]*"','',(x:=open(f'{H}/ic
 
 # The recordings. Each has a still in full size, and three files: AV1, HEVC for Safari, and H.264 for the rest. `look` says which part a narrow screen shows, from what second on.
 FILMS={
- 'point':('Point and fix','A failing test is pointed at, an agent fixes it, and the same test passes','0:22,7:0,10.2:100,22.4:22'),
- 'race':('Race','Three models fix the same error side by side, and one fix is kept','0:22,7.6:0,11.5:100,13.4:50,27:22'),
- 'page':('Your web page','A button on a page is pointed at and gets a new look','0:100,9.8:0,11.8:100'),
+ 'point':('Point and fix','A failing test is pointed at, an agent fixes it, and the same test passes','0:22,7:0,10.2:100,21.6:45'),
+ 'race':('Race','Three models fix the same error side by side, and one fix is kept','0:22,7.6:0,11.5:100,13.4:20,18.5:76,22.5:20,25.4:45'),
+ 'page':('Your web page','A button on a page is pointed at and gets a new look','0:100,9.8:0,11.8:100,34:52'),
  'many':('Many at once','Five agents work on five tasks, and one asks before it installs a package','0:0,18.2:100,20.6:0,21.4:100'),
  'make':('Make your own','A cub gets a face, a name, a model and instructions, and starts to work','0:40,17:0,24.5:100'),
- 'terminal':('Terminal','Splits, tabs, the command palette and search','0:0,7.2:100,11:40'),
+ 'terminal':('Terminal','Splits, tabs, the command palette and search','0:0,3.4:100,7.9:24,9.8:49,14.5:30'),
  'phone':('Phone','A command is allowed and a fix is kept on an iPhone, with Face ID',''),
 }
 def film(n,up='',more=''):
