@@ -72,9 +72,9 @@ import XCTest
     func auth(_ host: String, _ flags: UInt8 = 0x1D) -> Data { Data(SHA256.hash(data: Data(host.utf8))) + [flags, 0, 0, 0, 0] }
     func client(_ type: String, _ c: String, _ origin: String) -> Data { Data(#"{"type":"\#(type)","challenge":"\#(c)","origin":"\#(origin)","crossOrigin":false}"#.utf8) }
     func sign(_ c: String, _ host: String, origin: String? = nil, type: String = "webauthn.get", flags: UInt8 = 0x1D) -> [String: Any] { let a = auth(host, flags), d = client(type, c, origin ?? "https://" + host), s = try! key.signature(for: a + Data(SHA256.hash(data: d))); return ["challenge": c, "signed": ["id": id, "client": d.url64, "auth": a.url64, "sig": s.derRepresentation.url64]] } }
-  private func face(_ c: String) async throws -> Face {
-    let f = Face(), r = try await ask("/api/passkey", once(), cookie: c); XCTAssertEqual(r.code, 200, r.why); let ch = try XCTUnwrap(r.o["challenge"] as? String)
-    let d = try await ask("/api/passkey/done", ["challenge": ch, "id": f.id, "spki": f.key.publicKey.derRepresentation.url64, "client": f.client("webauthn.create", ch, origin).url64, "auth": f.auth(host).url64], cookie: c); XCTAssertEqual(d.code, 200, d.why); return f
+  private func face(_ c: String, at o: String? = nil) async throws -> Face {
+    let f = Face(), r = try await ask("/api/passkey", once(), cookie: c); XCTAssertEqual(r.code, 200, r.why); let ch = try XCTUnwrap(r.o["challenge"] as? String), h = o ?? host; XCTAssertEqual(r.o["host"] as? String, h)
+    let d = try await ask("/api/passkey/done", ["challenge": ch, "id": f.id, "spki": f.key.publicKey.derRepresentation.url64, "client": f.client("webauthn.create", ch, "https://" + h).url64, "auth": f.auth(h).url64], cookie: c); XCTAssertEqual(d.code, 200, d.why); return f
   }
   private func agent(_ r: String) async throws -> String { try await m.start(project: dir, request: r, items: [], model: Model(tool: "fake", id: "claude-test-1", name: "Claude Test 1")).id }
   private func state(_ id: String, _ s: Card.State, line: UInt = #line) async throws { try await until("\(s) but \(String(describing: m.card(id)?.state)) \(m.card(id)?.failure?.message ?? "")", line: line) { m.card(id)?.state == s } }
@@ -91,7 +91,22 @@ import XCTest
     let d = try tempFolder(["settings.json": #"{"phone":true,"phoneAgreed":true,"phonePort":8443,"phoneWay":"tailscale","fontSize":17}"#, "phone/phones.json": #"{"devices":[{"id":"a","name":"iPhone","hash":"00ff","pairedAt":1,"seenAt":1,"ok":true,"number":12,"mute":[]}]}"#]), s = Store(d); XCTAssertEqual(s.settings.fontSize, 17, "the rest is kept"); XCTAssertFalse(s.settings.phoneOn)
     let m = Manager(s), p = Phone(m, version: "9.9", relay: "ws://127.0.0.1:9 http://x"); p.start(); XCTAssertEqual(p.phase, .off); XCTAssertEqual(p.devices, []); m.shutdown()
   }
-  func testTheRelayIsIrbissOwn() { XCTAssertEqual(Phone.live, Relay.Place(socket: "wss://phone.noktoterm.xyz", origin: "https://phone.noktoterm.xyz")) }
+  func testTheRelayIsIrbissOwn() throws {
+    XCTAssertEqual(Phone.live, Relay.Place(socket: "wss://phone.onirbis.xyz", origin: "https://phone.onirbis.xyz")); XCTAssertEqual(Phone.first, "https://phone.noktoterm.xyz")
+    // The server has to answer at both, or phones that were connected before are cut off.
+    let u = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(), t = try String(contentsOf: u.appendingPathComponent("relay/wrangler.jsonc"), encoding: .utf8)
+    for h in ["phone.onirbis.xyz", "phone.noktoterm.xyz"] { XCTAssertTrue(t.contains(#"{ "pattern": "\#(h)", "custom_domain": true }"#), h) }; XCTAssertTrue(t.contains(#""ORIGIN": "\#(Phone.live.origin) \#(Phone.first)""#))
+  }
+  /// A phone from 0.11 was connected at the old address. Its Face ID only works there, so nothing about it may move.
+  func testAPhoneFromTheOldAddressStaysThere() async throws {
+    try await open(); let c = try await pair(), new = try await pair(), file = home + "/data/phone/phones.json", old = "phone.noktoterm.xyz"; XCTAssertEqual(p.devices.map(\.page), [origin, origin])
+    p.quit(); var o = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: Any]), l = try XCTUnwrap(o["devices"] as? [[String: Any]]); XCTAssertNotNil(l[0].removeValue(forKey: "page")); o["devices"] = l; try JSONSerialization.data(withJSONObject: o).write(to: URL(fileURLWithPath: file))
+    p = Phone(m, version: "9.9", relay: "ws://127.0.0.1:\(post.port) \(origin)"); p.now = { [unowned self] in clock }; p.post = { [unowned self] r in sent.append(r); return 201 }; p.turnOn(); try await until { self.p.phase == .on }; XCTAssertEqual(p.devices.map(\.page), [nil, origin])
+    let f = try await face(c, at: old), g = try await face(new), id = try await agent("Do it [ask npm install a]"); try await state(id, .needsMe); let seal = { (c: String) async throws -> [String: Any] in try await self.ask("/api/ask", self.once(["do": "allow", "card": id, "ask": self.mark(id)]), cookie: c).o }
+    var s = try await seal(new); XCTAssertEqual(s["host"] as? String, host); var r = try await ask("/api/do", g.sign(try XCTUnwrap(s["challenge"] as? String), old), cookie: new); XCTAssertEqual(r.code, 403, "a new phone is not at the old address")
+    s = try await seal(c); XCTAssertEqual(s["host"] as? String, old); r = try await ask("/api/do", f.sign(try XCTUnwrap(s["challenge"] as? String), host), cookie: c); XCTAssertEqual(r.code, 403, "and the old one is not at the new")
+    s = try await seal(c); r = try await ask("/api/do", f.sign(try XCTUnwrap(s["challenge"] as? String), old), cookie: c); XCTAssertEqual(r.code, 200, r.why); try await state(id, .done)
+  }
 
   // ---- who may ask ----
 

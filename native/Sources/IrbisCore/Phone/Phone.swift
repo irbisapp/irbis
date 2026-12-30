@@ -4,7 +4,8 @@ import Foundation
 /// Your phone, as a second screen for your agents. Both sides connect out to Irbis's relay, which cannot read what it passes on. This Mac opens no port, and off means no connection at all.
 @MainActor public final class Phone {
   public enum Phase: Equatable { case off, starting, on, failed(String) }
-  public struct Device: Codable, Equatable { public var id: String, name: String, hash: String, pairedAt: Double, seenAt: Double, ok = false, number: Int, mute: [String] = []; var key: Passkey.Key? = nil, push: Push.Place? = nil
+  public struct Device: Codable, Equatable { public var id: String, name: String, hash: String, pairedAt: Double, seenAt: Double, ok = false, number: Int, mute: [String] = []; var key: Passkey.Key? = nil, push: Push.Place? = nil, /// The address it was connected at. Up to 0.11 there was only `first`, and nobody wrote it down.
+      page: String? = nil
     public var face: Bool { key != nil }; public var told: Bool { push != nil } }
   private struct Saved: Codable { var devices: [Device] = [], vapid: Data? = nil, relay: Relay.Keys? = nil }
 
@@ -15,7 +16,10 @@ import Foundation
   var now: () -> Date = Date.init, post: (URLRequest) async throws -> Int = Phone.post
   private var saved: Saved, relay: Relay?, turn = 0, retry: DispatchWorkItem?, wait = 2.0
   /// The relay everyone uses. Only tests take another one: its socket and the address of its page, with a space between.
-  static let live = Relay.Place(socket: "wss://phone.noktoterm.xyz", origin: "https://phone.noktoterm.xyz")
+  static let live = Relay.Place(socket: "wss://phone.onirbis.xyz", origin: "https://phone.onirbis.xyz")
+  /// The address before that. It leads to the same relay. Face ID belongs to the address it was set up at, so a phone stays at its own.
+  static let first = "https://phone.noktoterm.xyz"
+  private func home(_ d: Device) -> Relay.Place { Relay.Place(socket: place.socket, origin: d.page ?? Self.first) }
   public init(_ m: Manager, version v: String, relay p: String? = nil) {
     manager = m; store = m.store; version = v; place = p.map { let l = $0.components(separatedBy: " "); return Relay.Place(socket: l[0], origin: l.last!) } ?? Self.live; saved = Saved(); if let d = FileManager.default.contents(atPath: file), let s = try? JSONDecoder().decode(Saved.self, from: d) { saved = s }
     // Known by its key. Phones that were paired over Tailscale, up to 0.1.3, had none and cannot come back.
@@ -100,7 +104,7 @@ import Foundation
   }
   private func join(_ r: Http.Request) throws -> Http.Reply {
     let agent = r.headers["user-agent"] ?? "", key = Self.mine(r.peer); for d in saved.devices where d.hash == key { remove(d.id) }
-    guard saved.devices.count < 10 else { throw No(code: 409, why: "Ten phones are paired. Remove one on your Mac first.") }; let d = Device(id: Data.random(9).url64, name: agent.contains("iPad") ? "iPad" : agent.contains("iPhone") ? "iPhone" : agent.contains("Android") ? "Android phone" : "Phone", hash: key, pairedAt: now().timeIntervalSince1970, seenAt: now().timeIntervalSince1970, number: Int.random(in: 10...99))
+    guard saved.devices.count < 10 else { throw No(code: 409, why: "Ten phones are paired. Remove one on your Mac first.") }; let d = Device(id: Data.random(9).url64, name: agent.contains("iPad") ? "iPad" : agent.contains("iPhone") ? "iPhone" : agent.contains("Android") ? "Android phone" : "Phone", hash: key, pairedAt: now().timeIntervalSince1970, seenAt: now().timeIntervalSince1970, number: Int.random(in: 10...99), page: place.origin)
     saved.devices.removeAll { !$0.ok && now().timeIntervalSince1970 - $0.pairedAt > 600 }; saved.devices.append(d); save(); changed(); knocked(d); return ok(["number": d.number])
   }
 
@@ -239,7 +243,7 @@ import Foundation
   private struct Sealed { var deed: Deed, device: String, until: Date }; private var sealed: [String: Sealed] = [:], used: [String: Date] = [:]
   public static let sealLasts = 300.0
   private func seal(_ d: Deed, _ device: Device) -> [String: Any] {
-    sealed = sealed.filter { $0.value.until > now() }; if sealed.count > 50 { sealed = [:] }; let c = Data.random(32).url64, u = now().addingTimeInterval(Self.sealLasts); sealed[c] = Sealed(deed: d, device: device.id, until: u); return ["challenge": c, "key": device.key?.id ?? "", "ends": Self.sealLasts, "host": place.host]
+    sealed = sealed.filter { $0.value.until > now() }; if sealed.count > 50 { sealed = [:] }; let c = Data.random(32).url64, u = now().addingTimeInterval(Self.sealLasts); sealed[c] = Sealed(deed: d, device: device.id, until: u); return ["challenge": c, "key": device.key?.id ?? "", "ends": Self.sealLasts, "host": home(device).host]
   }
 
   private func open(_ c: String, _ device: Device) throws -> Deed { guard let s = sealed.removeValue(forKey: c), s.device == device.id else { throw No(code: 410, why: "This was already used, or it ran out. Nothing was done.") }; guard s.until > now() else { throw No(code: 410, why: "This ran out. Nothing was done.") }; return s.deed }
@@ -271,7 +275,7 @@ import Foundation
         let t = s("text").trimmingCharacters(in: .whitespacesAndNewlines), pics = b["photos"] as? [String] ?? []; guard !t.isEmpty, t.count <= 20_000 else { throw No(code: 400, why: "Say what you want first.") }; guard pics.isEmpty || Tools.photos(x) else { throw No(code: 409, why: "\(x.name) cannot look at photos.") }; _ = try items(pics, d.id, use: false); return ok(seal(.start(p, x, t, pics), d))
       default: throw No(code: 400, why: "Irbis did not understand that.") }
     case "/api/do":
-      let deed = try open(s("challenge"), d); guard let k = d.key, let c = Data(url64: s("challenge")), let g = b["signed"] as? [String: String], let id = g["id"], let cl = g["client"], let au = g["auth"], let sg = g["sig"], Passkey.check(.init(id: id, client: cl, auth: au, sig: sg), k, challenge: c, origin: place.origin, host: place.host) else { throw No(code: 403, why: "Face ID did not match. Nothing was done.") }
+      let deed = try open(s("challenge"), d); guard let k = d.key, let c = Data(url64: s("challenge")), let g = b["signed"] as? [String: String], let id = g["id"], let cl = g["client"], let au = g["auth"], let sg = g["sig"], Passkey.check(.init(id: id, client: cl, auth: au, sig: sg), k, challenge: c, origin: home(d).origin, host: home(d).host) else { throw No(code: 403, why: "Face ID did not match. Nothing was done.") }
       switch deed {
       case .allow(let id, let ask): let (a, q) = try waits(id, ask); try onMac(a, q); mine[ask] = true; m.decide(id, q.id, .once); return ok()
       case .keep(let id, let v): guard let c = m.card(id), stamp(c) == v else { throw No(code: 409, why: "The result changed since you looked. Nothing was kept.") }; if let w = Policy.macOnly(c.files) { throw No(code: 403, why: "Only on your Mac. " + w, more: ["mac": w]) }; if let f = try await m.keep(id) { throw No(code: 409, why: "Nothing was changed. These files moved on since the agent started: " + f.joined(separator: ", "), more: ["conflicts": f]) }; return ok()
@@ -281,7 +285,7 @@ import Foundation
       // A phone gets one passkey. For another it has to be paired again, so a stolen login cannot add its own.
       try once(b, d); guard d.key == nil else { throw No(code: 409, why: "Face ID is already set up.") }; return ok(seal(.passkey, d).merging(["user": Data(Self.hash(d.id).utf8).prefix(32).url64]) { a, _ in a })
     case "/api/passkey/done":
-      guard case .passkey = try open(s("challenge"), d), d.key == nil, let c = Data(url64: s("challenge")), let k = Passkey.made(id: s("id"), spki: s("spki"), client: s("client"), auth: s("auth"), challenge: c, origin: place.origin, host: place.host) else { throw No(code: 403, why: "The passkey could not be checked. Try again.") }; change(d.id) { $0.key = k }; refresh(d.id); return ok()
+      guard case .passkey = try open(s("challenge"), d), d.key == nil, let c = Data(url64: s("challenge")), let k = Passkey.made(id: s("id"), spki: s("spki"), client: s("client"), auth: s("auth"), challenge: c, origin: home(d).origin, host: home(d).host) else { throw No(code: 403, why: "The passkey could not be checked. Try again.") }; change(d.id) { $0.key = k }; refresh(d.id); return ok()
     case "/api/act":
       try once(b, d)
       switch s("do") {
@@ -334,7 +338,7 @@ import Foundation
   static func payload(_ kind: String, _ card: String, _ origin: String) -> Data { let (t, b) = words[kind]!; return (try? JSONSerialization.data(withJSONObject: ["web_push": 8030, "notification": ["title": t, "body": b, "navigate": origin + "/#a=" + card, "tag": card]] as [String: Any], options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data() }
   private func news(_ c: Card, _ a: Manager.Attention) {
     let kind: String; switch a { case .needsMe, .stuck, .ways: kind = "needs"; case .done, .raced: kind = "ready"; case .failed: kind = "failed"; case .budget: return }
-    for d in saved.devices where d.ok && !d.mute.contains(kind) { guard let p = d.push, Push.fine(p), let u = URL(string: p.endpoint), let sealed = try? Push.seal(Self.payload(kind, c.id, place.origin), p), let t = try? token(u) else { continue }
+    for d in saved.devices where d.ok && !d.mute.contains(kind) { guard let p = d.push, Push.fine(p), let u = URL(string: p.endpoint), let sealed = try? Push.seal(Self.payload(kind, c.id, home(d).origin), p), let t = try? token(u) else { continue }
       var r = URLRequest(url: u); r.httpMethod = "POST"; r.httpBody = sealed; for (k, v) in ["TTL": "3600", "Urgency": "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "Topic": Self.short(c.id), "Authorization": "vapid t=\(t), k=\(vapid.publicKey.x963Representation.url64)"] { r.setValue(v, forHTTPHeaderField: k) }
       Task { [post] in if let n = try? await post(r), n == 404 || n == 410 { self.change(d.id) { if $0.push == p { $0.push = nil } } } } }
   }

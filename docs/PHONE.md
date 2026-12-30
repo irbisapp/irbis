@@ -23,7 +23,7 @@ What to know:
 
 ## The relay
 
-A small server at `phone.noktoterm.xyz` passes locked messages between your Mac and your phone. Its code is in [`relay/`](../relay), and it runs on Cloudflare.
+A small server at `phone.onirbis.xyz` passes locked messages between your Mac and your phone. Its code is in [`relay/`](../relay), and it runs on Cloudflare.
 
 Messages are locked on one side and opened on the other with the [Noise protocol](https://noiseprotocol.org) (`Noise_IK_25519_AESGCM_SHA256`), with Apple's CryptoKit on the Mac and the browser's own cryptography on the phone. The Mac's key is in the code you scan, after the `#`, which browsers never send to a server. A repeated, old, missing or changed message ends the connection.
 

@@ -11,8 +11,8 @@ export default {
   async fetch(q, env) {
     const u = new URL(q.url), m = ROOM.exec(u.pathname); if (!m) return no(404, 'Not found.')
     if (q.method !== 'GET' || (q.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return no(426, 'Not for browsers.')
-    // Only the page from this very address may knock as a phone, and no page at all may knock as a Mac.
-    const o = q.headers.get('Origin'); if (m[1] === 'phone' ? o !== env.ORIGIN : o !== null) return no(403, 'Another website asked.')
+    // Only the page from one of our own addresses may knock as a phone, and no page at all may knock as a Mac.
+    const o = q.headers.get('Origin'); if (m[1] === 'phone' ? !env.ORIGIN.split(' ').includes(o) : o !== null) return no(403, 'Another website asked.')
     if (!(await env.KNOCKS.limit({ key: q.headers.get('CF-Connecting-IP') || 'local' })).success) return no(429, 'Too many tries.')
     return env.ROOMS.get(env.ROOMS.idFromName(m[2])).fetch(q)
   }
