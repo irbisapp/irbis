@@ -6,7 +6,7 @@ final class TrailSheet: Pane {
   private struct Leaf { var card: Card, rect: NSRect }
   let id: String; private let manager: Manager
   private var leaves: [Leaf] = [], box = NSRect.zero, words: [(NSAttributedString, NSRect)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], shots: [(NSImage, NSRect)] = [], tiles: [(NSRect, Bool)] = [], wells: [NSRect] = []
-  private var buttons: [Button] = [], faces: [String: CubView] = [:], paws: [CAShapeLayer] = [], loaded: [String: (Date, NSImage)] = [:], at: String?, full = false, walked = false, waiting = false, line: NSRect?, timer: Timer?
+  private var buttons: [Button] = [], faces: [String: CubView] = [:], paws: [CAShapeLayer] = [], loaded: [String: (Date, NSImage)] = [:], at: String?, full = false, every = false, walked = false, waiting = false, line: NSRect?, timer: Timer?
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Later") { [weak self] in self?.close() }; private let own = Field("Your own answer", label: "Your own answer"); private var typing = false
   var close: () -> Void = {}, take: (String) -> Void = { _ in }, open: (String) -> Void = { _ in }, answer: (String) -> Void = { _ in }, show: ([String]) -> Void = { _ in }
   init(_ i: String, _ m: Manager) {
@@ -30,8 +30,9 @@ final class TrailSheet: Pane {
   private func picture(_ f: String?) -> NSImage? {
     guard let f, let d = (try? FileManager.default.attributesOfItem(atPath: f))?[.modificationDate] as? Date else { return nil }; if let l = loaded[f], l.0 == d { return l.1 }; guard let i = NSImage(contentsOfFile: f), i.size.width > 0 else { return nil }; loaded[f] = (d, i); return i
   }
-  /// The ways worth looking at: the end of every trail.
-  private func ends(_ id: String) -> [Card] { manager.ways(id).flatMap { w -> [Card] in w.fork != nil && w.fork?.picked != w.id ? ends(w.id) : [w] } }
+  /// The ways worth looking at: the end of every trail. What was settled on the way stays out until you ask for it.
+  private func ends(_ up: String) -> [Card] { ends(up, every) }
+  private func ends(_ up: String, _ all: Bool) -> [Card] { manager.ways(up).flatMap { w -> [Card] in if up != id, !all, let p = manager.card(up)?.fork?.picked, p != up, p != w.id { return [] }; return w.fork != nil && w.fork?.picked != w.id ? ends(w.id, all) : [w] } }
 
   func build() {
     guard let root = manager.card(id), root.fork != nil, bounds.width > 0 else { return }; let cards = ends(id); guard !cards.isEmpty else { return }; let shown = manager.face(id)?.id, had = buttons.firstIndex { window?.firstResponder === $0 }
@@ -55,7 +56,7 @@ final class TrailSheet: Pane {
     for (i, c) in cards.enumerated() { let r = NSRect(x: (box.midX - all / 2 + CGFloat(i) * (one + gap)).rounded(), y: top, width: one, height: low - top); leaves = i == 0 ? [] : leaves; leaves.append(Leaf(card: c, rect: r)); leaf(c, r, cubs, shown == c.id) }
     // An answer that led to a question of its own stands halfway.
     var from: [String: NSPoint] = [id: NSPoint(x: start.x, y: start.y + (cubs ? 30 : 0))]
-    for w in manager.ways(id) { let mine = leaves.filter { $0.card.trail?.parent == w.id }; guard !mine.isEmpty else { continue }; let m = NSPoint(x: (mine.first!.rect.minX + mine.last!.rect.maxX) / 2, y: start.y + 58), name = T.str(w.trail?.name ?? "", T.ui(13, medium: true), T.text), ask = T.str(w.ask?.questions.first?.question ?? mine[0].card.trail?.question ?? "", T.ui(12), T.dim), tw = min(mine.last!.rect.maxX - mine.first!.rect.minX - 50, max(T.size(name, 900).width, T.size(ask, 900).width) + 2), bx = m.x - (tw + (cubs ? 42 : 0)) / 2
+    for w in manager.ways(id) { let mine = leaves.filter { $0.card.trail?.parent == w.id }; guard !mine.isEmpty else { continue }; let m = NSPoint(x: (mine.first!.rect.minX + mine.last!.rect.maxX) / 2, y: start.y + 58), name = T.str(w.trail?.name ?? "", T.ui(13, medium: true), T.text), ask = T.str(w.fork?.note ?? w.ask?.questions.first?.question ?? mine[0].card.trail?.question ?? "", T.ui(12), T.dim), tw = min(mine.last!.rect.maxX - mine.first!.rect.minX - 50, max(T.size(name, 900).width, T.size(ask, 900).width) + 2), bx = m.x - (tw + (cubs ? 42 : 0)) / 2
       if cubs { face(w, 32, bx, m.y - 16) }; words.append((name, NSRect(x: bx + (cubs ? 42 : 0), y: m.y - 20, width: tw, height: 20))); words.append((ask, NSRect(x: bx + (cubs ? 42 : 0), y: m.y, width: tw, height: 18))); walk(from[id]!, NSPoint(x: m.x, y: m.y - 24), w, on: mine.contains { $0.card.id == at }); from[w.id] = NSPoint(x: m.x, y: m.y + 20) }
     for l in leaves { walk(from[l.card.trail?.parent ?? id] ?? from[id]!, NSPoint(x: l.rect.midX, y: l.rect.minY - 8), l.card, on: l.card.id == at) }
   }
@@ -119,6 +120,7 @@ final class TrailSheet: Pane {
     func add(_ b: Button) { let s = b.wanted; b.frame = NSRect(x: right - s.width, y: y - 2, width: s.width, height: 28); b.enabled = !waiting; addSubview(b); buttons.append(b); right -= s.width + 4 }
     if !full {
       let blind = cards.filter { $0.state == .done && $0.picture == nil }; if !blind.isEmpty, let k = blind.lazy.compactMap({ self.manager.canTry($0) }).first { let b = Button(blind.count == 1 ? "Show its page" : "Show their pages") { [unowned self] in show(blind.map(\.id)) }; b.toolTip = "Runs \(k) in \(blind.count == 1 ? "its copy" : "each copy"). For the next questions of this project Irbis then does it by itself."; add(b) }
+      let whole = ends(id, true).count; if every || whole > cards.count { add(Button(every ? "Show fewer" : "Show all \(whole)") { [unowned self] in every.toggle(); build() }) }
       if root.ask != nil { add(Button("Your own answer") { [unowned self] in write() }); if one { for o in manager.untried(id).prefix(2).reversed() { let b = Button(o) { [unowned self] in answer(o) }; b.toolTip = "Not tried yet. The agent goes on with this answer."; add(b) } } }
     }
     let t = T.str(full ? "←  →  the others     space  back" : "←  →  look     return  take it     space  full size" + (root.ask != nil ? "     T  your own answer" : "") + "     esc  later", T.ui(12), T.quiet); if L + T.size(t, 2000).width < right { words.append((t, NSRect(x: L, y: y + 2, width: right - L, height: 18))) }

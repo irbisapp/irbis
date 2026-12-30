@@ -25,7 +25,9 @@ extension AppTests {
   }
   func testAQuestionInAQuestionInTheWindow() throws {
     let plan = #"{"easier to scan":"[question How should the list look?|Cards|Table]","this answer: Cards":"[write a.txt x] [question How should the boxes be sorted?|By name|By price]","this answer: Table":"[write b.txt x] [sleep 2500]","this answer: By name":"[write c.txt x]","this answer: By price":"[sub index.html <li>Kettle</li>=>]"}"#
-    let o = try run(question + [["count", 1], ["wait", 1300], ["agent", "Make"], ["wait", 500], ["trails"], shotUI("trails-working"), ["key", "escape"], ["forked"], ["agent", "Make"], ["wait", 1200], ["trails"], shotUI("trails-deep")], home: ["plan.json": plan], agent: true, env: ["IRBIS_FAKE_TRAILS": "1"], setup: shopSite)
+    let o = try run(question + [["count", 1], ["wait", 1300], ["agent", "Make"], ["wait", 500], ["trails"], shotUI("trails-working"), ["key", "escape"], ["forked"], ["agent", "Make"], ["wait", 1200], ["trails"], shotUI("trails-deep"), ["press", "Show all 3"], ["trails"], ["key", "right"], ["key", "return"], ["wait", 400], ["press", "Change my mind"], ["wait", 200], ["trails"]], home: ["plan.json": plan], agent: true, env: ["IRBIS_FAKE_TRAILS": "1"], setup: shopSite)
     let w = (o[1]["words"] as! [String]).joined(separator: "\n"); XCTAssertTrue(w.contains("Table"), w); XCTAssertTrue(w.contains("By name"), w)
+    // "By price" broke the test, so Irbis went on with "By name". It is still there when you want it.
+    let r = (o[1]["words"] as! [String]).joined(separator: "\n"); XCTAssertTrue(r.contains("“By price” did not pass, so Irbis went on with “By name”."), r); XCTAssertFalse(r.contains("Did not pass"), r); let all = (o[2]["words"] as! [String]).joined(separator: "\n"); XCTAssertTrue(all.contains("Did not pass"), all); XCTAssertEqual(o[3]["at"] as? String, "By price", "and you can still take it")
   }
 }
