@@ -4,24 +4,24 @@ import IrbisCore
 @MainActor final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
   /// The shared part, and the window you used last.
   private(set) var base: Base!; private var windows: [NSWindow] = []; var shell: Shell! { base?.front }; var window: NSWindow! { shell?.window }; var view: TermView! { shell?.term }
-  #if NOKTO_DRIVER
-  private var script: Script?; static let driven = ProcessInfo.processInfo.environment["NOKTO_SCRIPT"]
+  #if IRBIS_DRIVER
+  private var script: Script?; static let driven = ProcessInfo.processInfo.environment["IRBIS_SCRIPT"]
   #else
   static let driven: String? = nil
   #endif
   func applicationDidFinishLaunching(_ n: Notification) {
     Glyphs.register(); let env = ProcessInfo.processInfo.environment, file = Self.driven, home = env["HOME"] ?? NSHomeDirectory()
-    let data = home + "/Library/Application Support/dev.rithik.nokto.native"; if env["NOKTO_DATA"] == nil { bring(home + "/Library/Application Support/" + Move.oldApp, data) }
+    let support = home + "/Library/Application Support/", data = support + Move.folder, was = support + Move.before; if env["IRBIS_DATA"] == nil { rename(was, data); bring(support + Move.oldApp, data) }
     // Scripted runs use their own clipboard, so yours is never touched.
-    let store = Store(env["NOKTO_DATA"] ?? data); Shell.wear(store.settings.light); Shortcuts.apply(store.settings.keys); T.logos = store.home + "/logos"; base = Base(store, clip: file == nil ? .general : NSPasteboard(name: .init("irbis-script-\(getpid())")), always: file != nil)
-    base.make = { [unowned self] in make($0) }; base.gone = { [unowned self] s in windows.removeAll { $0.contentView === s } }; let one = make(store.settings.frame), path = env["NOKTO_PROJECT"].flatMap { $0.isEmpty ? nil : $0 } ?? asked, back = base.start(path)
+    let store = Store(env["IRBIS_DATA"] ?? data); Shell.wear(store.settings.light); Shortcuts.apply(store.settings.keys); T.logos = store.home + "/logos"; base = Base(store, clip: file == nil ? .general : NSPasteboard(name: .init("irbis-script-\(getpid())")), always: file != nil)
+    base.make = { [unowned self] in make($0) }; base.gone = { [unowned self] s in windows.removeAll { $0.contentView === s } }; let one = make(store.settings.frame), path = env["IRBIS_PROJECT"].flatMap { $0.isEmpty ? nil : $0 } ?? asked, back = base.start(path)
     one.boot(path ?? (!back && store.settings.opens == "Last project" ? store.settings.projects.first : nil)); if !back { base.show(one) }; if file == nil { NSApp.activate() }; base.boot()
-    #if NOKTO_DRIVER
-    if let f = env["NOKTO_FEED"] { base.startUpdates(Updater(feed: f)) }
+    #if IRBIS_DRIVER
+    if let f = env["IRBIS_FEED"] { base.startUpdates(Updater(feed: f)) }
     #else
-    if env["NOKTO_DATA"] == nil { base.startUpdates(Updater()) }
+    if env["IRBIS_DATA"] == nil { base.startUpdates(Updater()) }
     #endif
-    #if NOKTO_DRIVER
+    #if IRBIS_DRIVER
     if let file { script = Script(file, self); script!.next() }
     #endif
   }
@@ -62,7 +62,11 @@ import IrbisCore
     guard let u = urls.last(where: \.isFileURL) else { return }; var d: ObjCBool = false; guard FileManager.default.fileExists(atPath: u.path, isDirectory: &d) else { return }; let p = d.boolValue ? u.path : u.deletingLastPathComponent().path
     guard let shell else { asked = p; return }; shell.closePoint(); if shell.here?.path != realpath(p, nil).map({ r in defer { free(r) }; return String(cString: r) }) { shell.open(p) }; base.show(shell)
   }
-  /// The app's earlier name was Cue. Its data must not move while it still runs.
+  /// The data folder had the earlier name Nokto.
+  private func rename(_ old: String, _ new: String) {
+    while true { do { try Move.rename(old, new); return } catch { if Self.driven != nil { return }; let a = NSAlert(); a.messageText = "Your data could not be moved"; a.informativeText = "\(error)\nIt is still where it was."; a.addButton(withTitle: "Try Again"); a.addButton(withTitle: "Quit"); if a.runModal() == .alertSecondButtonReturn { exit(0) } } }
+  }
+  /// Before that the app was called Cue. Its data must not move while it still runs.
   private func bring(_ old: String, _ new: String) {
     func ask(_ t: String, _ m: String) { let a = NSAlert(); a.messageText = t; a.informativeText = m; a.addButton(withTitle: "Try Again"); a.addButton(withTitle: "Quit"); if a.runModal() == .alertSecondButtonReturn { exit(0) } }
     while Self.driven == nil, Move.needed(old, new), !NSRunningApplication.runningApplications(withBundleIdentifier: Move.oldApp).isEmpty { ask("Quit Cue first", "Cue is now Irbis. Your settings and agents move over once Cue is closed.") }
@@ -117,12 +121,12 @@ import IrbisCore
 // Chrome starts this for the Irbis extension, and names the extension that asks.
 if CommandLine.arguments.count > 1, CommandLine.arguments[1].hasPrefix("chrome-extension://") {
   let e = ProcessInfo.processInfo.environment; guard CommandLine.arguments[1] == Link.origin else { exit(1) }
-  exit(Link.host(home: e["NOKTO_DATA"] ?? (e["HOME"] ?? NSHomeDirectory()) + "/Library/Application Support/dev.rithik.nokto.native", app: App.driven == nil ? Bundle.main.bundlePath : nil))
+  exit(Link.host(home: e["IRBIS_DATA"] ?? Move.data((e["HOME"] ?? NSHomeDirectory()) + "/Library/Application Support"), app: App.driven == nil ? Bundle.main.bundlePath : nil))
 }
 // `irbis browser …` from an agent. It never gets as far as a window.
 if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "browser" { exit(Hub.client(Array(CommandLine.arguments.dropFirst(2)))) }
 // `irbis tab …` and the like, from an agent in a terminal.
-if CommandLine.arguments.count > 1, Order.verbs.contains(CommandLine.arguments[1]), App.driven == nil || ProcessInfo.processInfo.environment["NOKTO_TERMINAL"] != nil { exit(Hub.client(Array(CommandLine.arguments.dropFirst()), terminal: true)) }
+if CommandLine.arguments.count > 1, Order.verbs.contains(CommandLine.arguments[1]), App.driven == nil || ProcessInfo.processInfo.environment["IRBIS_TERMINAL"] != nil { exit(Hub.client(Array(CommandLine.arguments.dropFirst()), terminal: true)) }
 // After a crash macOS would otherwise stop the launch to ask about reopening windows.
 UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
 signal(SIGTERM, SIG_IGN); let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main); term.setEventHandler { MainActor.assumeIsolated { if let b = delegate.base { b.stay = b.stay ?? (b.store.settings.quits != "Stop" && !b.going.isEmpty) }; delegate.quit(nil) } }; term.resume()

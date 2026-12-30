@@ -31,6 +31,12 @@ public struct StatusLine {
     try JSONSerialization.data(withJSONObject: before.map { ["command": $0] } ?? [:]).write(to: URL(fileURLWithPath: note), options: .atomic)
     try Self.script(before).write(toFile: step, atomically: true, encoding: .utf8); try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: step); try save(new, want)
   }
+  /// The data folder got a new name, so Claude Code is told where the step is now. Anything else in there stays as it is.
+  public func follow(_ data: String) throws {
+    let was = Self.quote(data + "/status/status-line.sh"); guard Disk.exists(step), let (text, all) = try? read(), var o = all["statusLine"] as? [String: Any], o["command"] as? String == was, let s = Self.member("statusLine", text, Self.start(text)), let m = Self.member("command", text, s.value.lowerBound) else { return }
+    var want = all, new = text; new.replaceSubrange(m.value, with: Self.string(command)); o["command"] = command; want["statusLine"] = o; try save(new, want)
+  }
+  func mentions(_ s: String) -> Bool { FileManager.default.contents(atPath: settings).map { String(decoding: $0, as: UTF8.self).replacingOccurrences(of: "\\/", with: "/").contains(s) } ?? false }
   /// Puts back the status line you had. One you set up since then is yours and stays.
   public func disconnect() throws {
     guard on else { return }; let (text, all) = try read(); var want = all, new = text; guard let s = Self.member("statusLine", text, Self.start(text)), let b = FileManager.default.contents(atPath: note).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) else { throw Refused(description: "Irbis could not find the status line you had before.") }
@@ -55,7 +61,7 @@ public struct StatusLine {
     l=$(printf '%s' "$in" | tr -d '\n' | sed -n 's/.*"rate_limits"[[:space:]]*:[[:space:]]*\({[^{}]*\({[^{}]*}[^{}]*\)*}\).*/\1/p')
     [ -n "$l" ] && printf '%s' "$l" > "$f.$$" && mv -f "$f.$$" "$f"
 
-    """# + (before.map { "exec /bin/sh -c \(quote($0)) <<NOKTO_INPUT\n$in\nNOKTO_INPUT\n" } ?? "exit 0\n")
+    """# + (before.map { "exec /bin/sh -c \(quote($0)) <<IRBIS_INPUT\n$in\nIRBIS_INPUT\n" } ?? "exit 0\n")
   }
 
   // ---- a small JSON reader, so the rest of the file keeps its order and spacing ----

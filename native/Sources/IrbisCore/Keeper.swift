@@ -18,17 +18,19 @@ public final class Keeper {
   deinit { close(fd) }
   /// Where the sockets of this folder are. A socket has room for 103 letters, so for a very long folder they lie in a private one under /tmp.
   static func doors(_ room: String) -> String? {
-    if room.utf8.count < 88 { return room }; let base = "/tmp/nokto-keep-\(getuid())", d = base + "/" + SHA256.hash(data: Data(room.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
+    if room.utf8.count < 88 { return room }; let base = "/tmp/\(room.contains("/" + Move.before + "/") ? "nokto" : "irbis")-keep-\(getuid())", d = base + "/" + SHA256.hash(data: Data(room.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
     for p in [base, d] { mkdir(p, 0o700); guard Self.ours(p) else { return nil } }; return d
   }
   /// A real folder of this user that nobody else can look into.
   public static func ours(_ p: String) -> Bool { var s = stat(); return lstat(p, &s) == 0 && s.st_mode & S_IFMT == S_IFDIR && s.st_uid == getuid() && s.st_mode & 0o077 == 0 }
   private static func door(_ room: String) -> String? { try? FileManager.default.createDirectory(atPath: room, withIntermediateDirectories: true); chmod(room, 0o700); return doors(room).map { $0 + "/" + String(UInt32.random(in: 0...UInt32.max), radix: 36) } }
   /// Whether terminals wait here.
-  public static func waits(_ room: String) -> Bool { doors(room).map { d in ((try? FileManager.default.contentsOfDirectory(atPath: d)) ?? []).contains { !$0.hasSuffix(".wait") } } ?? false }
+  public static func waits(_ room: String) -> Bool { all(room).contains { d in ((try? FileManager.default.contentsOfDirectory(atPath: d)) ?? []).contains { !$0.hasSuffix(".wait") } } }
+  /// Also the private one from when the data folder had its earlier name, because its name was made from that.
+  private static func all(_ room: String) -> [String] { let up = (room as NSString).deletingLastPathComponent as NSString, was = up.deletingLastPathComponent + "/" + Move.before + "/keep"; return (doors(room).map { [$0] } ?? []) + (up.lastPathComponent == Move.folder && was.utf8.count >= 88 ? doors(was).map { [$0] } ?? [] : []) }
   /// Ends everything that waits here, when nobody wants it back.
   public static func finish(_ room: String) { for p in places(room) { if let c = Hub.reach(p) { _ = nk_head_write(c, CChar(NK_END), "", 0, -1); close(c) } else if errno == ECONNREFUSED { unlink(p) } } }
-  private static func places(_ room: String) -> [String] { guard let d = doors(room) else { return [] }; return ((try? FileManager.default.contentsOfDirectory(atPath: d)) ?? []).sorted().compactMap { n in let p = d + "/" + n; guard n.hasSuffix(".wait") else { return p }; if let c = Hub.reach(p) { close(c) } else if errno == ECONNREFUSED { unlink(p) }; return nil } }
+  private static func places(_ room: String) -> [String] { all(room).flatMap { d in ((try? FileManager.default.contentsOfDirectory(atPath: d)) ?? []).sorted().compactMap { n in let p = d + "/" + n; guard n.hasSuffix(".wait") else { return p }; if let c = Hub.reach(p) { close(c) } else if errno == ECONNREFUSED { unlink(p) }; return nil } } }
   private func send(_ k: Int, _ id: String, _ d: Data = Data(), _ with: Int32 = -1) { if nk_head_write(fd, CChar(k), id, UInt32(d.count), with) != 0 { _ = d.withUnsafeBytes { nk_all_write(fd, $0.baseAddress, $0.count) } } }
 
   public func add(_ id: String, _ terminal: Int32, _ note: Data) { let mine = fcntl(terminal, F_DUPFD_CLOEXEC, 0); guard mine >= 0 else { return }; q.async { [self] in send(NK_ADD, id, note, mine); close(mine) } }

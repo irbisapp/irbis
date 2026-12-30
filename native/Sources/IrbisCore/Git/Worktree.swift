@@ -4,12 +4,13 @@ import Foundation
 public struct LeftOut: Equatable, Codable { public enum Why: String, Codable { case secret, large, nestedRepo }; public var path: String, why: Why; public init(path: String, why: Why) { self.path = path; self.why = why } }
 public struct FileChange: Equatable, Codable { public enum Status: String, Codable { case added, modified, deleted, renamed }; public var path: String, oldPath: String?, status: Status, additions: Int, deletions: Int, binary: Bool }
 
-/// Every agent works in its own copy. Making one reads the project and adds objects and refs under refs/nokto/, nothing else.
+/// Every agent works in its own copy. Making one reads the project and adds objects and refs under refs/irbis/, nothing else.
 public enum Worktree {
   /// Never copied, even when a project forgot to ignore them.
   private static let generated = Rx(#"(^|/)(node_modules|\.venv|venv|__pycache__|\.pytest_cache|\.next|\.turbo)/"#)
   private static let who = ["GIT_AUTHOR_NAME": "Irbis", "GIT_AUTHOR_EMAIL": "irbis@localhost", "GIT_COMMITTER_NAME": "Irbis", "GIT_COMMITTER_EMAIL": "irbis@localhost"]
-  static func ref(_ id: String, _ what: String) -> String { "refs/nokto/\(id)/\(what)" }
+  /// It only keeps git from tidying the work away. Agents from before 0.12 have theirs under refs/nokto/ until you decided.
+  static func ref(_ id: String, _ what: String) -> String { "refs/irbis/\(id)/\(what)" }
 
   /// A place for a temporary index, on the machine of the project.
   static func scratch(_ dir: String) throws -> String { if let f = Remote.split(dir) { return try Remote.scratch(f.server) }; let t = NSTemporaryDirectory() + "irbis-index-" + UUID().uuidString; try FileManager.default.createDirectory(atPath: t, withIntermediateDirectories: true); return t }
@@ -79,7 +80,7 @@ public enum Worktree {
     if fm.fileExists(atPath: root) { _ = try? Git.raw(root, ["worktree", "remove", "--force", "--force", dir]) }
     if fm.fileExists(atPath: dir) { try fm.removeItem(atPath: dir) }; if fm.fileExists(atPath: root) { _ = try? Git.raw(root, ["worktree", "prune"]) }
   }
-  public static func dropRefs(_ root: String, id: String) { guard Remote.split(root) != nil || FileManager.default.fileExists(atPath: root) else { return }; for w in ["base", "result", "onto"] { _ = try? Git.raw(root, ["update-ref", "-d", ref(id, w)]) } }
+  public static func dropRefs(_ root: String, id: String) { guard Remote.split(root) != nil || FileManager.default.fileExists(atPath: root) else { return }; guard !id.isEmpty, let l = try? Git.text(root, ["for-each-ref", "--format=delete %(refname)", "refs/irbis/\(id)", "refs/nokto/\(id)"]), !l.isEmpty else { return }; _ = try? Git.raw(root, ["update-ref", "--stdin"], input: Data((l + "\n").utf8)) }
 }
 
 /// Copies node_modules with APFS copy-on-write: no network and almost no disk.

@@ -28,7 +28,7 @@ public final class Project {
   public func move(to folder: String) { guard far != nil, !folder.isEmpty, folder != asked else { return }; asked = folder; refresh() }
   deinit { if let stream { FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream) } }
 
-  private static let quiet = Rx(#"/node_modules/|/\.git/(objects|logs|refs/nokto|worktrees)(/|$)|\.lock$"#)
+  private static let quiet = Rx(#"/node_modules/|/\.git/(objects|logs|refs/(irbis|nokto)|worktrees)(/|$)|\.lock$"#)
   private func watch() {
     var c = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
     let f: FSEventStreamCallback = { _, me, n, paths, _, _ in let p = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []; if p.contains(where: { !Project.quiet.test($0) }) { Unmanaged<Project>.fromOpaque(me!).takeUnretainedValue().refresh() } }

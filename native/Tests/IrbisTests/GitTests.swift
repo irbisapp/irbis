@@ -36,7 +36,7 @@ class GitCase: XCTestCase {
   /// Everything that must not move when an agent starts.
   func mark(_ d: String) -> [String: String] {
     var o = files(d); o["#head"] = read(d, ".git/HEAD"); o["#index"] = FileManager.default.contents(atPath: d + "/.git/index").map { SHA256.hash(data: $0).description } ?? "none"
-    o["#refs"] = g(d, "for-each-ref").split(separator: "\n").filter { !$0.contains("refs/nokto/") }.joined(separator: "\n"); o["#stash"] = g(d, "stash", "list"); return o
+    o["#refs"] = g(d, "for-each-ref").split(separator: "\n").filter { !$0.contains("refs/irbis/") }.joined(separator: "\n"); o["#stash"] = g(d, "stash", "list"); return o
   }
   struct Agent { var root, home, wt, id, base: String; var leftOut: [LeftOut] }
   func start(_ r: String, _ id: String = "x1") throws -> Agent { let home = tmp(), s = try Worktree.snapshot(r, id: id), wt = home + "/" + id; try Worktree.add(r, dir: wt, commit: s.base); return Agent(root: r, home: home, wt: wt, id: id, base: s.base, leftOut: s.leftOut) }
@@ -82,7 +82,7 @@ final class GitTests: GitCase {
   }
   func testTossRemovesOnlyItsOwnWorktree() throws {
     let r = repo(), a = try start(r, "one"), b = try start(r, "two"), before = mark(r); _ = try finish(a); _ = try finish(b); try Worktree.remove(r, dir: a.wt, home: a.home); Worktree.dropRefs(r, id: "one"); XCTAssertFalse(exists(a.wt)); XCTAssertTrue(exists(b.wt + "/a.txt"))
-    XCTAssertEqual(g(r, "for-each-ref", "--format=%(refname)", "refs/nokto"), "refs/nokto/two/base\nrefs/nokto/two/result\n"); XCTAssertEqual(mark(r), before)
+    XCTAssertEqual(g(r, "for-each-ref", "--format=%(refname)", "refs/irbis"), "refs/irbis/two/base\nrefs/irbis/two/result\n"); XCTAssertEqual(mark(r), before)
   }
   /// Only asks the rule. Nothing is removed here.
   func testOnlyIrbissOwnWorktreesMayEverBeRemoved() {

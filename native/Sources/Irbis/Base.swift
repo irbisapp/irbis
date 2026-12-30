@@ -52,7 +52,7 @@ import IrbisCore
   /// When you stopped looking, what waited for you then, and what was said about pull requests since.
   var left: Double?, before = Set<String>(), heard: [(String, Note)] = []
   /// Whether the tour comes by itself. Never in a test that did not ask for it.
-  let guides = App.driven == nil || ProcessInfo.processInfo.environment["NOKTO_TOUR"] == "1"
+  let guides = App.driven == nil || ProcessInfo.processInfo.environment["IRBIS_TOUR"] == "1"
   private func watchYou() {
     let app = NotificationCenter.default, mac = NSWorkspace.shared.notificationCenter, lock = DistributedNotificationCenter.default(), go = { [weak self] (_: Notification) in MainActor.assumeIsolated { self?.leaves() } as Void }, back = { [weak self] (_: Notification) in MainActor.assumeIsolated { if NSApp.isActive { self?.returns() } } as Void }
     app.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main, using: go); app.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main, using: back)
@@ -91,7 +91,7 @@ import IrbisCore
   private var back: [String] = [], restored = false
   /// Agents of Irbis's own go on where they were stopped.
   private func cards() { let l = back; back = []; for id in l { guard let c = manager.card(id) else { continue }; if c.state == .queued { manager.unpause(id) } else if c.state == .failed, c.failure?.kind == .interrupted { try? manager.resume(id) } } }
-  func boot() { let g = guide; DispatchQueue.global(qos: .utility).async { g.renew() }; if !always { watchYou() }; quick.listen(); tray.tick(); Task { await manager.restore(); restored = true; if store.settings.phoneOn { phone.start() }; shells.forEach { $0.refill() }; tray.tick(); findTools(); cards() } }
+  func boot() { let g = guide, l = line, h = store.home; DispatchQueue.global(qos: .utility).async { g.renew(); Move.tidy(h, l) }; if !always { watchYou() }; quick.listen(); tray.tick(); Task { await manager.restore(); restored = true; if store.settings.phoneOn { phone.start() }; shells.forEach { $0.refill() }; tray.tick(); findTools(); cards() } }
   func quit() {
     store.note(now(ending)); quiet = true; link.stop(); phone.quit(); let k = keeps ? helper() : nil; for s in shells { s.end(k) }; quick.end(k); if let k { k.leave() } else { keeper?.end(); if Keeper.waits(room) { Keeper.finish(room) } }; leaveRest() }
 
@@ -112,7 +112,7 @@ import IrbisCore
   }
   /// Starts the helper a second after the first terminal, so that opening Irbis does not wait for it.
   private func call() { guard keeper == nil else { return }; let r = room; DispatchQueue.global(qos: .utility).async { let k = Self.made(r); DispatchQueue.main.async { [weak self] in guard let self, keeper == nil else { k?.end(); return }; keeper = k; if k != nil { tell() } } } }
-  nonisolated private static func made(_ room: String) -> Keeper? { (Bundle.main.executableURL?.deletingLastPathComponent().path).flatMap { Keeper(program: $0 + "/nokto-keep", room: room) } }
+  nonisolated private static func made(_ room: String) -> Keeper? { (Bundle.main.executableURL?.deletingLastPathComponent().path).flatMap { Keeper(program: $0 + "/irbis-keep", room: room) } }
   /// The helper, now. Nil when macOS does not let it start.
   @discardableResult private func helper() -> Keeper? { if keeper == nil { keeper = Self.made(room) }; if keeper != nil { tell() }; return keeper }
   private func tell() { for d in shells.map(\.deck) + [quick.deck].compactMap({ $0 }) { for (id, v) in d.terms where !held.contains(id) { hold(id, v.session) } } }
@@ -145,7 +145,7 @@ import IrbisCore
   func limits() { shells.forEach { $0.bar.meter.tick(); $0.panel?.build() } }
   /// Claude's limits come with its answers. The other tools are asked.
   static func claude(_ id: String) -> Bool {
-    #if NOKTO_DRIVER
+    #if IRBIS_DRIVER
     if id == "fake" { return true }
     #endif
     return id == "claude"
@@ -163,8 +163,8 @@ import IrbisCore
   func look(_ id: String, after s: Double = 60) {
     guard Report.can(id), store.tools.contains(where: { $0.id == id && $0.signedIn }), !looking.contains(id), Date().timeIntervalSince1970 - (store.reports[id]?.at ?? 0) > s else { return }; looking.insert(id); silent.remove(id)
     DispatchQueue.global(qos: .userInitiated).async {
-      #if NOKTO_DRIVER
-      let r = ProcessInfo.processInfo.environment["NOKTO_REPORTS"].flatMap { FileManager.default.contents(atPath: "\($0)/\(Guest.logo(id)).json") }.flatMap { try? JSONDecoder().decode(Report.self, from: $0) } // Never your real account.
+      #if IRBIS_DRIVER
+      let r = ProcessInfo.processInfo.environment["IRBIS_REPORTS"].flatMap { FileManager.default.contents(atPath: "\($0)/\(Guest.logo(id)).json") }.flatMap { try? JSONDecoder().decode(Report.self, from: $0) } // Never your real account.
       #else
       let r = Report.ask(id)
       #endif
@@ -182,14 +182,14 @@ import IrbisCore
 
   /// The test driver never touches the real one.
   private(set) lazy var claudeHome: String = {
-    #if NOKTO_DRIVER
+    #if IRBIS_DRIVER
     store.home + "/claude"
     #else
     ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude"
     #endif
   }()
   var copilotHome: String {
-    #if NOKTO_DRIVER
+    #if IRBIS_DRIVER
     store.home + "/copilot"
     #else
     NSHomeDirectory() + "/.copilot"
@@ -197,7 +197,7 @@ import IrbisCore
   }
   /// Where the agents' own tools keep your conversations with them.
   var homes: Talks.Homes {
-    #if NOKTO_DRIVER
+    #if IRBIS_DRIVER
     .init(claude: claudeHome, codex: store.home + "/codex", copilot: copilotHome, opencode: store.home + "/opencode.db")
     #else
     let e = ProcessInfo.processInfo.environment, h = NSHomeDirectory(); return .init(claude: claudeHome, codex: e["CODEX_HOME"] ?? h + "/.codex", copilot: copilotHome, opencode: (e["XDG_DATA_HOME"] ?? h + "/.local/share") + "/opencode/opencode.db")
@@ -206,7 +206,7 @@ import IrbisCore
   private(set) lazy var line = StatusLine(claude: claudeHome, data: store.home)
   /// The skill about the `irbis` command.
   private(set) lazy var guide: Guide = {
-    #if NOKTO_DRIVER
+    #if IRBIS_DRIVER
     Guide(claude: claudeHome, agents: store.home + "/agents")
     #else
     Guide(claude: claudeHome, agents: NSHomeDirectory() + "/.agents")
@@ -216,7 +216,7 @@ import IrbisCore
   // ---- news ----
 
   static let hello = Note(.done, "Notifications work", "Irbis tells you here when an agent is done or needs you.")
-  #if NOKTO_DRIVER
+  #if IRBIS_DRIVER
   func allowNews() {}
   func testNews() { told.append(Self.hello) }
   func newsBlocked(_ f: @escaping (Bool) -> Void) { f(false) }
@@ -237,8 +237,8 @@ import IrbisCore
 
   /// Off until you turn it on in Settings.
   private(set) lazy var phone: Phone = {
-    #if NOKTO_DRIVER
-    let r = ProcessInfo.processInfo.environment["NOKTO_RELAY"] ?? "ws://127.0.0.1:9 http://127.0.0.1:9" // Never the real one by accident.
+    #if IRBIS_DRIVER
+    let r = ProcessInfo.processInfo.environment["IRBIS_RELAY"] ?? "ws://127.0.0.1:9 http://127.0.0.1:9" // Never the real one by accident.
     #else
     let r: String? = nil
     #endif
@@ -247,7 +247,7 @@ import IrbisCore
   }()
   /// Chrome's extension. The driver never touches your real Chrome.
   private(set) lazy var link: Link = {
-    let e = ProcessInfo.processInfo.environment, real = (e["HOME"] ?? NSHomeDirectory()) + "/Library/Application Support/Google/Chrome", l = Link(home: store.home, chrome: App.driven == nil ? real : e["NOKTO_CHROME"], program: Bundle.main.executablePath ?? "", source: (Bundle.main.resourcePath ?? "") + "/chrome")
+    let e = ProcessInfo.processInfo.environment, real = (e["HOME"] ?? NSHomeDirectory()) + "/Library/Application Support/Google/Chrome", l = Link(home: store.home, chrome: App.driven == nil ? real : e["IRBIS_CHROME"], program: Bundle.main.executablePath ?? "", source: (Bundle.main.resourcePath ?? "") + "/chrome")
     l.changed = { [weak self] in self?.shells.forEach { $0.sheet?.build() } }; l.take = { [weak self] i, p in guard let self, let s = front else { return "Irbis is closing." }; return s.receive(i, p) }; return l
   }()
 
