@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://noktoterm.xyz"><img src="docs/readme/banner.webp" alt="Irbis. Every click is an agent. The Mac terminal where you point at a problem and get back proof that it is fixed." width="100%"></a>
+  <a href="https://noktoterm.xyz"><img src="docs/readme/banner.webp" alt="Irbis: every click is an agent. The Mac terminal where you point at a problem and get back proof that it is fixed." width="100%"></a>
 </p>
 
 <p align="center">
@@ -40,7 +40,7 @@
 
 Irbis finds them by itself and uses each tool's own login. It never reads or copies your keys. More agents connect through the [Agent Client Protocol](https://agentclientprotocol.com), marked experimental until one proves a fix on your Mac.
 
-## Point at it. Say it. Done.
+## Point at it, say it, done
 
 No copying errors into a chat, and no explaining where the file is.
 
@@ -54,14 +54,14 @@ No copying errors into a chat, and no explaining where the file is.
   <img src="docs/readme/point-page.webp" alt="A faint button on a local web page is picked, and an agent turns it into the main button." width="100%">
 </p>
 
-## It doesn't say fixed. It proves it.
+## It doesn't say fixed, it proves it
 
 Agents love to say "done". Irbis runs the failing command again, itself, before and after the change, and shows you both exit codes. If it didn't fail before and pass after, Irbis doesn't call it fixed.
 
 <table>
   <tr>
     <td width="50%"><img src="docs/readme/ask.webp" alt="An agent asks before it runs a command. Allow once is pressed."></td>
-    <td width="50%"><img src="docs/readme/keep.webp" alt="Keep puts the change in the project. Undo Keep takes it back."></td>
+    <td width="50%"><img src="docs/readme/keep.webp" alt="Keep puts the change in the project, and the test passes there too."></td>
   </tr>
   <tr>
     <td valign="top"><b>It asks first.</b> You see the exact command before a risky one runs. Allow it once, allow it for this agent, or say no.</td>
@@ -74,8 +74,18 @@ Agents love to say "done". Irbis runs the failing command again, itself, before 
 Claude, GPT, Gemini and DeepSeek on the same project at the same time, each in its own copy. If two of them change the same file, Irbis tells you.
 
 <p align="center">
-  <img src="docs/readme/many.webp" alt="Four agents from four makers are started on four files, and their results arrive in one list." width="100%">
+  <img src="docs/readme/many.webp" alt="Five agents work on five tasks in one list, each with a cub of its own. One asks before it installs a package." width="100%">
 </p>
+
+## Every agent has a cub
+
+A wild cat that reads while its agent works, hops when it needs you, smiles when a fix is proven, and sleeps once you decided. One look at the list says how everything is going.
+
+<p align="center">
+  <a href="https://noktoterm.xyz/cubs/"><img src="docs/readme/cubs.webp" alt="The eight cubs of Irbis: snow leopard, black panther, tiger, lynx, clouded leopard, cheetah, puma and white tiger." width="100%"></a>
+</p>
+
+Make your own in Settings, Cubs: a face, a name, a model, and instructions it follows every time. Prefer it plain? One switch turns them off.
 
 ## See both versions, live
 
@@ -138,7 +148,7 @@ The fastest to open of the seven terminals we tested, and the lightest on memory
 ## On your phone
 
 <p align="center">
-  <img src="docs/readme/phone.webp" alt="Irbis on three iPhones: an agent working, a command waiting for approval with Face ID, and a finished fix with its changed lines." width="100%">
+  <img src="docs/readme/phone.webp" alt="Irbis on three iPhones: the list with one agent that needs you, a command waiting for approval with Face ID, and a finished fix with its changed lines." width="100%">
 </p>
 
 See the proof on your iPhone, allow a command with Face ID, and keep the fix from the couch. It is a web app for your Home Screen, off until you turn it on. Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac.
