@@ -39,11 +39,33 @@
       "has": [
         {
           "type": "host",
+          "value": "www.onirbis.xyz"
+        }
+      ],
+      "destination": "https://onirbis.xyz/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "noktoterm.xyz"
+        }
+      ],
+      "destination": "https://onirbis.xyz/$1",
+      "permanent": false
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
           "value": "www.noktoterm.xyz"
         }
       ],
-      "destination": "https://noktoterm.xyz/$1",
-      "permanent": true
+      "destination": "https://onirbis.xyz/$1",
+      "permanent": false
     },
     {
       "source": "/(.*)",
@@ -53,8 +75,8 @@
           "value": "nokto-mu.vercel.app"
         }
       ],
-      "destination": "https://noktoterm.xyz/$1",
-      "permanent": true
+      "destination": "https://onirbis.xyz/$1",
+      "permanent": false
     }
   ]
 }
