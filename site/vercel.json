@@ -4,9 +4,10 @@
   "buildCommand": null,
   "installCommand": null,
   "outputDirectory": ".",
+  "trailingSlash": true,
   "headers": [
     {
-      "source": "/(films|fonts)/(.*)",
+      "source": "/(films|fonts|media|cubs)/(.*\\.[a-z0-9]+)",
       "headers": [
         {
           "key": "Cache-Control",

@@ -1,79 +1,56 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Irbis: every click is an agent</title>
-<meta name="description" content="Irbis is a Mac terminal for coding agents. Point at an error, a file or a button, say what you want, and it becomes its own agent. Irbis runs the check itself and shows you the proof.">
-<meta name="theme-color" content="#000000">
-<meta property="og:title" content="Irbis: every click is an agent">
-<meta property="og:description" content="A Mac terminal where anything you point at becomes its own agent.">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://noktoterm.xyz/">
-<meta property="og:image" content="https://noktoterm.xyz/og.jpg">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="canonical" href="https://noktoterm.xyz/">
-<link rel="icon" href="icon.png">
-<link rel="preload" href="fonts/Geist-Medium.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<header class="bar"><div>
-  <a class="word" href="#top" aria-label="Irbis, to the top">{{word}}</a>
-  <nav aria-label="Main"><a href="#point">Point</a><a href="#proof">Proof</a><a href="#phone">Phone</a><a href="#speed">Speed</a><a href="#agents">Agents</a><a href="#questions">Questions</a></nav>
-  <a class="gh" href="https://github.com/irbisapp/irbis" aria-label="Irbis on GitHub">{{github}}</a>
-  <a class="button small" data-get href="https://github.com/irbisapp/irbis/releases/latest/download/Irbis.dmg">Download</a>
-</div></header>
-<main id="main">
 
 <section class="hero" id="top">
-  <h1>Every click is an agent.</h1>
+  <div class="sky" aria-hidden="true"></div>
+  <h1>Every <span class="hit">click</span> is an agent</h1>
   <p class="sub">Irbis is a Mac terminal. Point at an error, a file or a button on your page, say what you want, and it becomes its own agent.</p>
   <p class="go"><a class="button" data-get href="https://github.com/irbisapp/irbis/releases/latest/download/Irbis.dmg">{{apple}}Download for Mac</a><a class="button quiet" href="https://github.com/irbisapp/irbis">{{github}}View on GitHub</a></p>
   {{brew}}
   <div class="show">
-    <div class="pick" role="tablist" aria-label="See it work">{{hero-tabs}}</div>
-    {{hero}}
+    <div class="pick" role="tablist" aria-label="See it work">{{tabs}}</div>
+    <a class="peek" href="cubs/" aria-label="Meet the cubs">{{cub-hero}}</a>
+    <div class="win">{{panes}}</div>
   </div>
-  <p class="note">The windows on this page are drawn in code to look and act like the app. The project and the answers are samples.</p>
+  <p class="note">Recorded in the app with real agents, on a sample project. The waiting is cut short.</p>
 </section>
 
 <section class="six" aria-label="Agents that work with Irbis"><ul class="logos first">
 {{first}}
 </ul></section>
 
-<section id="point" class="card pointing">
-  <div class="words"><h2>Point at it.<br>Say it. Done.</h2><p>Press <kbd>⌘</kbd><kbd>K</kbd> and everything you can hand over gets an outline. No copying errors into a chat. No explaining where the file is.</p>
-  <div class="acc" role="tablist" aria-orientation="vertical" aria-label="What to point at">{{point-tabs}}</div></div>
-  <div class="stage">{{point}}</div>
+<section id="point" class="try">
+  <div class="two"><h2>Point at it<br>Say it, done</h2><p class="sub">Press <kbd>⌘</kbd><kbd>K</kbd> and everything you can hand over lights up. No copying errors into a chat, no explaining where the file is. Go on, point at something in this window.</p></div>
+  {{try}}
 </section>
 
-<section id="proof" class="mid">
-  <h2>It doesn’t say fixed.<br>It proves it.</h2>
-  <p class="sub">Agents love to say “done”. Irbis runs the failing command again, itself, before and after the change. It is not called fixed until it passes.</p>
-  <div class="trio">
-    <article><div class="art">{{art-proof}}</div><h3>Before and after</h3><p>Both exit codes, from the same command.</p></article>
-    <article><div class="art">{{art-diff}}</div><h3>The change, line by line</h3><p>Click a line’s number, say what should be different, and send it back.</p></article>
-    <article><div class="art">{{art-ask}}</div><h3>It asks first</h3><p>You see the exact command before it runs. Allow it once, for this agent, or say no.</p></article>
-  </div>
-  <p class="line">Nothing touches your folder until you press Keep. Undo Keep brings the earlier files back, byte for byte.</p>
+<section id="proof" class="proof">
+  <div class="words"><h2>It doesn’t say fixed<br>It proves it</h2>
+    <p class="sub">Agents love to say “done”. Irbis runs the failing command again, itself, before and after the change. It is not called fixed until it passes.</p>
+    <ul class="plain"><li><b>The change, line by line</b>Click a line’s number, say what should be different, and send it back.</li><li><b>It asks first</b>You see the exact command before it runs. Allow it once, or say no.</li><li><b>Nothing touches your folder until you press Keep</b>Undo Keep brings the earlier files back, byte for byte.</li></ul></div>
+  <figure class="panel">{{still-panel}}</figure>
 </section>
 
-<section id="phone" class="split">
-  <div class="words"><h2>Keep the fix<br>from the couch.</h2><p>Your agents keep working on your Mac. See the proof and the changed lines on your iPhone, and allow a command with Face ID.</p>
-  <ul><li>Scan a code and add it to your Home Screen. No account and nothing else to install.</li><li>Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac.</li><li>Locked from your Mac to your phone. One switch on the Mac cuts off every phone right away.</li></ul></div>
-  <div class="hold">{{phone}}</div>
+<section id="cubs" class="den">
+  <div class="mid"><h2>Every agent has a cub</h2>
+  <p class="sub">It reads while it works, hops when it needs you, smiles when a fix is proven and sleeps once you decided. One look at the list is enough.</p>
+  <a class="button quiet" href="cubs/">Meet the cubs {{arrow}}</a></div>
+  <a class="door" href="cubs/" aria-label="Meet the cubs"><span class="row" aria-hidden="true">{{cub-row}}</span>{{clip-many}}</a>
 </section>
 
-<section id="more" class="mid">
-  <h2>A real terminal underneath.</h2>
-  <p class="sub">Native Swift, with Ghostty’s terminal engine. If you never call an agent, it is still a good place to work.</p>
-  <div class="cards">{{cards}}</div>
+<section id="phone" class="phone">
+  <div class="words"><h2>Keep the fix<br>from the couch</h2><p class="sub">Your agents keep working on your Mac. See the proof and the changed lines on your iPhone, and allow a command with Face ID.</p>
+  <ul class="plain"><li><b>Scan a code, and that is it</b>No account and nothing to install. It sits on your Home Screen like an app.</li><li><b>Your Mac has the last word</b>Deleting files, sudo, git push and anything with secrets can only be allowed there.</li><li><b>Locked from end to end</b>One switch on the Mac cuts off every phone right away.</li></ul></div>
+  <div class="hold">{{iphone}}</div>
+</section>
+
+<section id="more" class="under">
+  <div class="mid"><h2>A real terminal underneath</h2>
+  <p class="sub">Native Swift, with Ghostty’s terminal engine. If you never call an agent, it is still a good place to work.</p></div>
+  {{clip-terminal}}
+  <dl class="facts"><div><dt>Tabs, splits and search</dt><dd>With the shortcuts you already know. Your tabs come back after a restart.</dd></div><div><dt>Your page, next to the code</dt><dd>A browser built in. Click a button on your page and say how it should look.</dd></div><div><dt>Pull requests</dt><dd>See the checks, and hand a failed one to an agent.</dd></div><div><dt>Servers</dt><dd>Work over ssh. What runs there goes on when your Mac sleeps.</dd></div><div><dt>A terminal that drops down</dt><dd>One shortcut from any app, and it is there.</dd></div><div><dt>How much is left</dt><dd>See the limits of your plans in the menu bar.</dd></div></dl>
 </section>
 
 <section id="speed" class="speed">
-  <div class="two"><h2>Opens before you blink.</h2><p class="sub">The fastest to open of every terminal we tested, and the lightest on memory. Your agents need that memory. Your terminal doesn’t.</p></div>
+  <div class="two"><h2>Opens before you blink</h2><p class="sub">The fastest to open of every terminal we tested, and the lightest on memory. Your agents need that memory. Your terminal doesn’t.</p></div>
   <ul class="big">
     <li><b>0.14<i>s</i></b><span>until you can type</span></li>
     <li><b>39<i>MB</i></b><span>of memory while it waits</span></li>
@@ -96,11 +73,11 @@
 </section>
 
 <section id="agents" class="field">
-  <div class="top"><h2>{{count}} agents.<br>Point at yours.</h2><p class="now" aria-hidden="true"><b>Claude Code</b><span>Proven in Irbis</span></p></div>
+  <div class="top"><h2>{{count}} agents<br>Point at yours</h2><p class="now" aria-hidden="true"><b>Claude Code</b><span>Proven in Irbis</span></p></div>
   <ul>
 {{all}}
   </ul>
-  <div class="under"><p>Every agent signs in with its own tool and the plan you already pay for. Irbis never reads or copies a key.</p><p class="note">The six bright ones are proven in Irbis. The others connect through the Agent Client Protocol, and stay experimental until one proves a fix on your Mac. Logos belong to their owners. No company made or endorses Irbis.</p></div>
+  <div class="below"><p>Every agent signs in with its own tool and the plan you already pay for. Irbis never reads or copies a key.</p><p class="note">The six bright ones are proven in Irbis. The others connect through the Agent Client Protocol, and stay experimental until one proves a fix on your Mac. Logos belong to their owners. No company made or endorses Irbis.</p></div>
 </section>
 
 <section id="questions" class="mid faq">
@@ -109,6 +86,7 @@
   <details><summary>Is it free?</summary><p>Yes, and open source under the MIT license. You pay only for the agents you already use, with your own login.</p></details>
   <details><summary>Can an agent break my project?</summary><p>Each agent works in its own copy of your files, so nothing changes in your folder until you press Keep. It asks before it runs commands, and .env files, keys and credential files are left out of its copy.</p></details>
   <details><summary>Can several agents work at once?</summary><p>Yes. Each has its own copy, and Irbis tells you if two of them change the same file. You can also give one task to up to four models and keep the best answer.</p></details>
+  <details><summary>What are the cubs?</summary><p>The faces of your agents. Each one gets a wild cat, so you can tell them apart and see how each is doing. You can make your own, with a name, a model and instructions it follows every time. If you like it plain, one switch in Settings turns them off. <a href="{{up}}cubs/">Meet the cubs</a></p></details>
   <details><summary>Does it work on a server?</summary><p>Yes, on any machine you reach with ssh. Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>O</kbd>. The agent runs there, with Claude Code, Codex or OpenCode. Irbis uses your own ssh settings and never reads a key or a password. What runs there goes on when your Mac sleeps.</p></details>
   <details><summary>What can the phone relay see?</summary><p>The internet addresses of your Mac and phone, a random name for your Mac, when they are connected, how big messages are, and which browser opens the page. It cannot see your code, chats, commands, answers or project names, and it never gets the key, which is in the code you scan. It keeps no messages and writes no logs.</p><p>It could hold a message back, but it cannot read one, and your Mac refuses any that was changed or repeated. It runs on Cloudflare, which can see the same things we can. The phone’s page comes from us too, so you trust us not to change it. The phone is off until you turn it on.</p></details>
   <details><summary>Does it need git?</summary><p>Agents do, to keep their copy apart from yours. A folder without git can be set up from Irbis. The terminal works anywhere.</p></details>
@@ -117,31 +95,3 @@
   <details><summary>Was this called Nokto?</summary><p>Yes, until version 0.10. It is the same app with a new name. Your settings and agents come along.</p></details>
   </div>
 </section>
-</main>
-
-<footer>
-  <div class="peak" aria-hidden="true"></div>
-  <div class="get"><h2>Point at something.</h2><p class="go"><a class="button" data-get href="https://github.com/irbisapp/irbis/releases/latest/download/Irbis.dmg">{{apple}}Download for Mac</a><a class="button quiet" href="https://github.com/irbisapp/irbis">{{github}}View on GitHub</a></p>{{brew}}</div>
-  <div class="foot">
-    <div>{{word}}<p>The terminal where every click is an agent. Free and open source.</p></div>
-    <ul><li>Product</li><li><a data-get href="https://github.com/irbisapp/irbis/releases/latest/download/Irbis.dmg">Download</a></li><li><a href="https://github.com/irbisapp/irbis/releases">What’s new</a></li><li><a href="https://github.com/irbisapp/irbis/blob/main/PERFORMANCE.md">Speed tests</a></li></ul>
-    <ul><li>Help</li><li><a href="#questions">Questions</a></li><li><a href="https://github.com/irbisapp/irbis/issues">Report a problem</a></li><li><a href="https://github.com/irbisapp/irbis/blob/main/docs/DETAILS.md">Details</a></li></ul>
-    <ul><li>Code</li><li><a href="https://github.com/irbisapp/irbis">GitHub</a></li><li><a href="https://github.com/irbisapp/irbis/blob/main/LICENSE">MIT license</a></li></ul>
-  </div>
-  <p class="note">Photo by Ansel Adams, public domain.</p>
-</footer>
-<dialog class="how" aria-labelledby="how">
-  <h2 id="how"><span class="mac-only">Irbis is downloading.</span><span class="else">Irbis is a Mac app.</span></h2>
-  <p class="else">Open noktoterm.xyz on your Mac to download it. This is how you install it there.</p>
-  <ol>
-    <li><h3>Drag it to Applications</h3><p>Open <b>Irbis.dmg</b> from your Downloads, and drag Irbis onto the Applications folder.</p></li>
-    <li><h3>Open Irbis once</h3><p>macOS blocks it, because it is not signed with an Apple Developer account yet. Close the warning.</p></li>
-    <li><h3>Press Open Anyway</h3><p>Go to System Settings, Privacy &amp; Security, and scroll down to Irbis. After that it opens normally.</p></li>
-  </ol>
-  <p class="note">Needs Apple Silicon and macOS 14 or later. <span class="mac-only">Nothing downloading?</span> <a href="https://github.com/irbisapp/irbis/releases/latest/download/Irbis.dmg"><span class="mac-only">Try again</span><span class="else">Download anyway</span></a></p>
-  <form method="dialog"><button class="button">Got it</button></form>
-</dialog>
-<div class="brackets" aria-hidden="true"></div>
-<script src="main.js" defer></script>
-</body>
-</html>

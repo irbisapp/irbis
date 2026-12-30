@@ -1,2 +1,4 @@
 .vercel
 films
+# The recordings of the website: big, and made again from the app
+media/*.mp4
