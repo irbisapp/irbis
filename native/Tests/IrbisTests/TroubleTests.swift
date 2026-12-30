@@ -27,7 +27,7 @@ final class TroubleTests: XCTestCase {
     XCTAssertEqual(Trouble.clean("a / b", home: "/", user: ""), "a / b"); let f = Trouble.facts("0.6.0"); XCTAssertTrue(f.hasPrefix("Irbis 0.6.0\nmacOS ")); XCTAssertEqual(f.split(separator: "\n").count, 3); XCTAssertFalse(f.contains(Host.current().localizedName ?? "?")); XCTAssertFalse(f.contains(NSUserName()))
   }
   func testTheLinkHoldsExactlyTheText() throws {
-    let b = Trouble.text("a & b # c\n+ ü 🏔", facts: "Irbis 1", crash: nil), u = try XCTUnwrap(Trouble.link("It broke? & more", b)), q = try XCTUnwrap(URLComponents(string: u)?.queryItems); XCTAssertTrue(u.hasPrefix("https://github.com/nokto-app/irbis/issues/new?")); XCTAssertEqual(q.map(\.name), ["title", "body"]); XCTAssertEqual(q.map(\.value), ["It broke? & more", b])
+    let b = Trouble.text("a & b # c\n+ ü 🏔", facts: "Irbis 1", crash: nil), u = try XCTUnwrap(Trouble.link("It broke? & more", b)), q = try XCTUnwrap(URLComponents(string: u)?.queryItems); XCTAssertTrue(u.hasPrefix("https://github.com/irbisapp/irbis/issues/new?")); XCTAssertEqual(q.map(\.name), ["title", "body"]); XCTAssertEqual(q.map(\.value), ["It broke? & more", b])
     XCTAssertNil(Trouble.link("long", String(repeating: "ü", count: 4000)))
   }
 }

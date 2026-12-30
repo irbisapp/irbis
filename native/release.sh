@@ -2,7 +2,7 @@
 # ./release.sh prepare 0.1.6 notes.md   sets the version, runs every test, makes the disk image, signs it and the list of versions. Nothing leaves this Mac.
 # ./release.sh publish 0.1.6            shows what goes out, asks, then pushes, publishes on GitHub, and compares what the public gets.
 # It builds in a copy (.build/box), so a Irbis you have open from build/ is left alone. The first signing asks for your Keychain.
-set -euo pipefail; cd "$(dirname "$0")"; ROOT=$(cd .. && pwd); BOX=$PWD/.build/box; OUT=$PWD/.build/release-out; REPO=nokto-app/irbis; TAP=nokto-app/homebrew-tap; V=${2:-}
+set -euo pipefail; cd "$(dirname "$0")"; ROOT=$(cd .. && pwd); BOX=$PWD/.build/box; OUT=$PWD/.build/release-out; REPO=irbisapp/irbis; TAP=irbisapp/homebrew-tap; V=${2:-}
 die() { echo "error: $*" >&2; exit 1; }; TOOL=$BOX/native/.build/artifacts/native/Sparkle/bin/sign_update; SITE=https://github.com/$REPO/releases
 [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: ./release.sh prepare|publish VERSION [notes.md]"; D=$OUT/Irbis-$V.dmg
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
@@ -42,8 +42,6 @@ publish)
   curl -sfL -o "$T/a" "$SITE/download/v$V/Irbis-$V.dmg"; curl -sfL -o "$T/b" $SITE/latest/download/Irbis.dmg; curl -sfL -o "$T/c" $SITE/latest/download/Nokto.dmg; for f in a b c; do [ "$(sha "$T/$f")" = "$(sha "$D")" ] || die "the public file is not the one made here"; done; cmp "$T/appcast.xml" "$OUT/appcast.xml" || die "the public list is not the one made here"; echo "Irbis $V is out, and what the public gets is what was made here."
   # Homebrew has a list of its own: the same file, by its version and hash.
   git clone -q --depth 1 "https://github.com/$TAP.git" "$T/tap"; C="$T/tap/Casks/irbis.rb"
-  # The first release under the new name. Homebrew reads cask_renames.json and moves everyone who installed "nokto".
-  if [ ! -f "$C" ]; then git -C "$T/tap" mv Casks/nokto.rb Casks/irbis.rb; sed -i '' -e 's/cask "nokto"/cask "irbis"/' -e 's/Nokto/Irbis/g' -e 's#nokto-app/nokto#nokto-app/irbis#' "$C"; sed -i '' -e 's/Nokto/Irbis/g' -e 's#nokto-app/nokto#nokto-app/irbis#g' -e 's#tap/nokto#tap/irbis#' -e 's/--cask nokto`/--cask irbis`/' "$T/tap/README.md"; echo '{ "nokto": "irbis" }' > "$T/tap/cask_renames.json"; git -C "$T/tap" add -A; fi
   sed -i '' -e "s/^  version \".*\"/  version \"$V\"/" -e "s/^  sha256 \".*\"/  sha256 \"$(sha "$D")\"/" "$C"; grep -q "version \"$V\"" "$C" && grep -q "$(sha "$D")" "$C" || die "Homebrew still has the old version"
   if ! git -C "$T/tap" diff --quiet HEAD; then git -C "$T/tap" -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" commit -qam "Irbis $V"; git -C "$T/tap" push -q; fi; echo "Homebrew has it too." ;;
 *) die "usage: ./release.sh prepare|publish VERSION [notes.md]" ;;
