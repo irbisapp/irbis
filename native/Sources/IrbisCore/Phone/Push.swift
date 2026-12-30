@@ -16,7 +16,7 @@ enum Push {
     let box = try AES.GCM.seal(text + [2], using: cek, nonce: .init(data: nonce)); return salt + [0, 0, 16, 0, UInt8(mine.count)] + mine + box.ciphertext + box.tag
   }
   static func token(_ endpoint: URL, _ k: P256.Signing.PrivateKey, now: Date) throws -> String {
-    let j = { (o: [String: Any]) in try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]).url64 }, s = try j(["typ": "JWT", "alg": "ES256"]) + "." + j(["aud": "https://\(endpoint.host ?? "")", "exp": Int(now.timeIntervalSince1970) + 12 * 3600, "sub": "https://github.com/nokto-app/nokto"])
+    let j = { (o: [String: Any]) in try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]).url64 }, s = try j(["typ": "JWT", "alg": "ES256"]) + "." + j(["aud": "https://\(endpoint.host ?? "")", "exp": Int(now.timeIntervalSince1970) + 12 * 3600, "sub": "https://github.com/nokto-app/irbis"])
     return try s + "." + k.signature(for: Data(s.utf8)).rawRepresentation.url64
   }
 }

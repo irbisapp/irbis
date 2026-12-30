@@ -2,7 +2,7 @@
 # ./release.sh prepare 0.1.6 notes.md   sets the version, runs every test, makes the disk image, signs it and the list of versions. Nothing leaves this Mac.
 # ./release.sh publish 0.1.6            shows what goes out, asks, then pushes, publishes on GitHub, and compares what the public gets.
 # It builds in a copy (.build/box), so a Irbis you have open from build/ is left alone. The first signing asks for your Keychain.
-set -euo pipefail; cd "$(dirname "$0")"; ROOT=$(cd .. && pwd); BOX=$PWD/.build/box; OUT=$PWD/.build/release-out; REPO=nokto-app/nokto; TAP=nokto-app/homebrew-tap; V=${2:-}
+set -euo pipefail; cd "$(dirname "$0")"; ROOT=$(cd .. && pwd); BOX=$PWD/.build/box; OUT=$PWD/.build/release-out; REPO=nokto-app/irbis; TAP=nokto-app/homebrew-tap; V=${2:-}
 die() { echo "error: $*" >&2; exit 1; }; TOOL=$BOX/native/.build/artifacts/native/Sparkle/bin/sign_update; SITE=https://github.com/$REPO/releases
 [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: ./release.sh prepare|publish VERSION [notes.md]"; D=$OUT/Irbis-$V.dmg
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }

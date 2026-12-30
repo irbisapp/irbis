@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nokto-app/nokto/releases/latest"><img src="https://img.shields.io/github/v/release/nokto-app/nokto?style=flat-square&label=release&labelColor=111111&color=e5e5e5" alt="Latest release"></a>
+  <a href="https://github.com/nokto-app/irbis/releases/latest"><img src="https://img.shields.io/github/v/release/nokto-app/irbis?style=flat-square&label=release&labelColor=111111&color=e5e5e5" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-e5e5e5?style=flat-square&logo=apple&logoColor=white&labelColor=111111" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Apple%20Silicon-native-e5e5e5?style=flat-square&labelColor=111111" alt="Apple Silicon">
   <img src="https://img.shields.io/badge/Swift-AppKit-e5e5e5?style=flat-square&logo=swift&logoColor=white&labelColor=111111" alt="Swift and AppKit">
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nokto-app/nokto/releases/latest"><b>Download for Mac</b></a>
+  <a href="https://github.com/nokto-app/irbis/releases/latest"><b>Download for Mac</b></a>
   &nbsp;·&nbsp;
   <a href="https://noktoterm.xyz">Website</a>
   &nbsp;·&nbsp;
@@ -19,7 +19,7 @@
   &nbsp;·&nbsp;
   <a href="docs/DETAILS.md">Details</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/nokto-app/nokto/issues">Report a problem</a>
+  <a href="https://github.com/nokto-app/irbis/issues">Report a problem</a>
 </p>
 
 <br>
@@ -149,7 +149,7 @@ Scan a code and it is connected. There is no account and nothing else to install
 
 **You need** an Apple Silicon Mac with macOS 14 or later, git, and at least one of the agents above, installed and signed in.
 
-1. **[Download Irbis](https://github.com/nokto-app/nokto/releases/latest)**, open the disk image and drag Irbis to Applications. Or with Homebrew: `brew install --cask nokto-app/tap/nokto`
+1. **[Download Irbis](https://github.com/nokto-app/irbis/releases/latest)**, open the disk image and drag Irbis to Applications. Or with Homebrew: `brew install --cask nokto-app/tap/irbis`
 2. Open it. macOS blocks it the first time, because Irbis is not signed with an Apple Developer account yet. Close the warning, go to **System Settings → Privacy & Security**, and press **Open Anyway**.
 3. Open a project, run something that fails, and press <kbd>⌘</kbd> <kbd>K</kbd>.
 
@@ -167,8 +167,8 @@ Scan a code and it is connected. There is no account and nothing else to install
 You need Xcode.
 
 ```sh
-git clone https://github.com/nokto-app/nokto.git
-cd nokto/native
+git clone https://github.com/nokto-app/irbis.git
+cd irbis/native
 ./build.sh   # makes build/Irbis.app
 ./test.sh    # runs the tests
 ```
@@ -183,7 +183,7 @@ cd nokto/native
 - **Old conversations:** Irbis reads them only while the search is open. It keeps no copy and sends nothing.
 - **Updates:** Irbis looks on GitHub every hour. When there is a new version, a white **Update** button appears in the bottom left. Nothing installs until you press it, and only a version signed with Irbis's own key does. You can turn the check off in Settings, Privacy and data.
 - **Your code still goes to the AI you choose.** Each agent talks to its own maker, under that maker's terms.
-- **It is early.** Expect rough edges, and please tell us with Help, Report a Problem. It shows every word before anything is sent, and you send it yourself from your browser. Or open [an issue](https://github.com/nokto-app/nokto/issues).
+- **It is early.** Expect rough edges, and please tell us with Help, Report a Problem. It shows every word before anything is sent, and you send it yourself from your browser. Or open [an issue](https://github.com/nokto-app/irbis/issues).
 
 [Irbis in detail](docs/DETAILS.md) has all known limits, and exactly what Keep, Toss and the sandbox do.
 

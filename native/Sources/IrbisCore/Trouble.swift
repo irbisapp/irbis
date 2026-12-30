@@ -58,5 +58,5 @@ public enum Trouble {
     var ok = CharacterSet.alphanumerics; ok = ok.intersection(CharacterSet(charactersIn: "\0"..."\u{7f}")); ok.insert(charactersIn: "-._~"); let e = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: ok) ?? "" }
     let u = page + "?title=\(e(title))&body=\(e(body))"; return u.utf8.count < 7000 ? u : nil
   }
-  public static let page = "https://github.com/nokto-app/nokto/issues/new"
+  public static let page = "https://github.com/nokto-app/irbis/issues/new"
 }

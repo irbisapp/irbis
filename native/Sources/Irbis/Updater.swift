@@ -55,7 +55,7 @@ final class News: Pane {
   /// The version you do not want to hear about again until Irbis is opened anew.
   var later = ""; private(set) var version = ""; private var title = ""
   private lazy var wait = Button("Later", .ghost) { [unowned self] in later = version; moved() }
-  private lazy var new = Button("What’s new", .ghost) { [unowned self] in if let u = URL(string: "https://github.com/nokto-app/nokto/releases/tag/v\(version)") { NSWorkspace.shared.open(u) } }
+  private lazy var new = Button("What’s new", .ghost) { [unowned self] in if let u = URL(string: "https://github.com/nokto-app/irbis/releases/tag/v\(version)") { NSWorkspace.shared.open(u) } }
   var moved: () -> Void = {}; var words: String { isHidden ? "" : title }
   override init() { super.init(); fill = T.float; layer?.cornerRadius = 10; layer?.shadowOpacity = 0.35; layer?.shadowRadius = 14; layer?.shadowOffset = CGSize(width: 0, height: 4); isHidden = true; addSubview(new); addSubview(wait); setAccessibilityElement(true); setAccessibilityRole(.group) }
   required init?(coder: NSCoder) { fatalError() }
