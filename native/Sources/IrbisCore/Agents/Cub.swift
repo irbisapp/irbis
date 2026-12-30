@@ -12,6 +12,10 @@ public struct Cub: Codable, Equatable, Identifiable {
   public init(id: String = "", cat: Cat, name: String = "", model: String = "", rule: String = "") { self.id = id; self.cat = cat; self.name = name; self.model = model; self.rule = rule }
   /// What it does, which the picture shows and the word beside it says too.
   public enum Pose: String { case waits, works, asks, happy, sad, sits, sleeps }
+  /// The same words always lead to the same cat.
+  public static func cat(of id: String) -> Cat { Cat.allCases[id.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF } % Cat.allCases.count] }
+  /// That cat, or the next one nobody has.
+  public static func cat(of id: String, not taken: Set<Cat>) -> Cat { let a = Cat.allCases, n = a.firstIndex(of: cat(of: id))!; return a.indices.lazy.map { a[(n + $0) % a.count] }.first { !taken.contains($0) } ?? a[n] }
   public static let longest = 4000
   /// A name fits in a row, and instructions stay short enough to be read with every task.
   public var tidy: Cub { var c = self; c.name = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(24)); c.rule = String(rule.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.longest)); return c }
@@ -22,12 +26,12 @@ extension Card {
     case .done: switch status.tone { case .green: return .happy; case .red, .orange: return .sad; default: return .sits } }
   }
   /// Agents from before there were cubs always show the same one, too.
-  public var face: Cub.Cat { cub?.cat ?? Cub.Cat.allCases[id.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF } % Cub.Cat.allCases.count] }
+  public var face: Cub.Cat { cub?.cat ?? Cub.cat(of: id) }
 }
 extension Manager {
   /// The cat the fewest agents have that you still look at. Those of your own cubs come last, so theirs stay theirs.
   func freeCat() -> Cub.Cat {
-    var n: [Cub.Cat: Int] = [:]; for c in store.settings.cubs { n[c.cat, default: 0] += 1 }; for a in agents.values where ![.kept, .tossed].contains(a.card.state) { n[a.card.face, default: 0] += 10 }
+    var n: [Cub.Cat: Int] = [:]; for c in store.settings.cubs { n[c.cat, default: 0] += 1 }; for a in agents.values where ![.kept, .tossed].contains(a.card.state) { n[a.card.face, default: 0] += 10 }; for c in visiting { n[c, default: 0] += 10 }
     return Cub.Cat.allCases.min { n[$0, default: 0] < n[$1, default: 0] }!
   }
   /// Another face for this agent. Its name and instructions stay.

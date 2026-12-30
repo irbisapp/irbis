@@ -17,8 +17,10 @@ final class AgentList: Rows {
   enum Cell: Equatable { case head(Card.Group, Int), card(String), search, nothing, own(Int), guest(String), pulls(Int), pull(String) }
   /// An agent you started yourself in a terminal. It works right in your folder, so it has no proof and no Keep.
   struct Visitor: Equatable { var id: String, name: String, tool: String, logo: String, since: Double, working: Bool }
-  var guests: [Visitor] = [] { didSet { guard guests != oldValue else { return }; if guests.map(\.id) != oldValue.map(\.id) { build() } else { spin(); wake(); needsDisplay = true } } }
+  var guests: [Visitor] = [] { didSet { guard guests != oldValue else { return }; for g in guests where worn[g.id] == nil { worn[g.id] = Cub.cat(of: g.id, not: Set(guests.compactMap { worn[$0.id] } + cards.values.filter { $0.group != .settled }.map(\.face))) }; manager.visiting = Set(guests.compactMap { worn[$0.id] }); if guests.map(\.id) != oldValue.map(\.id) { build() } else { spin(); wake(); needsDisplay = true } } }
   var visit: (String) -> Void = { _ in }
+  /// The cub of each terminal. It stays the same, also when you look at another project and come back.
+  private(set) var worn: [String: Cub.Cat] = [:]
   /// Your open pull requests of this project, and the one you look at.
   var pulls: [Pull] = [] { didSet { guard pulls != oldValue else { return }; if pulls.map(\.link) != oldValue.map(\.link) { build() } else { needsDisplay = true } } }; var seen: String? { didSet { if seen != oldValue { needsDisplay = true } } }; var see: (String) -> Void = { _ in }
   private func pull(_ l: String) -> Pull? { pulls.first { $0.link == l } }
@@ -38,6 +40,8 @@ final class AgentList: Rows {
   /// Each agent has its cub on the left, and the words start further in.
   private var cubs: Bool { manager.store.settings.showsCubs }; private var lead: CGFloat { cubs ? 54 : 34 }
   func restyle() { build() }
+  /// What the cub in a row does right now.
+  func pose(_ id: String) -> Cub.Pose? { faces[id]?.pose }
 
   // ---- what is in it ----
 
@@ -79,7 +83,11 @@ final class AgentList: Rows {
   /// The ring turns inside Core Animation at a low rate, without this app doing anything.
   private func spin() {
     var live: Set<String> = [], near: Set<String> = []; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    if cubs { for i in shown { if case .card(let id) = cells[i], id != arriving, let c = cards[id] { near.insert(id); let l = faces[id] ?? { let l = CubLayer(32); layer?.addSublayer(l); faces[id] = l; return l }(); l.position = CGPoint(x: 28, y: rect(i).midY); l.show(c.face, c.pose, dot: c.look.0, seed: id); l.opacity = c.group == .settled ? 0.6 : 1 } } }
+    func face(_ i: Int, _ id: String) -> CubLayer { near.insert(id); let l = faces[id] ?? { let l = CubLayer(32); layer?.addSublayer(l); faces[id] = l; return l }(); l.position = CGPoint(x: 28, y: rect(i).midY); return l }
+    if cubs { for i in shown { switch cells[i] {
+      case .card(let id): guard id != arriving, let c = cards[id] else { continue }; let l = face(i, id); l.show(c.face, c.pose, dot: c.look.0, seed: id); l.opacity = c.group == .settled ? 0.6 : 1
+      case .guest(let id): guard let g = guests.first(where: { $0.id == id }), let c = worn[id] else { continue }; let l = face(i, id), was = l.pose; l.show(c, g.working ? .works : .sits, dot: g.working ? T.blue : T.yellow, seed: id); if was == .works, !g.working { l.hop() }
+      default: break } } }
     for (id, l) in faces where !near.contains(id) { l.removeFromSuperlayer(); faces[id] = nil }
     for i in shown { if !cubs, let id = busy(i), id != arriving {
       live.insert(id); let r = rect(i), l = rings[id] ?? { let l = CAShapeLayer(); l.bounds = CGRect(x: 0, y: 0, width: 10, height: 10); let p = CGMutablePath(); p.addArc(center: CGPoint(x: 5, y: 5), radius: 4.25, startAngle: 0, endAngle: .pi * 1.4, clockwise: false); l.path = p; l.fillColor = nil; l.strokeColor = T.blue.cgColor; l.lineWidth = 1.5; l.lineCap = .round; layer?.addSublayer(l); rings[id] = l
@@ -123,8 +131,8 @@ final class AgentList: Rows {
     case .head(let g, let n): let t = T.str(g.title, T.ui(12), g == .needsYou ? T.yellow : T.dim), x: CGFloat = g == .settled ? 32 : 14; if g == .settled { T.icon(settledOpen ? "chevron-down" : "chevron-right", T.dim, 14)?.at(13, r.minY + 11) }; T.draw(t, NSRect(x: x, y: r.minY + 8, width: 160, height: 20)); T.draw(T.str("\(n)", T.ui(12), T.quiet), NSRect(x: x + t.size().width + 8, y: r.minY + 8, width: 40, height: 20))
     case .own(let n): let t = T.str("In your terminals", T.ui(12), T.dim); T.draw(t, NSRect(x: 14, y: r.minY + 8, width: 160, height: 20)); T.draw(T.str("\(n)", T.ui(12), T.quiet), NSRect(x: 22 + t.size().width, y: r.minY + 8, width: 40, height: 20))
     case .guest(let id):
-      guard let g = guests.first(where: { $0.id == id }) else { return }; let y = r.minY + 6; if cubs { tile(r, T.agent(g.logo, 16), g.working ? T.blue : T.yellow) } else if !g.working { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
-      T.draw(T.str(g.name, T.ui(), T.text), NSRect(x: lead, y: y, width: w - lead - 16, height: 20)); if !cubs { T.agent(g.logo, 14)?.at(34, y + 22) }; T.draw(T.str(g.working ? "Working" : "Your turn", T.ui(12), T.dim), NSRect(x: cubs ? lead : 56, y: y + 19, width: max(0, w - 68), height: 20))
+      guard let g = guests.first(where: { $0.id == id }) else { return }; let y = r.minY + 6; if !cubs, !g.working { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
+      T.draw(T.str(g.name, T.ui(), T.text), NSRect(x: lead, y: y, width: w - lead - 16, height: 20)); T.agent(g.logo, 14)?.at(lead, y + 22); T.draw(T.str(g.working ? "Working" : "Your turn", T.ui(12), T.dim), NSRect(x: lead + 22, y: y + 19, width: max(0, w - lead - 34), height: 20))
     case .pulls(let n): let t = T.str("Pull requests", T.ui(12), T.dim); T.draw(t, NSRect(x: 14, y: r.minY + 8, width: 160, height: 20)); T.draw(T.str("\(n)", T.ui(12), T.quiet), NSRect(x: 22 + t.size().width, y: r.minY + 8, width: 40, height: 20))
     case .pull(let l):
       guard let p = pull(l) else { return }; let y = r.minY + 6, s = p.status, c = Shell.ink(s.tone); if cubs { tile(r, T.icon("git-pull-request", T.dim), c) } else { c.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill(); T.icon("git-pull-request", T.gray, 14)?.at(34, y + 22) }; T.draw(T.str(p.title, T.ui(), T.text), NSRect(x: lead, y: y, width: w - lead - 16, height: 20))
@@ -138,7 +146,7 @@ final class AgentList: Rows {
       if cubs, let n = c.cub?.name, !n.isEmpty { word(n, T.text) }; word(c.state == .queued ? c.hold?.reached == true ? "Waits for the limit" : c.position.map { "Number \($0) in line" } ?? "Queued" : c.time); if !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }; if c.race != nil { if c.state != .queued { T.icon("trophy", T.quiet, 12)?.at(x, y + 23); x += 16 }; word(c.model.name) }
     }
   }
-  /// What is no agent of Irbis has no cub, but stands in line with them.
+  /// A pull request is no agent and has no cub, but stands in line with them.
   private func tile(_ r: NSRect, _ i: NSImage?, _ c: NSColor) {
     let b = NSRect(x: 12, y: r.midY - 16, width: 32, height: 32), k = NSRect(x: b.maxX - 7, y: b.maxY - 7, width: 8, height: 8), g = NSGraphicsContext.current!.cgContext; g.addPath(CGPath(roundedRect: b, cornerWidth: 7.7, cornerHeight: 7.7, transform: nil).subtracting(CGPath(ellipseIn: k.insetBy(dx: -2.5, dy: -2.5), transform: nil))); T.white(0.07).setFill(); g.fillPath(); i?.at(b.midX - 8, b.midY - 8); c.setFill(); NSBezierPath(ovalIn: k).fill()
   }

@@ -33,15 +33,16 @@ final class AppTests: XCTestCase {
   }
   /// An agent you start yourself is listed too: what it works on, whether it waits for you, and a click brings its terminal back.
   func testAnAgentStartedInATerminalIsListed() throws {
-    let turn = "Fix the cart total, Claude Code, your turn", busy = "Fix the cart total, Claude Code, working", o = try run([prompt, ["type", "vim-claude"], ["key", "return"], ["wait", 1400], ["state"], ["type", "claude"], ["key", "return"], ["guest", "Claude Code, Claude Code, your turn"], ["state"], ["type", "go"], ["key", "return"], ["guest", busy], ["press", "Agents"], ["wait", 200], shot("guest-working"), ["cmd", "t"], prompt, ["state"], ["tabs"], ["guest", turn], ["wait", 100], shot("guest-turn"), ["visit"], ["tabs"], ["type", "bye"], ["key", "return"], ["guest", ""], ["state"]], home: [".zshrc": "export PATH=$HOME/bin:$PATH\nalias vim-claude='echo claude'\n"]) { h in
+    let turn = "Fix the cart total, Claude Code, your turn", busy = "Fix the cart total, Claude Code, working", o = try run([prompt, ["type", "vim-claude"], ["key", "return"], ["wait", 1400], ["state"], ["type", "claude"], ["key", "return"], ["guest", "Claude Code, Claude Code, your turn"], ["state"], ["type", "go"], ["key", "return"], ["guest", busy], ["press", "Agents"], ["wait", 200], ["state"], shot("guest-working"), ["cmd", "t"], prompt, ["state"], ["tabs"], ["guest", turn], ["wait", 100], ["state"], shot("guest-turn"), ["visit"], ["tabs"], ["type", "bye"], ["key", "return"], ["guest", ""], ["state"]], home: [".zshrc": "export PATH=$HOME/bin:$PATH\nalias vim-claude='echo claude'\n"]) { h in
       try FileManager.default.createDirectory(atPath: h + "/bin", withIntermediateDirectories: true); let f = h + "/bin/claude"
       try #"""
         #!/bin/sh
         printf '\033]0;✳ Claude Code\007ready\n'; read a; printf '\033]0;⠂ Fix the cart total\007'; i=0; while [ $i -lt 70 ]; do printf "\r$i "; sleep 0.1; i=$((i+1)); done; printf '\033]0;✳ Fix the cart total\007done\n'; read b
         """#.write(toFile: f, atomically: true, encoding: .utf8); try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f)
     }
-    let list = { (i: Int) in o[i]["list"] as? [String] ?? [] }; XCTAssertEqual(list(0), [], "a word that only looks like an agent is not one"); XCTAssertEqual(list(1), ["# In your terminals 1", "Claude Code, Claude Code, your turn"]); XCTAssertEqual(list(2), ["# In your terminals 1", busy], "it goes on in the other tab")
-    XCTAssertEqual(o[3]["active"] as? Int, 1); XCTAssertEqual(o[4]["active"] as? Int, 0, "the click went to its tab"); XCTAssertEqual(o[4]["focus"] as? Bool, true); XCTAssertEqual(list(5), [], "gone when it ends")
+    let list = { (i: Int) in o[i]["list"] as? [String] ?? [] }; XCTAssertEqual(list(0), [], "a word that only looks like an agent is not one"); XCTAssertEqual(list(1), ["# In your terminals 1", "Claude Code, Claude Code, your turn"]); XCTAssertEqual(list(3), ["# In your terminals 1", busy], "it goes on in the other tab")
+    XCTAssertEqual(o[4]["active"] as? Int, 1); XCTAssertEqual(o[6]["active"] as? Int, 0, "the click went to its tab"); XCTAssertEqual(o[6]["focus"] as? Bool, true); XCTAssertEqual(list(7), [], "gone when it ends")
+    let cub = { (i: Int) in ((o[i]["visitors"] as? [String])?.first ?? "").split(separator: " ").map(String.init) }, works = cub(2), turns = cub(5); XCTAssertEqual(works.last, "works", "its cub reads"); XCTAssertEqual(turns.last, "sits"); XCTAssertEqual(works.first, turns.first, "it stays the same cub"); XCTAssertNotNil(Cub.Cat(rawValue: works.first ?? ""))
   }
   /// The icons many prompts use are there without any font of yours.
   func testIconsInTheTerminal() throws {

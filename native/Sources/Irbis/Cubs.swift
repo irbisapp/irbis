@@ -47,6 +47,8 @@ final class CubLayer: CALayer {
     case .happy where was != nil && was != .happy: run(body, "transform", [hop(1, 1), hop(1.06, 0.86), hop(0.94, 1.09), hop(1.03, 0.95), hop(1, 1)], [0, 0.25, 0.55, 0.8, 1], 0.6, forever: false, fps: 60)
     default: break }
   }
+  /// Once, to say that it is your turn.
+  func hop() { guard !T.still else { return }; let a = CAKeyframeAnimation(keyPath: "transform"); a.values = [(1, 1), (1.06, 0.86), (0.94, 1.09), (1.03, 0.95), (1, 1)].map { NSValue(caTransform3D: CATransform3DMakeScale($0.0, $0.1, 1)) }; a.keyTimes = [0, 0.25, 0.55, 0.8, 1]; a.duration = 0.6; a.timingFunctions = (0..<4).map { _ in CAMediaTimingFunction(name: .easeInEaseOut) }; a.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 120, preferred: 60); body.add(a, forKey: "hop") }
   /// Light became dark, or the other way round.
   func tint() { den.backgroundColor = T.den.cgColor; dot.backgroundColor = ink?.cgColor }
   /// The way in, after the brackets have landed.

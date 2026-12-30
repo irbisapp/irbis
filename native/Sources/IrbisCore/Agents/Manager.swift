@@ -9,6 +9,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
 
 /// Every card and the agent behind it. State lives on the main thread, slow work does not.
 @MainActor public final class Manager {
+  /// The cubs of agents you started yourself in a terminal. New agents get others.
+  public var visiting: Set<Cub.Cat> = []
   final class Agent { var card: Card, own: Private, run: AgentRun?, asks: [Ask] = [], busy = false, token = 0, poll: Timer?, gate: ((Bool) -> Void)?, keys: [String: String] = [:], loop = Loop(), pause: Ask?, force = false, gates: [String: (Bool) -> Void] = [:]; let web = Web(); init(_ c: Card, _ p: Private) { card = c; own = p } }
   public enum Attention { case done, failed, needsMe, stuck, budget, raced }
   /// The files each race starts from, and the models that read a change right now.

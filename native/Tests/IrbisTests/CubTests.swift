@@ -12,6 +12,11 @@ import XCTest
     XCTAssertEqual(Set(l).count, 8); XCTAssertEqual(l.last, .snow, "the face of your own cub is given out last"); let r = try await m.race(project: dir, request: "Change it", items: [], models: [a, Model(tool: "fake", id: "gpt-test-2", name: "GPT Test 2")]); XCTAssertNotEqual(r[0].face, r[1].face)
     m.wear(r[0].id, .puma); XCTAssertEqual(m.card(r[0].id)?.face, .puma); m.shutdown()
   }
+  /// An agent in one of your terminals has a cub as well: always the same one, and not one that another agent has.
+  func testAnAgentInATerminalGetsACubNobodyElseHas() async throws {
+    let one = Cub.cat(of: "tab-1"); XCTAssertEqual(Cub.cat(of: "tab-1"), one); XCTAssertEqual(Cub.cat(of: "tab-1", not: []), one); var had: Set<Cub.Cat> = []; for _ in 0..<8 { had.insert(Cub.cat(of: "tab-1", not: had)) }; XCTAssertEqual(had.count, 8); XCTAssertEqual(Cub.cat(of: "tab-1", not: had), one, "all are taken")
+    let (dir, m) = try repo(); m.visiting = [.snow, .panther]; let c = try await m.start(project: dir, request: "Fix it", items: [], model: a); XCTAssertFalse(m.visiting.contains(c.face)); m.shutdown()
+  }
   func testYourOwnCubBringsItsInstructions() async throws {
     let (dir, m) = try repo(), c = Cub(id: "1", cat: .lynx, name: "  Frost   the  careful one of all cubs", rule: "\nAlways add a test.\nKey: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n"), k = try await m.start(project: dir, request: "Fix it", items: [], model: a, cub: c)
     XCTAssertEqual(k.cub?.name, "Frost the careful one of"); XCTAssertEqual(k.face, .lynx); let p = Prompt.build(k, check: nil); XCTAssertTrue(p.contains("# My standing instructions")); XCTAssertTrue(p.contains("Always add a test.")); XCTAssertFalse(p.contains("abcdefghijklmnop"), "a key in them never reaches the agent"); XCTAssertLessThan(p.range(of: "Fix it")!.lowerBound, p.range(of: "standing")!.lowerBound)
