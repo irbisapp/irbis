@@ -2,27 +2,30 @@ import XCTest
 @testable import IrbisCore
 
 /// Questions that Irbis answers in two ways at once, with the scripted agent in throwaway repos.
-@MainActor final class TrailTests: XCTestCase {
-  private var dir = "", home = "", fake = "", m: Manager!, news: [(String, Manager.Attention)] = []
-  private static let site = ["package.json": #"{"scripts":{"test":"node --test"}}"#, "sum.js": "module.exports = (a, b) => a + b\n", "notes.txt": "hello\n", "test/sum.test.js": "const t = require('node:test'), a = require('assert')\nt('adds', () => a.equal(require('../sum.js')(1, 2), 3))\n"]
-  private func open(_ files: [String: String] = site, plan: [String: String] = [:], dirty: Bool = false) throws {
+@MainActor class TrailCase: XCTestCase {
+  var dir = "", home = "", fake = "", m: Manager!, news: [(String, Manager.Attention)] = []
+  static let site = ["package.json": #"{"scripts":{"test":"node --test"}}"#, "sum.js": "module.exports = (a, b) => a + b\n", "notes.txt": "hello\n", "test/sum.test.js": "const t = require('node:test'), a = require('assert')\nt('adds', () => a.equal(require('../sum.js')(1, 2), 3))\n"]
+  final func open(_ files: [String: String] = site, plan: [String: String] = [:], dirty: Bool = false) throws {
     fake = try tempFolder(["plan.json": String(decoding: try JSONSerialization.data(withJSONObject: plan), as: UTF8.self)]); home = try tempFolder([".zshrc": ""]); dir = try tempFolder(files); news = []
     let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path, node = try XCTUnwrap(["/opt/homebrew/bin/node", "/usr/local/bin/node"].first { Disk.has($0) } ?? LoginEnv.which("node"))
     for (k, v) in ["IRBIS_FAKE_AGENT": repo + "/tests/fake-agent.mjs", "IRBIS_FAKE_NODE": node, "IRBIS_FAKE_DIR": fake, "IRBIS_FAKE_TRAILS": "1", "HOME": home, "SHELL": "/bin/zsh", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"] { setenv(k, v, 1) }
     for a in [["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]] { try Git.text(dir, a) }; make()
   }
-  private func make() { m = Manager(Store(home + "/data")); m.attention = { [unowned self] c, a in news.append((c.id, a)) } }
+  final func make() { m = Manager(Store(home + "/data")); m.attention = { [unowned self] c, a in news.append((c.id, a)) } }
   override func tearDown() async throws { unsetenv("IRBIS_FAKE_TRAILS"); m?.shutdown(); m = nil }
-  private func ask(_ r: String) async throws -> String { try await m.start(project: dir, request: r, items: [Item(kind: .path, label: "notes.txt", path: "notes.txt")], model: Model(tool: "fake", id: "claude-test-1", name: "Claude Test 1")).id }
-  private func until(_ what: String, _ n: Double = 25, line: UInt = #line, _ f: () -> Bool) async throws { let end = Date().addingTimeInterval(n); while Date() < end { if f() { return }; try await Task.sleep(nanoseconds: 20_000_000) }; XCTFail("waited for \(what): " + m.every.map { "\($0.trail?.answer ?? "root") \($0.state) \($0.ask?.alone ?? "") \($0.failure?.message ?? "")" }.joined(separator: " | "), line: line); throw Problem("late") }
-  private func ready(_ id: String, line: UInt = #line) async throws -> [Card] { try await until("both ways", line: line) { m.card(id)?.fork?.state == .ready }; return m.ways(id) }
-  private func read(_ id: String, _ f: String) -> String? { Disk.read((m.agents[id]?.own.worktree ?? "") + "/" + f) }
+  final func ask(_ r: String) async throws -> String { try await m.start(project: dir, request: r, items: [Item(kind: .path, label: "notes.txt", path: "notes.txt")], model: Model(tool: "fake", id: "claude-test-1", name: "Claude Test 1")).id }
+  @nonobjc final func until(_ what: String, _ n: Double = 25, line: UInt = #line, _ f: () -> Bool) async throws { let end = Date().addingTimeInterval(n); while Date() < end { if f() { return }; try await Task.sleep(nanoseconds: 20_000_000) }; XCTFail("waited for \(what): " + m.every.map { "\($0.trail?.answer ?? "root") \($0.state) \($0.ask?.alone ?? "") \($0.failure?.message ?? "")" }.joined(separator: " | "), line: line); throw Problem("late") }
+  final func ready(_ id: String, line: UInt = #line) async throws -> [Card] { try await until("both ways", line: line) { m.card(id)?.fork?.state == .ready }; return m.ways(id) }
+  final func read(_ id: String, _ f: String) -> String? { Disk.read((m.agents[id]?.own.worktree ?? "") + "/" + f) }
   /// No copy, port, program or ref is left behind.
-  private func clean(line: UInt = #line) async throws {
-    try await until("the copies to go", line: line) { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/data/worktrees")) ?? []).isEmpty }; XCTAssertEqual(try Git.text(dir, ["for-each-ref", "refs/irbis"]), "", line: line); XCTAssertEqual(try Git.text(dir, ["worktree", "list"]).split(separator: "\n").count, 1, line: line)
+  final func clean(sleeps: Int? = nil, line: UInt = #line) async throws {
+    let ports = m.every.compactMap(\.port); try await until("the ports to be free", line: line) { !ports.contains { Manager.taken($0) } }
+    if let sleeps { try await until("the children to stop", line: line) { let r = try? Exec.run("/usr/bin/pgrep", ["-f", "sleep \(sleeps)"], cwd: "/", env: [:]); return (r?.out ?? Data()).isEmpty } }
+    try await until("the copies to go", line: line) { ((try? FileManager.default.contentsOfDirectory(atPath: home + "/data/worktrees")) ?? []).isEmpty }; try await until("the refs to go", line: line) { (try? Git.text(dir, ["for-each-ref", "refs/irbis"])) == "" }; XCTAssertEqual(try Git.text(dir, ["worktree", "list"]).split(separator: "\n").count, 1, line: line)
     let mine = home; try await until("the programs to stop", line: line) { let r = try? Exec.run("/usr/bin/pgrep", ["-f", mine], cwd: "/", env: [:]); return String(decoding: r?.out ?? Data(), as: UTF8.self).isEmpty }
   }
-
+}
+@MainActor final class TrailTests: TrailCase {
   // ---- the rules ----
 
   func testWhichQuestionsWaitForYou() {
