@@ -30,4 +30,8 @@ extension AppTests {
     // "By price" broke the test, so Irbis went on with "By name". It is still there when you want it.
     let r = (o[1]["words"] as! [String]).joined(separator: "\n"); XCTAssertTrue(r.contains("“By price” did not pass, so Irbis went on with “By name”."), r); XCTAssertFalse(r.contains("Did not pass"), r); let all = (o[2]["words"] as! [String]).joined(separator: "\n"); XCTAssertTrue(all.contains("Did not pass"), all); XCTAssertEqual(o[3]["at"] as? String, "By price", "and you can still take it")
   }
+  func testTheLimitForExtraTokensInTheWindow() throws {
+    let o = try run([prompt, ["size", 1200, 900], ["wait", 200], ["cmd", ","], ["wait", 150], ["press", "Agents"], ["settings"], ["press", "Fewer extra tokens"], ["press", "Fewer extra tokens"], ["settings"], ["press", "More extra tokens"], ["settings"], shotUI("settings-trails"), ["choose", "When an agent asks you something", "Off"], ["press", "Smaller budget"], ["settings"]], agent: true, setup: shopSite)
+    let v = o.compactMap { ($0["settings"] as? [String: Any])?["extra"] as? Int }; XCTAssertEqual(v, [1_000_000, 250_000, 500_000, 500_000]); XCTAssertEqual((o.last?["settings"] as? [String: Any])?["trails"] as? String, "Off")
+  }
 }
