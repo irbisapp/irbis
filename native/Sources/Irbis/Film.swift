@@ -6,7 +6,7 @@ import ScreenCaptureKit
 
 /// Films its own window over a picture, 60 times a second at full resolution. macOS lets an app film its own windows, and only those, without asking you.
 final class Film: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-  private let out: String, writer: AVAssetWriter, input: AVAssetWriterInput; private var stream: SCStream?, first: (() -> Void)?, want: [String] = [], got = 0, lost = 0; private let queue = DispatchQueue(label: "irbis.film"); @MainActor private static var wall: NSWindow?
+  private let out: String, writer: AVAssetWriter, input: AVAssetWriterInput; private var stream: SCStream?, first: (() -> Void)?, last: CVPixelBuffer?, got = 0, lost = 0; private let queue = DispatchQueue(label: "irbis.film"); @MainActor private static var wall: NSWindow?
   private init(_ o: String, _ w: Int, _ h: Int) throws {
     out = o; try? FileManager.default.removeItem(atPath: o); writer = try AVAssetWriter(outputURL: URL(fileURLWithPath: o), fileType: .mov)
     input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.proRes422HQ, AVVideoWidthKey: w, AVVideoHeightKey: h, AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]); input.expectsMediaDataInRealTime = true; writer.add(input); super.init(); writer.startWriting()
@@ -23,9 +23,10 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
   func stream(_ s: SCStream, didOutputSampleBuffer b: CMSampleBuffer, of t: SCStreamOutputType) {
     guard let a = (CMSampleBufferGetSampleAttachmentsArray(b, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first, a[.status] as? Int == SCFrameStatus.complete.rawValue else { return }; got += 1; if let f = first { first = nil; writer.startSession(atSourceTime: b.presentationTimeStamp); DispatchQueue.main.async(execute: f) }
     if input.isReadyForMoreMediaData { if !input.append(b) { lost += 1000 } } else { lost += 1 }
-    if !want.isEmpty, let q = b.imageBuffer { let to = want.removeFirst(); try? CIContext().writePNGRepresentation(of: CIImage(cvPixelBuffer: q), to: URL(fileURLWithPath: to), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) }
+    last = b.imageBuffer
   }
-  func picture(_ to: String) { queue.async { self.want.append(to) } }
+  /// Saves what was on screen last. Nothing new comes while nothing moves.
+  func picture(_ to: String) { queue.async { if let q = self.last { try? CIContext().writePNGRepresentation(of: CIImage(cvPixelBuffer: q), to: URL(fileURLWithPath: to), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) } } }
   func stop() async -> [String: Any] { try? await stream?.stopCapture(); queue.sync {}; input.markAsFinished(); await writer.finishWriting(); return ["film": out, "pictures": got, "lost": lost, "fine": writer.status == .completed] }
 }
 #endif
