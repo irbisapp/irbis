@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Irbis",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Point at something on a page you are building and send it to Irbis on this Mac.",
   "minimum_chrome_version": "127",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0M0nZighGECoOq2ngOnYcAbzrv56NVH43Cy0yZ0LlLZzJWTL7ayr4E+Qw3bOwJrwVkazDqipJhTRf82c8UlCLefxOt5mpPMaV1qG82aYbpfc4y9+t0kXsZu2Jxqlp4r7UnKSxPvXvpSuBfP6c6zUJYPfE8zXRrA9211lpsV/qTF4d/IJWZSQ04Wi4zlX/2yAzKfMiEXij+R2Pc0/mxiF2oTMNTfpEJwbEf4BxzvrN/7vOkPSGA98x5EcyNBaru+zXFnu8VKMneHeNzurX0IRp+K7hammoYuIFp/DNZS6iEdfNWyz/lr+1Ot/hJeUeGBNMsnqObcKkCFGGiEjOehStQIDAQAB",
