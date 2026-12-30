@@ -3,16 +3,16 @@
 	"name": "nokto-phone",
 	"main": "worker.js",
 	"compatibility_date": "2026-12-01",
-	// Only these two, and both lead to the same rooms: no workers.dev address, and no preview links.
-	// The second is the one of Irbis up to 0.11. Phones that were connected there stay there, so it has to stay online.
-	"routes": [{ "pattern": "phone.onirbis.xyz", "custom_domain": true }, { "pattern": "phone.noktoterm.xyz", "custom_domain": true }],
+	// Only these, and all lead to the same rooms: no workers.dev address, and no preview links.
+	// The second is from Irbis 0.12.0 and the third from before. Phones that were connected there stay there, so both have to stay online.
+	"routes": [{ "pattern": "phone.onirbis.dev", "custom_domain": true }, { "pattern": "phone.onirbis.xyz", "custom_domain": true }, { "pattern": "phone.noktoterm.xyz", "custom_domain": true }],
 	"workers_dev": false,
 	"preview_urls": false,
 	"send_metrics": false,
 	// No logs, of anything.
 	"observability": { "enabled": false },
 	"logpush": false,
-	"vars": { "ORIGIN": "https://phone.onirbis.xyz https://phone.noktoterm.xyz" },
+	"vars": { "ORIGIN": "https://phone.onirbis.dev https://phone.onirbis.xyz https://phone.noktoterm.xyz" },
 	// The page. Made by build.mjs from page/.
 	"assets": { "directory": "./public", "not_found_handling": "none" },
 	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },

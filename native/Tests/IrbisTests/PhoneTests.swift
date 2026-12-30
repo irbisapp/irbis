@@ -92,10 +92,10 @@ import XCTest
     let m = Manager(s), p = Phone(m, version: "9.9", relay: "ws://127.0.0.1:9 http://x"); p.start(); XCTAssertEqual(p.phase, .off); XCTAssertEqual(p.devices, []); m.shutdown()
   }
   func testTheRelayIsIrbissOwn() throws {
-    XCTAssertEqual(Phone.live, Relay.Place(socket: "wss://phone.onirbis.xyz", origin: "https://phone.onirbis.xyz")); XCTAssertEqual(Phone.first, "https://phone.noktoterm.xyz")
-    // The server has to answer at both, or phones that were connected before are cut off.
+    XCTAssertEqual(Phone.live, Relay.Place(socket: "wss://phone.onirbis.dev", origin: "https://phone.onirbis.dev")); XCTAssertEqual(Phone.first, "https://phone.noktoterm.xyz")
+    // The server has to answer at all of them, or phones that were connected before are cut off.
     let u = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(), t = try String(contentsOf: u.appendingPathComponent("relay/wrangler.jsonc"), encoding: .utf8)
-    for h in ["phone.onirbis.xyz", "phone.noktoterm.xyz"] { XCTAssertTrue(t.contains(#"{ "pattern": "\#(h)", "custom_domain": true }"#), h) }; XCTAssertTrue(t.contains(#""ORIGIN": "\#(Phone.live.origin) \#(Phone.first)""#))
+    for h in ["phone.onirbis.dev", "phone.onirbis.xyz", "phone.noktoterm.xyz"] { XCTAssertTrue(t.contains(#"{ "pattern": "\#(h)", "custom_domain": true }"#), h) }; XCTAssertTrue(t.contains(#""ORIGIN": "\#(Phone.live.origin) https://phone.onirbis.xyz \#(Phone.first)""#))
   }
   /// A phone from 0.11 was connected at the old address. Its Face ID only works there, so nothing about it may move.
   func testAPhoneFromTheOldAddressStaysThere() async throws {

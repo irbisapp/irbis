@@ -16,8 +16,8 @@ import Foundation
   var now: () -> Date = Date.init, post: (URLRequest) async throws -> Int = Phone.post
   private var saved: Saved, relay: Relay?, turn = 0, retry: DispatchWorkItem?, wait = 2.0
   /// The relay everyone uses. Only tests take another one: its socket and the address of its page, with a space between.
-  static let live = Relay.Place(socket: "wss://phone.onirbis.xyz", origin: "https://phone.onirbis.xyz")
-  /// The address before that. It leads to the same relay. Face ID belongs to the address it was set up at, so a phone stays at its own.
+  static let live = Relay.Place(socket: "wss://phone.onirbis.dev", origin: "https://phone.onirbis.dev")
+  /// The first address. It leads to the same relay, and so does phone.onirbis.xyz, which only 0.12.0 gave out. Face ID belongs to the address it was set up at, so a phone stays at its own.
   static let first = "https://phone.noktoterm.xyz"
   private func home(_ d: Device) -> Relay.Place { Relay.Place(socket: place.socket, origin: d.page ?? Self.first) }
   public init(_ m: Manager, version v: String, relay p: String? = nil) {

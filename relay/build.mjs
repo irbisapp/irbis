@@ -1,6 +1,6 @@
 // Makes relay/public: the phone's page as the relay hands it out. The files in page/, the fonts and logos of the app, and the headers.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'
-const here = path.dirname(fileURLToPath(import.meta.url)), R = path.join(here, '../native/Resources'), out = process.argv[2] || path.join(here, 'public'), origin = process.argv[3] || 'https://phone.onirbis.xyz https://phone.noktoterm.xyz'
+const here = path.dirname(fileURLToPath(import.meta.url)), R = path.join(here, '../native/Resources'), out = process.argv[2] || path.join(here, 'public'), origin = process.argv[3] || 'https://phone.onirbis.dev https://phone.onirbis.xyz https://phone.noktoterm.xyz'
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out + '/logos', { recursive: true })
 for (const f of ['index.html', 'app.css', 'app.js', 'sw.js', 'tunnel.js', 'icon-180.png', 'icon-512.png']) fs.copyFileSync(`${here}/page/${f}`, `${out}/${f}`)
 for (const f of ['Geist-Regular.ttf', 'Geist-Medium.ttf', 'GeistMono-Regular.ttf']) fs.copyFileSync(`${R}/${f}`, `${out}/${f}`)
