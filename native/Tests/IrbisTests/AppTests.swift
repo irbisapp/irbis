@@ -49,6 +49,14 @@ final class AppTests: XCTestCase {
     let o = try run([prompt, ["type", "sh icons.sh"], ["key", "return"], ["until", "END"], ["wait", 100], shot("icons"), ["text"]], home: ["icons.sh": "printf ' \\356\\202\\240 main  \\357\\204\\223  \\357\\201\\273  \\357\\204\\241  \\356\\230\\206  \\356\\236\\250  \\356\\230\\235  \\357\\222\\211  \\363\\260\\212\\242  \\363\\260\\214\\240  \\356\\202\\260 \\356\\202\\262 \\356\\202\\266 \\356\\202\\264\\nEND\\n'\n"]); XCTAssertTrue((o[0]["text"] as! String).contains("\u{F07B}"))
     XCTAssertTrue(FileManager.default.fileExists(atPath: Self.root + "/build/IrbisDriver.app/Contents/Resources/SymbolsNerdFontMono-Regular.ttf"))
   }
+  /// Who updated from Nokto still has the app in Nokto.app. Finder and the Dock call it Irbis all the same.
+  func testTheOldFileShowsTheNewName() throws {
+    let d = NSTemporaryDirectory() + "nokto-name-" + UUID().uuidString, fm = FileManager.default; defer { try? fm.removeItem(atPath: d) }; let from = Self.root + "/build/IrbisDriver.app/Contents"
+    for n in ["Nokto", "Irbis"] {
+      let to = d + "/\(n).app/Contents"; for x in ["/MacOS", "/Resources"] { try fm.createDirectory(atPath: to + x, withIntermediateDirectories: true) }; for x in ["/Info.plist", "/Resources/en.lproj", "/MacOS/Irbis"] { try fm.copyItem(atPath: from + x, toPath: to + x) }
+      XCTAssertEqual(fm.displayName(atPath: d + "/\(n).app"), "Irbis"); XCTAssertEqual(Bundle(path: d + "/\(n).app")?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Irbis", "what macOS asks you for says Irbis")
+    }
+  }
   func testShellColorsAndTitle() throws {
     let o = try run([prompt, ["type", "sh colors.sh"], ["key", "return"], ["until", "END"], ["wait", 100], shot("colors"), ["text"]], home: ["colors.sh": #"""
       printf '\033]2;my title\007'; for i in 0 1 2 3 4 5 6 7; do printf "\033[3${i}m color$i \033[9${i}m bright \033[0;4${i}m  \033[0m"; done; echo
