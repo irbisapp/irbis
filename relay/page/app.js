@@ -160,7 +160,7 @@ const plus = c => [c.add ? h('u', { class: 'add' }, '+' + c.add) : null, c.del ?
 const dot = c => h('i', { class: c.state === 'working' ? 'dot spin' : 'dot ' + c.tone })
 /// The agent's cub: it reads, hops, smiles or sleeps like the one on the Mac. A Mac from before there were cubs sends none, and one can turn them off.
 const cats = ['snow-leopard', 'black-panther', 'tiger', 'lynx', 'clouded-leopard', 'cheetah', 'puma', 'white-tiger'], cubbed = c => cats.includes(c.cub) && !(S.me && S.me.cubs === false)
-const cub = c => h('i', { class: `cub ${['works', 'asks', 'happy', 'sad', 'sleeps'].includes(c.pose) ? c.pose : 'sits'}`, 'aria-hidden': 'true' }, h('i', { class: 'den' }, h('i', { class: 'cat ' + c.cub })), h('i', { class: 'mk ' + (c.state === 'working' ? 'blue' : c.tone) }))
+const cub = c => h('i', { class: `cub ${['works', 'asks', 'happy', 'sad', 'sleeps'].includes(c.pose) ? c.pose : 'sits'}`, 'aria-hidden': 'true' }, h('i', { class: 'den' }, h('i', { class: 'cat ' + c.cub })), h('i', { class: 'lamp ' + (c.state === 'working' ? 'blue' : c.tone) }))
 function status() { return h('span', { class: 'live ' + (S.net === 'off' ? 'off' : S.net === 'on' ? '' : 'wait'), role: 'status' }, h('i'), S.net === 'off' ? 'Offline' : S.net === 'on' ? S.me && S.me.mac || 'Mac' : 'Connecting') }
 const brand = () => h('header', { class: 'top' }, h('div', { class: 'brand', 'aria-label': 'Irbis' }, ic('mark', 'mk'), ic('word', 'wd')), status())
 const tabs = () => h('nav', { class: 'tabs' }, [['agents', 'Agents', 'bot'], ['new', 'New task', 'square-pen'], ['settings', 'Settings', 'settings']].map(([k, n, i]) => h('button', { type: 'button', class: S.tab === k ? 'on' : '', 'aria-current': S.tab === k ? 'page' : null, onclick: () => tab(k) }, ic(i), h('span', null, n))))
@@ -182,7 +182,7 @@ const mail = m => [h('div', { class: 'me' + (m.state === 'sent' ? '' : ' wait'),
 
 function agent() {
   const c = S.card, row = (S.list || []).find(x => x.id === S.open), o = c || row, chat = S.side === 'chat'
-  const nav = h('header', { class: 'nav' }, h('button', { type: 'button', class: 'bk', 'aria-label': 'Back', onclick: leave }, ic('chevron-left', 's24')), h('div', null, h('b', null, o ? o.title : 'Agent'), o ? h('small', null, logo(o.model), h('span', null, o.model.name), h('span', { class: o.tone }, o.word), o.state === 'working' && o.start ? h('span', { 'data-t': o.start }, span(secs() - o.start)) : null) : null))
+  const nav = h('header', { class: 'nav' }, h('button', { type: 'button', class: 'bk', 'aria-label': 'Back', onclick: leave }, ic('chevron-left', 's24')), o && cubbed(o) ? cub(o) : null, h('div', null, h('b', null, o ? o.title : 'Agent'), o ? h('small', null, logo(o.model), h('span', null, o.model.name), h('span', { class: o.tone }, o.word), o.state === 'working' && o.start ? h('span', { 'data-t': o.start }, span(secs() - o.start)) : null) : null))
   const seg = h('div', { class: 'seg' + (chat ? ' r' : ''), role: 'tablist' }, [['result', 'Result'], ['chat', 'Chat']].map(([k, n]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.side === k), class: S.side === k ? 'on' : '', onclick: () => { S.side = k; draw(); if (k === 'chat') bottom(true) } }, n)))
   if (!c) return [nav, seg, h('main', { key: 'wait' }, away(), [1, 2, 3].map(n => h('div', { class: 'skr' }, h('div', null, h('div', { class: 'sk w' + n }), h('div', { class: 'sk t w' + (4 - n) })))))]
   return [nav, seg, ...(chat ? talk(c) : result(c))]

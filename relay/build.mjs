@@ -5,6 +5,8 @@ fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out + '/logos', {
 for (const f of ['index.html', 'app.css', 'app.js', 'sw.js', 'tunnel.js', 'icon-180.png', 'icon-512.png']) fs.copyFileSync(`${here}/page/${f}`, `${out}/${f}`)
 for (const f of ['Geist-Regular.ttf', 'Geist-Medium.ttf', 'GeistMono-Regular.ttf']) fs.copyFileSync(`${R}/${f}`, `${out}/${f}`)
 for (const f of ['claude.svg', 'gemini.svg', 'openai.svg', 'minimax.svg', 'deepseek.png']) fs.copyFileSync(`${R}/logos/${f}`, `${out}/logos/${f}`)
+// The page shows logos in one gray. Gemini's file is a small photo cut to a star, which Safari cannot do that with, so the phone gets only the star's outline.
+fs.writeFileSync(`${out}/logos/gemini.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><path d="${/<path d="([^"]+)"/.exec(fs.readFileSync(`${R}/logos/gemini.svg`, 'utf8'))[1]}"/></svg>`)
 fs.mkdirSync(out + '/cubs'); for (const f of fs.readdirSync(R + '/cubs').filter(f => f.endsWith('-192.png'))) fs.copyFileSync(`${R}/cubs/${f}`, `${out}/cubs/${f.replace('-192', '')}`)
 const ws = origin.replace(/^https/, 'wss')
 fs.writeFileSync(out + '/_headers', `/*
