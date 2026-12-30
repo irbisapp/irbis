@@ -3,7 +3,7 @@ import IrbisCore
 
 /// The models of one race next to each other: what each changed, what Irbis saw when it ran it, and what it cost. You keep one.
 final class RaceSheet: Pane {
-  private let id: String, manager: Manager; private var cards: [Card] = [], box = NSRect.zero, words: [(NSAttributedString, NSRect)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], dots: [(NSColor, NSRect)] = [], tiles: [(NSRect, Bool)] = [], buttons: [Button] = [], waiting = false, timer: Timer?
+  private let id: String, manager: Manager; private var cards: [Card] = [], box = NSRect.zero, words: [(NSAttributedString, NSRect)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], dots: [(NSColor, NSRect)] = [], tiles: [(NSRect, Bool)] = [], buttons: [Button] = [], faces: [String: CubView] = [:], waiting = false, timer: Timer?
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close") { [weak self] in self?.close() }
   var close: () -> Void = {}, open: (String) -> Void = { _ in }, keep: (String) -> Void = { _ in }
   init(_ i: String, _ m: Manager) { id = i; manager = m; super.init(); fill = T.veil; addSubview(x); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Race")
@@ -16,11 +16,12 @@ final class RaceSheet: Pane {
   func build() {
     cards = manager.racers(id); guard !cards.isEmpty, bounds.width > 0 else { return }; words = []; pics = []; dots = []; tiles = []; let had = buttons.firstIndex { window?.firstResponder === $0 }; buttons.forEach { $0.removeFromSuperview() }; buttons = []
     let n = CGFloat(cards.count), w = min(bounds.width - 48, max(520, n * 300 + 40)), one = ((w - 40 - 12 * (n - 1)) / n).rounded(.down), ask = T.str(cards[0].name, T.ui(), T.dim, line: 20, wrap: true), ah = min(40, T.size(ask, w - 90).height)
-    var high: CGFloat = 0; let live = cards.contains { $0.state == .done && !$0.files.isEmpty }
+    let cubs = manager.store.settings.showsCubs, nest: CGFloat = cubs ? 50 : 0; var high: CGFloat = 0; let live = cards.contains { $0.state == .done && !$0.files.isEmpty }
     func column(_ c: Card, _ X: CGFloat) {
       let L = X + 14, W = one - 28; var y: CGFloat = 14 + 46 + ah + 14; let (tone, word) = c.look
       func put(_ s: NSAttributedString, _ h: CGFloat, max: CGFloat = 1e4, x: CGFloat = 0) { let t = min(max, h == 0 ? T.size(s, W - x).height : h); words.append((s, NSRect(x: L + x, y: y, width: W - x, height: t))); y += t }
-      if let i = T.logo(c.model, 16) { pics.append((i, L, y + 2)) }; put(T.str(c.model.name, T.ui(14, medium: true), T.text), 20, x: 24); y += 6; dots.append((tone, NSRect(x: L + 1, y: y + 7, width: 6, height: 6))); put(T.str(word, T.ui(), c.over ? tone == T.gray ? T.dim : tone : T.dim), 20, x: 16); y += 14
+      if cubs { let f = faces[c.id] ?? { let f = CubView(40); f.enabled = false; f.setAccessibilityElement(false); addSubview(f); faces[c.id] = f; return f }(); f.setFrameOrigin(NSPoint(x: L, y: y + 3)); f.cub.show(c.face, c.pose, dot: c.look.0, seed: c.id) } // Its place in the window follows below.
+      if let i = T.logo(c.model, 16) { pics.append((i, L + nest, y + 2)) }; put(T.str(c.model.name, T.ui(14, medium: true), T.text), 20, x: nest + 24); y += cubs ? 2 : 6; if !cubs { dots.append((tone, NSRect(x: L + 1, y: y + 7, width: 6, height: 6))) }; put(T.str(word, T.ui(), c.over ? tone == T.gray ? T.dim : tone : T.dim), 20, x: cubs ? nest : 16); y += 14
       let plus = NSMutableAttributedString(attributedString: T.str("+\(c.added)", T.mono(18), c.files.isEmpty ? T.quiet : T.green, line: 26)); plus.append(T.str("  −\(c.gone)", T.mono(18), c.files.isEmpty ? T.quiet : T.red, line: 26)); if c.kind != .explain { put(plus, 26); y += 2 }
       put(T.str([c.kind == .explain ? "" : c.files.count == 1 ? "1 file" : "\(c.files.count) files", (c.usage?.total ?? 0) > 0 ? "\(tokens(c.usage!.total)) tokens" : "", c.time].filter { !$0.isEmpty }.joined(separator: "   "), T.ui(12), T.dim), 18); y += 10
       /// What Irbis ran itself, never what the model says about it.
@@ -33,7 +34,7 @@ final class RaceSheet: Pane {
       if !c.files.isEmpty { y += 10; for f in c.files.prefix(5) { if let i = T.icon(FileIcon.name(f.path), T.gray, 14) { pics.append((i, L, y + 3)) }; put(T.str((f.path as NSString).lastPathComponent, T.ui(12), T.dim), 20, x: 22) }; if c.files.count > 5 { put(T.str("and \(c.files.count - 5) more", T.ui(12), T.quiet), 20, x: 22) } }
       high = max(high, y)
     }
-    for (i, c) in cards.enumerated() { column(c, 20 + CGFloat(i) * (one + 12)) }; let top = 14 + 46 + ah, foot = high + 14, h = min(bounds.height - 88, foot + 40 + 14 + 34); box = NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(48, ((bounds.height - h) / 2)).rounded(), width: w, height: h); let low = h - 34 - 14 - 40
+    for (i, c) in cards.enumerated() { column(c, 20 + CGFloat(i) * (one + 12)) }; let top = 14 + 46 + ah, foot = high + 14, h = min(bounds.height - 88, foot + 40 + 14 + 34); box = NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(48, ((bounds.height - h) / 2)).rounded(), width: w, height: h); let low = h - 34 - 14 - 40; for f in faces.values { f.setFrameOrigin(NSPoint(x: box.minX + f.frame.minX, y: box.minY + f.frame.minY)) }
     for (i, c) in cards.enumerated() {
       let X = 20 + CGFloat(i) * (one + 12); tiles.append((NSRect(x: X, y: top, width: one, height: low + 40 + 2 - top), c.standing == 2)); var bx = X + 10
       let can = c.state == .done && !c.files.isEmpty && c.conflicts == nil, l = (can ? [Button("Keep this one", c.standing == 2 || !cards.contains { $0.standing == 2 } ? .main : .plain) { [unowned self] in keep(c.id) }] : []) + [Button(c.over ? "Look closer" : "Follow it") { [unowned self] in open(c.id) }]

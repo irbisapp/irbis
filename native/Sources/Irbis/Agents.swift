@@ -22,7 +22,7 @@ final class AgentList: Rows {
   /// Your open pull requests of this project, and the one you look at.
   var pulls: [Pull] = [] { didSet { guard pulls != oldValue else { return }; if pulls.map(\.link) != oldValue.map(\.link) { build() } else { needsDisplay = true } } }; var seen: String? { didSet { if seen != oldValue { needsDisplay = true } } }; var see: (String) -> Void = { _ in }
   private func pull(_ l: String) -> Pull? { pulls.first { $0.link == l } }
-  let manager: Manager; private(set) var cards: [String: Card] = [:], cells: [Cell] = [], settledOpen = false; private var rings: [String: CAShapeLayer] = [:], timer: Timer?, arriving: String?
+  let manager: Manager; private(set) var cards: [String: Card] = [:], cells: [Cell] = [], settledOpen = false; private var rings: [String: CAShapeLayer] = [:], faces: [String: CubLayer] = [:], timer: Timer?, arriving: String?
   var show: (String) -> Void = { _ in }, recheck: () -> Void = {}
   /// The agent whose details are open.
   var chosen: String? { didSet { if chosen != oldValue { needsDisplay = true; if let c = chosen, let i = cells.firstIndex(of: .card(c)) { cursor = i } } } }
@@ -35,6 +35,9 @@ final class AgentList: Rows {
   }
   required init?(coder: NSCoder) { fatalError() }
   override var keys: Bool { true }
+  /// Each agent has its cub on the left, and the words start further in.
+  private var cubs: Bool { manager.store.settings.showsCubs }; private var lead: CGFloat { cubs ? 54 : 34 }
+  func restyle() { build() }
 
   // ---- what is in it ----
 
@@ -43,7 +46,7 @@ final class AgentList: Rows {
     if a { arriving = c.id }; let old = cards[c.id]; cards[c.id] = c
     if old?.group == c.group, old?.state == c.state, old?.position == c.position, let i = cells.firstIndex(of: .card(c.id)) {
       // Agents talk many times a second. The row is drawn again only when something it shows is different.
-      if let o = old, o.files.count == c.files.count, o.overlaps.isEmpty == c.overlaps.isEmpty, o.name == c.name, o.look == c.look, o.hold == c.hold, o.model == c.model, o.doneAt == c.doneAt, o.startedAt == c.startedAt { return }; setNeedsDisplay(rect(i)); put() } else { build() }
+      if let o = old, o.files.count == c.files.count, o.overlaps.isEmpty == c.overlaps.isEmpty, o.name == c.name, o.cub == c.cub, o.look == c.look, o.hold == c.hold, o.model == c.model, o.doneAt == c.doneAt, o.startedAt == c.startedAt { return }; setNeedsDisplay(rect(i)); put() } else { build() }
   }
   func remove(_ id: String) { cards[id] = nil; build() }
   /// All cards of a group in the order they are listed.
@@ -75,8 +78,10 @@ final class AgentList: Rows {
 
   /// The ring turns inside Core Animation at a low rate, without this app doing anything.
   private func spin() {
-    var live: Set<String> = []; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    for i in shown { if let id = busy(i), id != arriving {
+    var live: Set<String> = [], near: Set<String> = []; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    if cubs { for i in shown { if case .card(let id) = cells[i], id != arriving, let c = cards[id] { near.insert(id); let l = faces[id] ?? { let l = CubLayer(32); layer?.addSublayer(l); faces[id] = l; return l }(); l.position = CGPoint(x: 28, y: rect(i).midY); l.show(c.face, c.pose, dot: c.look.0, seed: id); l.opacity = c.group == .settled ? 0.6 : 1 } } }
+    for (id, l) in faces where !near.contains(id) { l.removeFromSuperlayer(); faces[id] = nil }
+    for i in shown { if !cubs, let id = busy(i), id != arriving {
       live.insert(id); let r = rect(i), l = rings[id] ?? { let l = CAShapeLayer(); l.bounds = CGRect(x: 0, y: 0, width: 10, height: 10); let p = CGMutablePath(); p.addArc(center: CGPoint(x: 5, y: 5), radius: 4.25, startAngle: 0, endAngle: .pi * 1.4, clockwise: false); l.path = p; l.fillColor = nil; l.strokeColor = T.blue.cgColor; l.lineWidth = 1.5; l.lineCap = .round; layer?.addSublayer(l); rings[id] = l
         if !T.still { let a = CABasicAnimation(keyPath: "transform.rotation.z"); a.fromValue = 0; a.toValue = Double.pi * 2; a.duration = 1.8; a.repeatCount = .infinity; a.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 20, preferred: 15); a.isRemovedOnCompletion = false; l.add(a, forKey: "turn") }; return l }()
       l.contentsScale = window?.backingScaleFactor ?? 2; l.position = CGPoint(x: 20, y: r.minY + 16) } }
@@ -86,9 +91,9 @@ final class AgentList: Rows {
   /// The clock runs only while someone works and the list can be seen.
   func wake() {
     let live = !isHiddenOrHasHiddenAncestor && cards.values.contains { $0.state == .working }
-    if live, timer == nil { let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let self, self.window?.occlusionState.contains(.visible) == true else { return }; for i in self.shown { if case .card(let id) = self.cells[i], self.cards[id]?.state == .working { let r = self.rect(i); self.setNeedsDisplay(NSRect(x: 50, y: r.minY + 25, width: 90, height: 20)) } } } }; t.tolerance = 0.2; RunLoop.main.add(t, forMode: .common); timer = t } else if !live { timer?.invalidate(); timer = nil }
+    if live, timer == nil { let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let self, self.window?.occlusionState.contains(.visible) == true else { return }; for i in self.shown { if case .card(let id) = self.cells[i], self.cards[id]?.state == .working { let r = self.rect(i); self.setNeedsDisplay(NSRect(x: self.lead, y: r.minY + 25, width: self.cubs ? r.width - self.lead : 106, height: 20)) } } } }; t.tolerance = 0.2; RunLoop.main.add(t, forMode: .common); timer = t } else if !live { timer?.invalidate(); timer = nil }
   }
-  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); rings.values.forEach { $0.strokeColor = T.blue.cgColor } }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); rings.values.forEach { $0.strokeColor = T.blue.cgColor }; faces.values.forEach { $0.tint() } }
   override func viewDidHide() { super.viewDidHide(); wake() }; override func viewDidUnhide() { super.viewDidUnhide(); wake(); spin() }
 
   // ---- using it ----
@@ -99,12 +104,12 @@ final class AgentList: Rows {
   override func moved() { if chosen != nil, case .card(let id) = cells[cursor] { show(id) } }
   /// Where a row is, in window coordinates, for the brackets that fly into it.
   func place(_ id: String) -> NSRect? { guard !isHiddenOrHasHiddenAncestor, let i = cells.firstIndex(of: .card(id)) else { return nil }; reveal(i); return convert(rect(i).insetBy(dx: 6, dy: 1), to: nil) }
-  func landed() { if arriving != nil { arriving = nil; spin(); needsDisplay = true } }
+  func landed() { if let a = arriving { arriving = nil; spin(); faces[a]?.arrive(); needsDisplay = true } }
   override func label(_ i: Int) -> String {
     switch cells[i] { case .head(let g, let n): return "\(g.title), \(n)" + (g == .settled ? settledOpen ? ", open" : ", closed" : ""); case .search: return ""; case .nothing: return "Nothing found"; case .own(let n): return "In your terminals, \(n)"; case .pulls(let n): return "Pull requests, \(n)"
     case .pull(let l): guard let p = pull(l) else { return "" }; return [ "Pull request \(p.number), \(p.title). \(p.status.word)", p.said].filter { !$0.isEmpty }.joined(separator: ", ")
     case .guest(let id): guard let g = guests.first(where: { $0.id == id }) else { return "" }; return "\(g.name). \(g.working ? "Working" : "Your turn"), \(g.tool) in a terminal, works in your folder"
-    case .card(let id): guard let c = cards[id] else { return "" }; return "\(c.name). \(c.look.1), \(c.model.name)" + (c.time.isEmpty ? "" : ", \(c.time)") + (c.files.isEmpty ? "" : ", \(c.files.count == 1 ? "1 file" : "\(c.files.count) files") changed") + (c.overlaps.isEmpty ? "" : ", another agent edits the same files") }
+    case .card(let id): guard let c = cards[id] else { return "" }; return "\(c.name). \(c.look.1), " + (c.cub.map { $0.name.isEmpty ? "" : "\($0.name), " } ?? "") + c.model.name + (c.time.isEmpty ? "" : ", \(c.time)") + (c.files.isEmpty ? "" : ", \(c.files.count == 1 ? "1 file" : "\(c.files.count) files") changed") + (c.overlaps.isEmpty ? "" : ", another agent edits the same files") }
   }
   override func back(_ i: Int, _ r: NSRect) {
     if case .pull(let l) = cells[i], l == seen { T.white(0.1).setFill(); return r.insetBy(dx: 6, dy: 1).round(8).fill() }
@@ -118,20 +123,24 @@ final class AgentList: Rows {
     case .head(let g, let n): let t = T.str(g.title, T.ui(12), g == .needsYou ? T.yellow : T.dim), x: CGFloat = g == .settled ? 32 : 14; if g == .settled { T.icon(settledOpen ? "chevron-down" : "chevron-right", T.dim, 14)?.at(13, r.minY + 11) }; T.draw(t, NSRect(x: x, y: r.minY + 8, width: 160, height: 20)); T.draw(T.str("\(n)", T.ui(12), T.quiet), NSRect(x: x + t.size().width + 8, y: r.minY + 8, width: 40, height: 20))
     case .own(let n): let t = T.str("In your terminals", T.ui(12), T.dim); T.draw(t, NSRect(x: 14, y: r.minY + 8, width: 160, height: 20)); T.draw(T.str("\(n)", T.ui(12), T.quiet), NSRect(x: 22 + t.size().width, y: r.minY + 8, width: 40, height: 20))
     case .guest(let id):
-      guard let g = guests.first(where: { $0.id == id }) else { return }; let y = r.minY + 6; if !g.working { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
-      T.draw(T.str(g.name, T.ui(), T.text), NSRect(x: 34, y: y, width: w - 50, height: 20)); T.agent(g.logo, 14)?.at(34, y + 22); T.draw(T.str(g.working ? "Working" : "Your turn", T.ui(12), T.dim), NSRect(x: 56, y: y + 19, width: max(0, w - 68), height: 20))
+      guard let g = guests.first(where: { $0.id == id }) else { return }; let y = r.minY + 6; if cubs { tile(r, T.agent(g.logo, 16), g.working ? T.blue : T.yellow) } else if !g.working { T.yellow.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
+      T.draw(T.str(g.name, T.ui(), T.text), NSRect(x: lead, y: y, width: w - lead - 16, height: 20)); if !cubs { T.agent(g.logo, 14)?.at(34, y + 22) }; T.draw(T.str(g.working ? "Working" : "Your turn", T.ui(12), T.dim), NSRect(x: cubs ? lead : 56, y: y + 19, width: max(0, w - 68), height: 20))
     case .pulls(let n): let t = T.str("Pull requests", T.ui(12), T.dim); T.draw(t, NSRect(x: 14, y: r.minY + 8, width: 160, height: 20)); T.draw(T.str("\(n)", T.ui(12), T.quiet), NSRect(x: 22 + t.size().width, y: r.minY + 8, width: 40, height: 20))
     case .pull(let l):
-      guard let p = pull(l) else { return }; let y = r.minY + 6, s = p.status, c = Shell.ink(s.tone); c.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill(); T.draw(T.str(p.title, T.ui(), T.text), NSRect(x: 34, y: y, width: w - 50, height: 20)); T.icon("git-pull-request", T.gray, 14)?.at(34, y + 22)
-      let t = NSMutableAttributedString(attributedString: T.str("#\(p.number)  ", T.ui(12), T.dim)); t.append(T.str(s.word, T.ui(12), p.calls ? c : T.dim)); if p.open > 0 { t.append(T.str("  " + p.said, T.ui(12), T.dim)) }; T.draw(t, NSRect(x: 56, y: y + 19, width: max(0, w - 68), height: 20))
+      guard let p = pull(l) else { return }; let y = r.minY + 6, s = p.status, c = Shell.ink(s.tone); if cubs { tile(r, T.icon("git-pull-request", T.dim), c) } else { c.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill(); T.icon("git-pull-request", T.gray, 14)?.at(34, y + 22) }; T.draw(T.str(p.title, T.ui(), T.text), NSRect(x: lead, y: y, width: w - lead - 16, height: 20))
+      let t = NSMutableAttributedString(attributedString: T.str("#\(p.number)  ", T.ui(12), T.dim)); t.append(T.str(s.word, T.ui(12), p.calls ? c : T.dim)); if p.open > 0 { t.append(T.str("  " + p.said, T.ui(12), T.dim)) }; T.draw(t, NSRect(x: cubs ? lead : 56, y: y + 19, width: max(0, w - 68), height: 20))
     case .search: T.white(0.07).setFill(); NSRect(x: 12, y: r.minY + 3, width: w - 24, height: 28).round(6).fill()
     case .nothing: T.draw(T.str("Nothing found", T.ui(12), T.dim), NSRect(x: 16, y: r.minY + 5, width: w - 32, height: 20))
     case .card(let id):
-      guard let c = cards[id], id != arriving else { return }; let set = c.group == .settled, y = r.minY + 6; if c.state != .working { c.look.0.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
-      let hint = (i == over || i == cursor && window?.firstResponder === self) ? listed.firstIndex(of: id).flatMap { $0 < 9 ? Shortcuts.text("Jump to Agent \($0 + 1)") : nil } : nil; T.draw(T.str(c.name, T.ui(), set && id != chosen && i != over ? T.dim : T.text), NSRect(x: 34, y: y, width: w - 34 - (hint == nil ? 16 : 44), height: 20)); if let hint { T.draw(T.str(hint, T.ui(12), T.dim), NSRect(x: w - 38, y: y, width: 26, height: 20)) }
-      T.logo(c.model, 14)?.at(34, y + 22); var x: CGFloat = 56; func word(_ s: String, _ col: NSColor = T.dim) { let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; if x < w - 20 { T.draw(t, NSRect(x: x, y: y + 19, width: min(tw, w - x - 12), height: 20)) }; x += tw + 10 }
-      word(c.state == .queued ? c.hold?.reached == true ? "Waits for the limit" : c.position.map { "Number \($0) in line" } ?? "Queued" : c.time); if !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }; if c.race != nil { if c.state != .queued { T.icon("trophy", T.quiet, 12)?.at(x, y + 23); x += 16 }; word(c.model.name) }
+      guard let c = cards[id], id != arriving else { return }; let set = c.group == .settled, y = r.minY + 6; if !cubs, c.state != .working { c.look.0.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
+      let hint = (i == over || i == cursor && window?.firstResponder === self) ? listed.firstIndex(of: id).flatMap { $0 < 9 ? Shortcuts.text("Jump to Agent \($0 + 1)") : nil } : nil; T.draw(T.str(c.name, T.ui(), set && id != chosen && i != over ? T.dim : T.text), NSRect(x: lead, y: y, width: w - lead - (hint == nil ? 16 : 44), height: 20)); if let hint { T.draw(T.str(hint, T.ui(12), T.dim), NSRect(x: w - 38, y: y, width: 26, height: 20)) }
+      T.logo(c.model, 14)?.at(lead, y + 22); var x = lead + 22; func word(_ s: String, _ col: NSColor = T.dim) { let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; if x < w - 20 { T.draw(t, NSRect(x: x, y: y + 19, width: min(tw, w - x - 12), height: 20)) }; x += tw + 10 }
+      if cubs, let n = c.cub?.name, !n.isEmpty { word(n, T.text) }; word(c.state == .queued ? c.hold?.reached == true ? "Waits for the limit" : c.position.map { "Number \($0) in line" } ?? "Queued" : c.time); if !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }; if c.race != nil { if c.state != .queued { T.icon("trophy", T.quiet, 12)?.at(x, y + 23); x += 16 }; word(c.model.name) }
     }
+  }
+  /// What is no agent of Irbis has no cub, but stands in line with them.
+  private func tile(_ r: NSRect, _ i: NSImage?, _ c: NSColor) {
+    let b = NSRect(x: 12, y: r.midY - 16, width: 32, height: 32), k = NSRect(x: b.maxX - 7, y: b.maxY - 7, width: 8, height: 8), g = NSGraphicsContext.current!.cgContext; g.addPath(CGPath(roundedRect: b, cornerWidth: 7.7, cornerHeight: 7.7, transform: nil).subtracting(CGPath(ellipseIn: k.insetBy(dx: -2.5, dy: -2.5), transform: nil))); T.white(0.07).setFill(); g.fillPath(); i?.at(b.midX - 8, b.midY - 8); c.setFill(); NSBezierPath(ovalIn: k).fill()
   }
   override func draw(_ d: NSRect) {
     super.draw(d); guard cells.isEmpty else { return }; let y = bounds.height * 0.3, w = bounds.width - 32

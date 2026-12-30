@@ -92,8 +92,8 @@ final class Looks: Pane {
 
 /// Settings: a list of pages on the left, one page on the right. Every change counts at once.
 final class SettingsSheet: Pane {
-  enum Page: String, CaseIterable { case look = "Appearance", terminal = "Terminal", keys = "Shortcuts", agents = "Agents", web = "Browser", phone = "Phone", usage = "Usage", news = "Notifications", data = "Privacy and data"
-    var icon: String { switch self { case .look: return "type"; case .terminal: return "square-terminal"; case .keys: return "keyboard"; case .agents: return "bot"; case .web: return "globe"; case .phone: return "smartphone"; case .usage: return "gauge"; case .news: return "bell"; case .data: return "database" } } }
+  enum Page: String, CaseIterable { case look = "Appearance", terminal = "Terminal", keys = "Shortcuts", agents = "Agents", cubs = "Cubs", web = "Browser", phone = "Phone", usage = "Usage", news = "Notifications", data = "Privacy and data"
+    var icon: String { switch self { case .look: return "type"; case .terminal: return "square-terminal"; case .keys: return "keyboard"; case .agents: return "bot"; case .cubs: return "cat"; case .web: return "globe"; case .phone: return "smartphone"; case .usage: return "gauge"; case .news: return "bell"; case .data: return "database" } } }
   struct Row { var name: String, note = "", views: [NSView] = [], below: NSView? = nil, head = false, logo: NSImage? = nil }
   private static var last = Page.look
   unowned let shell: Shell; private(set) var page: Page; private var rows: [(Row, CGFloat)] = [], nav: [Button] = [], blocked = false, seen: NSObjectProtocol?
@@ -111,7 +111,7 @@ final class SettingsSheet: Pane {
   override var acceptsFirstResponder: Bool { true }
   override func accessibilityChildren() -> [Any]? { nav + [scroll] }
   private var box: NSRect { let w = min(860, bounds.width - 48), h = min(620, bounds.height - 80); return NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(48, ((bounds.height - h) / 2).rounded()), width: w, height: h) }
-  func open(_ p: Page) { page = p; adding = false; if changing != nil { changing = nil; shell.base.quick.listen() }; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
+  func open(_ p: Page) { page = p; adding = false; making = nil; if changing != nil { changing = nil; shell.base.quick.listen() }; Self.last = p; scroll.contentView.scroll(to: .zero); build(); if p == .news { look() } }
   /// The driver reads these.
   var words: [String] { body.lines.map(\.0.string) }
 
@@ -171,6 +171,7 @@ final class SettingsSheet: Pane {
       } else if l.paired { r.append(Row(name: "Connected", note: "Press the Irbis button in Chrome, or ⇧⌘K there, and point at something. Only pages on this Mac, unless you allow a site.", views: [act("Disconnect", label: "Disconnect Chrome") { l.forget() }, act("Set up again") { [weak self] in self?.join() }])) }
       else { r.append(Row(name: "Point at things in Chrome", note: "Sends what you point at to Irbis. Adds one small file to Chrome's folder so it can find Irbis.", views: [act("Set up", label: "Set up Chrome") { [weak self] in self?.join() }])) }
       return r
+    case .cubs: return making.map(cubPage) ?? cubRows()
     case .phone: return phoneRows(0)
     case .usage:
       return [Row(name: "Limits from your terminals", note: "Reads Claude's limits from its status line in any terminal. The line looks the same.", views: [Switch("Limits from your terminals", shell.line.on) { [weak self] v in _ = self?.shell.join(v); self?.build() }]),
@@ -185,8 +186,25 @@ final class SettingsSheet: Pane {
         Row(name: "Command history", note: "What you ran and if it worked. Your shell's own history stays.", views: [act("Clear", label: "Clear command history") { [weak self] in self?.sure("Clear Irbis's command history?", "The run dots start over.", "Clear") { sh in sh.deck.clearHistory(); sh.say("History cleared") } }]),
         Row(name: "Something went wrong?", note: "Look at the report, then send it from your browser. Irbis sends nothing by itself.", views: [act("Report", label: "Report a problem") { [weak self] in self?.shell.report() }]),
         Row(name: "Agents", note: "All agents, their copies and changes you did not keep. Your projects stay as they are.", views: [act("Clear", label: "Clear all agents") { [weak self] in self?.sure("Clear all agents?", "Changes you did not keep go to the Trash with them. What you kept stays in your projects.", "Clear") { sh in Task { do { try await sh.manager.clear(SettingsSheet.away); sh.count(); sh.say("Agents cleared") } catch { sh.say("\(error)", bad: true) } } } }]),
-        Row(name: "Settings", note: "Back to how Irbis came. Your projects and agents stay.", views: [act("Reset", label: "Reset settings") { [weak self] in self?.sure("Reset all settings?", "Fonts, colors and everything else on these pages go back to normal.", "Reset") { sh in sh.change { x in let o = x; x = Settings(); x.projects = o.projects; x.visited = o.visited; x.recents = o.recents; x.added = o.added; x.passed = o.passed; x.removed = o.removed; x.frame = o.frame; x.pointed = o.pointed; x.windows = o.windows; x.sidebar = o.sidebar; x.sidebarWidth = o.sidebarWidth; x.detailsWidth = o.detailsWidth; x.phoneOn = o.phoneOn }; sh.sheet?.build() } }])]
+        Row(name: "Settings", note: "Back to how Irbis came. Your projects and agents stay.", views: [act("Reset", label: "Reset settings") { [weak self] in self?.sure("Reset all settings?", "Fonts, colors and everything else on these pages go back to normal.", "Reset") { sh in sh.change { x in let o = x; x = Settings(); x.projects = o.projects; x.visited = o.visited; x.recents = o.recents; x.added = o.added; x.passed = o.passed; x.removed = o.removed; x.frame = o.frame; x.pointed = o.pointed; x.windows = o.windows; x.cubs = o.cubs; x.sidebar = o.sidebar; x.sidebarWidth = o.sidebarWidth; x.detailsWidth = o.detailsWidth; x.phoneOn = o.phoneOn }; sh.sheet?.build() } }])]
     }
+  }
+  /// The cub you are making or changing.
+  private var making: Cub?
+  private func cubRows() -> [Row] {
+    let names = { (k: String) in k.isEmpty ? "the model you use" : self.shell.store.tools.flatMap(\.models).first { $0.key == k }?.name ?? "a model that is not ready" }
+    var r = [flip("Cubs", "Every agent gets one, so you can tell them apart and see how each is doing.", \.showsCubs)]; if s.showsCubs, !T.still { r.append(Row(name: "", below: Den())) } else if s.showsCubs { r.append(Row(name: "", note: "They sit still, because Reduce Motion is on in macOS.")) }
+    r.append(Row(name: "Your own", head: true)); for c in s.cubs {
+      r.append(Row(name: c.name, note: "Works with \(names(c.model)). " + (c.rule.isEmpty ? "No instructions yet." : c.rule.components(separatedBy: .newlines)[0]), views: [act("Remove", label: "Remove \(c.name)") { [weak self] in self?.put { $0.cubs.removeAll { $0.id == c.id }; if $0.cub == c.id { $0.cub = nil } } }, act("Edit", label: "Edit \(c.name)") { [weak self] in self?.making = c; self?.build() }], logo: T.cub(c.cat, 28)))
+    }
+    return r + [Row(name: "New cub", note: "A name, a face, a model, and instructions it follows every time. Pick it in the box where you say what you want.", views: [act("Make one") { [weak self] in guard let self else { return }; making = Cub(cat: Cub.Cat.allCases.first { c in !self.s.cubs.contains { $0.cat == c } } ?? .snow); scroll.contentView.scroll(to: .zero); build() }])]
+  }
+  private func cubPage(_ c: Cub) -> [Row] {
+    let models = shell.store.tools.filter(\.signedIn).flatMap(\.models), name = { (k: String) in k.isEmpty ? "The one you use" : models.first { $0.key == k }?.name ?? "Not available now" }, change = { [weak self] (f: (inout Cub) -> Void) in if var c = self?.making { f(&c); self?.making = c } }
+    return [Row(name: c.id.isEmpty ? "New cub" : c.name, note: "An agent that has already started keeps what it started with.", views: [act("Back") { [weak self] in self?.making = nil; self?.build() }]), Row(name: "", below: Den(c.cat) { [weak self] v in change { $0.cat = v }; self?.build() }),
+      Row(name: "Name", views: [Box(c.name, hint: "Frost", label: "Name of the cub") { v in change { $0.name = v } }]), Row(name: "Model", views: [Pick("Model of the cub", c.model, { [""] + models.map(\.key) }, shown: name) { [weak self] v in change { $0.model = v }; self?.build() }]),
+      Row(name: "Instructions", note: "It gets them with every task. They never allow a command: each one still asks you."), Row(name: "", below: Slip(c.rule, hint: "Keep changes small. Add a test for every fix.", label: "Instructions of the cub") { v in change { $0.rule = v } }),
+      Row(name: "", views: [act("Save", label: "Save the cub") { [weak self] in guard let self, var c = making?.tidy else { return }; guard !c.name.isEmpty else { return shell.say("Give it a name first", bad: true) }; guard !s.cubs.contains(where: { $0.id != c.id && $0.name == c.name }) else { return shell.say("Another cub has that name", bad: true) }; making = nil; if c.id.isEmpty { c.id = UUID().uuidString.lowercased() }; put { x in if let i = x.cubs.firstIndex(where: { $0.id == c.id }) { x.cubs[i] = c } else { x.cubs.append(c) } } }])]
   }
   /// Agents to add: one you type, then the official list.
   private var adding = false, listed: [Listed]?, noList: String?, typed = ""
@@ -241,8 +259,8 @@ final class SettingsSheet: Pane {
       if r.head { y += n == 0 ? 0 : 20; body.lines.append((T.str(r.name, T.ui(12), T.dim), NSRect(x: 0, y: y, width: w, height: 20))); y += 26; continue }
       if let b = r.below { b.frame = NSRect(x: 0, y: y, width: w, height: b.frame.height); body.addSubview(b); y += b.frame.height + 12; continue }
       var x = w; for v in r.views.reversed() { let s = (v as? Button)?.wanted ?? v.frame.size; x -= s.width; v.frame = NSRect(x: x, y: 0, width: s.width, height: s.height); x -= 8 }
-      let note = r.note.isEmpty ? nil : T.str(r.note, T.ui(12), T.dim, line: 17, wrap: true), left: CGFloat = r.logo == nil ? 0 : 32, room = x - 12 - left, nh = note.map { T.size($0, room).height } ?? 0, slim = page == .keys, h = max(slim ? 34 : 48, 20 + nh + (note == nil ? 0 : 2) + 22), top = y + (h - 20 - nh - (note == nil ? 0 : 2)) / 2
-      body.lines.append((T.str(r.name, T.ui(), T.text), NSRect(x: left, y: top, width: room, height: 20))); if let i = r.logo { body.pics.append((i, NSRect(x: 2, y: top + 1, width: 18, height: 18))) }; if let note { body.lines.append((note, NSRect(x: left, y: top + 22, width: room, height: nh))) }
+      let note = r.note.isEmpty ? nil : T.str(r.note, T.ui(12), T.dim, line: 17, wrap: true), left: CGFloat = r.logo.map { $0.size.width + 14 } ?? 0, room = x - 12 - left, nh = note.map { T.size($0, room).height } ?? 0, slim = page == .keys, h = max(slim ? 34 : 48, 20 + nh + (note == nil ? 0 : 2) + 22), top = y + (h - 20 - nh - (note == nil ? 0 : 2)) / 2
+      body.lines.append((T.str(r.name, T.ui(), T.text), NSRect(x: left, y: top, width: room, height: 20))); if let i = r.logo { body.pics.append((i, NSRect(x: 2, y: i.size.width > 20 ? (y + (h - i.size.height) / 2).rounded() : top + 1, width: i.size.width, height: i.size.height))) }; if let note { body.lines.append((note, NSRect(x: left, y: top + 22, width: room, height: nh))) }
       for v in r.views { v.setFrameOrigin(NSPoint(x: v.frame.minX, y: (y + (h - v.frame.height) / 2).rounded())); body.addSubview(v) }; y += h; body.rules.append(y - 1)
     }
     if !body.rules.isEmpty { body.rules.removeLast() }; body.frame = NSRect(x: 0, y: 0, width: w, height: y + 24); body.needsDisplay = true; needsDisplay = true
