@@ -21,6 +21,16 @@ const group = (list, box) => {
 }
 group(document.querySelector('.show .pick'), document.querySelector('.show')); group(document.querySelector('.acc'), document.querySelector('.stage'))
 
+// The agents. The brackets go to the one you point at, and walk along by themselves until you do.
+{
+  const all = $('.field button'), name = document.querySelector('.now b'), word = name.nextElementSibling, pin = document.createElement('i'); pin.className = 'cn'; let at = 0, mine = false, seen = false
+  const pick = b => { all[at].classList.remove('on'); at = all.indexOf(b); b.classList.add('on'); pin.remove(); b.append(pin); name.textContent = b.querySelector('.hide').textContent; word.textContent = b.classList.contains('known') ? 'Proven in Irbis' : 'Experimental' }
+  for (const b of all) { b.onpointerenter = b.onfocus = b.onclick = () => { mine = true; pick(b) } }
+  document.querySelector('.field ul').onpointerleave = e => { if (e.pointerType === 'mouse') mine = false }
+  new IntersectionObserver(l => { seen = l.at(-1).isIntersecting }).observe(all[0].closest('ul')); pick(all[0])
+  if (!still) setInterval(() => { if (seen && !mine && !document.hidden) pick(all[(at + 1) % all.length]) }, 1300)
+}
+
 // The app's own brackets, here too.
 const box = document.querySelector('.brackets'); let on = null, at = null
 const want = () => { const r = on.getBoundingClientRect(), p = on.classList.contains('film') ? 9 : 2; return [r.left - p, r.top - p, r.width + p * 2, r.height + p * 2] }
