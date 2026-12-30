@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://onirbis.xyz"><img src="docs/readme/banner.webp" alt="Irbis: every click is an agent. The Mac terminal where you point at a problem and get back proof that it is fixed." width="100%"></a>
+  <a href="https://onirbis.dev"><img src="docs/readme/banner.webp" alt="Irbis: every click is an agent. The Mac terminal where you point at a problem and get back proof that it is fixed." width="100%"></a>
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/irbisapp/irbis/releases/latest"><b>Download for Mac</b></a>
   &nbsp;·&nbsp;
-  <a href="https://onirbis.xyz">Website</a>
+  <a href="https://onirbis.dev">Website</a>
   &nbsp;·&nbsp;
   <a href="#get-started">Get started</a>
   &nbsp;·&nbsp;
@@ -82,7 +82,7 @@ Claude, GPT, Gemini and DeepSeek on the same project at the same time, each in i
 A wild cat that reads while its agent works, hops when it needs you, smiles when a fix is proven, and sleeps once you decided. One look at the list says how everything is going.
 
 <p align="center">
-  <a href="https://onirbis.xyz/cubs/"><img src="docs/readme/cubs.webp" alt="The eight cubs of Irbis: snow leopard, black panther, tiger, lynx, clouded leopard, cheetah, puma and white tiger." width="100%"></a>
+  <a href="https://onirbis.dev/cubs/"><img src="docs/readme/cubs.webp" alt="The eight cubs of Irbis: snow leopard, black panther, tiger, lynx, clouded leopard, cheetah, puma and white tiger." width="100%"></a>
 </p>
 
 Make your own in Settings, Cubs: a face, a name, a model, and instructions it follows every time. Prefer it plain? One switch turns them off.
