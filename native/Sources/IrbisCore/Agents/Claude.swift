@@ -23,7 +23,7 @@ final class Claude: AgentTool {
     guard tool.hasPrefix("mcp__") else { return nil }; let p = tool.dropFirst(5).components(separatedBy: "__"); return (tool, (p.count > 1 ? p.dropFirst().joined(separator: "__") : tool) + (i.isEmpty ? "" : " " + all), "It wants to use your MCP server \(p[0]):")
   }
   static let hello: [String: Any] = ["type": "control_request", "request_id": "init", "request": ["subtype": "initialize"]]
-  static func question(_ q: [String: Any]) -> Question { Question(question: q["question"] as? String ?? "", options: (q["options"] as? [[String: Any]] ?? []).map { .init(label: $0["label"] as? String ?? "", description: $0["description"] as? String) }, multiple: q["multiSelect"] as? Bool == true ? true : nil) }
+  static func question(_ q: [String: Any]) -> Question { Question(question: q["question"] as? String ?? "", options: (q["options"] as? [[String: Any]] ?? []).map { .init(label: $0["label"] as? String ?? "", description: $0["description"] as? String) }, multiple: q["multiSelect"] as? Bool == true ? true : nil, outside: (q["header"] as? String)?.lowercased().contains("permission") == true ? true : nil) }
 
   func detect() -> ToolStatus {
     var s = ToolStatus(id: id, name: name, at: Date().timeIntervalSince1970)

@@ -19,7 +19,8 @@ public struct Item: Codable, Equatable {
   public init(kind: Kind, label: String, text: String = "", path: String? = nil, dir: Bool = false) { self.kind = kind; self.label = label; self.text = text; self.path = path; self.dir = dir }
 }
 public struct CheckResult: Codable, Equatable { public enum Status: String, Codable { case none, running, passed, failed }; public var status = Status.none, command: String?, exitCode: Int32?, output: String?, failedBefore = false, warnings: [String] = [], note: String?; public init() {} }
-public struct Question: Codable, Equatable { public struct Option: Codable, Equatable { public var label: String, description: String? = nil }; public var question: String, options: [Option], multiple: Bool? = nil }
+public struct Question: Codable, Equatable { public struct Option: Codable, Equatable { public var label: String, description: String? = nil }; public var question: String, options: [Option], multiple: Bool? = nil, /// The agent says that this is about something outside of its copy.
+    outside: Bool? = nil }
 /// Something only you can decide.
 public struct Ask: Codable, Equatable { public enum Kind: String, Codable { case permission, rerun, question, stuck, budget, site }; public var id: String, kind: Kind, command = "", reason: String? = nil, risk: String? = nil, canAlwaysAllow = false, questions: [Question] = [], /// Something of your own setup asks, not a command.
     own: Bool? = nil, /// Its answers are being tried, so the agent that asked rests. And why Irbis tries none.
