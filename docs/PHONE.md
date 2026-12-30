@@ -8,7 +8,7 @@ See and answer your agents from your iPhone. It is a web app for the Home Screen
 2. Scan it with the iPhone's camera, add the page to the Home Screen, and open it from there. The code works once, for 2 minutes. The phone then shows a number, and the Mac asks which of three it is. A wrong one turns the phone away.
 3. Set up Face ID. Allow, Keep and new tasks ask for it every time.
 
-What it does: shows agents live, with proof, changes and steps. Allow once, Deny, Stop, Keep, Toss and Undo Keep. A chat with every agent, also in the Mac's details panel. New tasks in projects you already opened in Irbis. Photos, for models that can look at them. Notifications that never contain code, commands or file names.
+What it does: shows agents live, with proof, changes and steps. When Irbis tried two answers to a question, both are there to compare, and you take one, or change your mind, without Face ID. Nothing is in your project before Keep, and Keep asks for it. Allow once, Deny, Stop, Keep, Toss and Undo Keep. A chat with every agent, also in the Mac's details panel. New tasks in projects you already opened in Irbis. Photos, for models that can look at them. Notifications that never contain code, commands or file names.
 
 What to know:
 
@@ -19,7 +19,7 @@ What to know:
 - What goes to the phone has likely secrets hidden, by the same filter as everywhere else. It works by pattern, so it can miss one.
 - There is no "always allow", no terminal and no file browser on the phone. A message is only text for the agent. "Yes" in the chat approves nothing.
 - A message sent while an agent works waits until that run ends, and says "Queued".
-- Pictures of a page before and after are not shown on the phone, because the filter cannot read pictures.
+- The filter cannot read pictures. So when Irbis takes a picture of an answer's page, it also reads the words on that page. If one looks like a secret, or a part of the page cannot be read, the picture stays on the Mac. It does not see words that are drawn inside an image. Pictures of a page before and after a fix are not shown on the phone.
 
 ## The relay
 

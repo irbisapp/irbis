@@ -41,5 +41,10 @@
     addEventListener('click', e => { if (e.isTrusted) { const b = e.target.closest && (e.target.closest(buttons) || e.target); if (b && !['INPUT', 'TEXTAREA', 'SELECT'].includes(b.tagName) || b && ['checkbox', 'radio', 'submit', 'button'].includes(b.type)) h.postMessage({ click: sel(b) }) } }, true);
     addEventListener('input', e => { const t = e.target; if (e.isTrusted && t.tagName && 'value' in t && !['checkbox', 'radio', 'file'].includes(t.type) && !secret(t)) h.postMessage({ field: sel(t), text: String(t.value).slice(0, 500) }) }, true)
   }
-  window.nk = { find, tell, near, calm, click, type, read, sel, box, at: (x, y) => { const e = document.elementFromPoint(x, y); return e && tell(e) }, all: () => { const l = [...document.querySelectorAll('h1,h2,h3,img,' + buttons)].filter(e => { const r = e.getBoundingClientRect(); return seen(e) && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth }); return l.slice(0, 60).map(tell) }, real: e => !!e.closest('a[href]') && !e.closest('button') };
+  // Every word on the page, with what stands in its fields and frames. Null when there is a frame that cannot be read.
+  const words = (d = document) => {
+    const l = [d.body ? d.body.innerText : '']; let blind = false; const into = r => { for (const e of r.querySelectorAll('*')) { if (typeof e.value === 'string') l.push(e.value); if (e.placeholder) l.push(e.placeholder); if (e.shadowRoot) { l.push(...[...e.shadowRoot.children].map(x => x.innerText || '')); into(e.shadowRoot) }
+      if (e.tagName === 'IFRAME') { let x = null; try { x = e.contentDocument } catch {} const t = x ? words(x) : e.offsetWidth * e.offsetHeight > 0 ? null : ''; if (t === null) blind = true; else l.push(t) } } }; into(d); return blind ? null : l.join('\n')
+  };
+  window.nk = { words, find, tell, near, calm, click, type, read, sel, box, at: (x, y) => { const e = document.elementFromPoint(x, y); return e && tell(e) }, all: () => { const l = [...document.querySelectorAll('h1,h2,h3,img,' + buttons)].filter(e => { const r = e.getBoundingClientRect(); return seen(e) && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth }); return l.slice(0, 60).map(tell) }, real: e => !!e.closest('a[href]') && !e.closest('button') };
 })();

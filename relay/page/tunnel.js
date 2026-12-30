@@ -64,7 +64,7 @@ const Relay = (() => {
       const id = int(p.subarray(1, 5)), l = this.parts.get(id) || []; l.push(p.subarray(5)); this.size += p.length; if (this.size > 60e6) return this.end(); this.parts.set(id, l); if (!(p[0] & 1)) return
       this.parts.delete(id); const all = cat(...l); this.size = 0; const n = int(all.subarray(0, 4)), head = JSON.parse(dec.decode(all.subarray(4, 4 + n))), body = all.subarray(4 + n), j = this.jobs.get(id); if (!j) return
       if (j.live && head.code === undefined) { if (head.end) { this.jobs.delete(id); j.no(new Error('ended')) } else j.live(dec.decode(body)); return }
-      if (!(j.live && head.live)) this.jobs.delete(id); j.ok({ status: head.code, ok: head.code >= 200 && head.code < 300, json: async () => JSON.parse(dec.decode(body)) })
+      if (!(j.live && head.live)) this.jobs.delete(id); j.ok({ status: head.code, ok: head.code >= 200 && head.code < 300, json: async () => JSON.parse(dec.decode(body)), bytes: async () => body.slice() })
     }
     /// Pieces go out in order, each locked with the next number.
     push(b) { return this.out = this.out.then(async () => { if (this.over) throw new Error('away'); const s = await this.s.send.seal(b); if (this.over) throw new Error('away'); this.ws.send(s) }).catch(e => { this.end(); throw e }) }

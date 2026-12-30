@@ -111,6 +111,7 @@ import WebKit
     if let ms = Int(s) { try await Task.sleep(nanoseconds: UInt64(min(max(ms, 0), 30_000)) * 1_000_000); return "Waited \(min(max(ms, 0), 30_000)) milliseconds." }
     let end = Date().addingTimeInterval(20); while Date() < end, !closed { if (try? await js("nk.find(s); return true", ["s": s])) as? Bool == true { return "It is there." }; try await Task.sleep(nanoseconds: 150_000_000) }; throw Problem("Waited 20 seconds. \(s) did not appear.")
   }
+  func words() async throws -> String? { try await js("return nk.words()") as? String }
   func read(_ s: String?) async throws -> String { let t = try await js("return nk.read(w)", ["w": s ?? NSNull()]) as? String ?? ""; return "\(summary())\nPage size \(Int(view.bounds.width)) by \(Int(view.bounds.height))\n\n\(t)" }
   func size(_ w: Int, _ h: Int) { guard !mine else { return }; window?.setContentSize(NSSize(width: w, height: h)); view.frame = NSRect(x: 0, y: 0, width: w, height: h) }
   func replay(_ s: [PageStep], scroll: Int) async throws {

@@ -16,7 +16,8 @@ public struct PageStep: Codable, Equatable { public var click: String?, field: S
   func open(_ u: URL) async throws -> String
   func reload() async throws -> String; func back() async throws -> String
   func click(_ s: String) async throws -> String; func type(_ s: String, _ text: String, enter: Bool) async throws -> String; func scroll(_ to: String) async throws -> String; func wait(_ s: String) async throws -> String; func read(_ s: String?) async throws -> String
-  func size(_ w: Int, _ h: Int); func picture(_ s: String?) async throws -> Data; var console: [PageLine] { get }; func replay(_ s: [PageStep], scroll: Int) async throws; func close()
+  func size(_ w: Int, _ h: Int); func picture(_ s: String?) async throws -> Data; /// Every word on the page, or nil when a part of it cannot be read.
+  func words() async throws -> String?; var console: [PageLine] { get }; func replay(_ s: [PageStep], scroll: Int) async throws; func close()
 }
 
 public enum Browse {

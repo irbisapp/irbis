@@ -1,8 +1,9 @@
 import AppKit
 import IrbisCore
 
+extension Card.Tone { var color: NSColor { switch self { case .green: return T.green; case .red: return T.red; case .orange: return T.orange; case .yellow: return T.yellow; case .blue: return T.blue; case .gray: return T.gray } } }
 extension Card {
-  var look: (NSColor, String) { let (t, w) = status; switch t { case .green: return (T.green, w); case .red: return (T.red, w); case .orange: return (T.orange, w); case .yellow: return (T.yellow, w); case .blue: return (T.blue, w); case .gray: return (T.gray, w) } }
+  var look: (NSColor, String) { (status.tone.color, status.word) }
   enum Group: Int, CaseIterable { case needsYou, ready, working, settled; var title: String { ["Needs you", "Ready to review", "Working", "Settled"][rawValue] } }
   var group: Group { switch state { case .needsMe: return trying ? .working : .needsYou; case .done, .failed: return .ready; case .working, .queued: return .working; case .kept, .tossed: return .settled } }
   /// What the row and the details panel are called: the last thing you asked for.

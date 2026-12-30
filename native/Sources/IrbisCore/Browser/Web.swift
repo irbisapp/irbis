@@ -105,7 +105,7 @@ extension Manager {
     guard let was = i.url.flatMap(URL.init(string:)), var c = URLComponents(url: was, resolvingAgainstBaseURL: false), let p = makePage?() else { throw Problem("Irbis's browser is not available.") }; defer { p.close() }
     c.scheme = "http"; c.host = "localhost"; c.port = a.card.port; p.places = [Address.place(home(a))]; p.asks = { _, _ in false }; if let s = i.size, s.count == 2 { p.size(s[0], s[1]) } else { p.size(a.web.size.0, a.web.size.1) }
     _ = try await p.open(c.url!); try await p.replay(i.steps ?? [], scroll: i.scroll ?? 0); guard let name else { try await Task.sleep(nanoseconds: 700_000_000); return (nil, true, true, p.console) }
-    if whole { if let s = i.selector { _ = try? await p.scroll(s) }; let f = store.folder(a.card.id) + "/output/\(name).png"; try await Self.save(try await p.picture(nil), f); return (f, true, true, p.console) }
+    if whole { if let s = i.selector { _ = try? await p.scroll(s) }; let f = store.folder(a.card.id) + "/output/\(name).png"; let d = try await p.picture(nil), t = (try? await p.words()) ?? nil; try await Self.save(d, f); set(a) { $0.veiled = t.map { Secrets.redact($0) != $0 } ?? true }; return (f, true, true, p.console) }
     var found = true, d: Data; do { d = try await p.picture(i.selector) } catch { found = false; d = try await p.picture(nil) }
     // A second look tells whether the page moves by itself.
     try await Task.sleep(nanoseconds: 700_000_000); let again = try? await p.picture(found ? i.selector : nil), f = store.folder(a.card.id) + "/output/\(name).png"; try await Self.save(d, f); return (f, again == d, found, p.console)

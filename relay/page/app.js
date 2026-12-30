@@ -35,16 +35,17 @@ const installed = () => navigator.standalone === true || matchMedia('(display-mo
 
 // ---- what is known ----
 
-const S = { at: 'boot', tab: 'agents', me: null, list: null, card: null, open: null, side: 'result', net: 'wait', seen: 0, sheet: null, busy: '', diff: null, folds: {}, outs: {}, answers: {}, out: [], text: {}, pics: {}, move: '', task: { project: '', model: '' }, number: 0, error: '', later: false }
+const S = { at: 'boot', tab: 'agents', me: null, list: null, card: null, open: null, side: 'result', net: 'wait', seen: 0, sheet: null, busy: '', diff: null, folds: {}, outs: {}, answers: {}, out: [], text: {}, pics: {}, move: '', task: { project: '', model: '' }, number: 0, error: '', later: false, mind: false, own: false, over: '' }
 const keepList = () => { try { localStorage.setItem('nokto', JSON.stringify({ me: S.me, list: S.list, seen: S.seen, out: S.out.filter(m => m.state === 'fail').map(m => ({ ...m, photos: [] })), task: S.task, later: S.later, text: S.text })) } catch {} }
 const recall = () => { try { const o = JSON.parse(localStorage.getItem('nokto') || '{}'); Object.assign(S, { me: o.me || null, list: o.list || null, seen: o.seen || 0, out: o.out || [], task: o.task || S.task, later: !!o.later, text: o.text || {} }) } catch {} }
 const forget = () => { Relay.forget(); try { localStorage.clear() } catch {} Object.assign(S, { me: null, list: null, card: null, open: null, out: [], text: {}, sheet: null }) }
 
 class Refused extends Error { constructor(code, o) { super(o.why || 'Irbis said no.'); this.code = code; this.o = o } }
 class Away extends Error { constructor() { super('Your Mac can’t be reached.') } }
-async function call(path, body, raw) {
+async function call(path, body, raw, bytes) {
   let r; const stop = new AbortController(), t = setTimeout(() => stop.abort(), raw ? 60000 : 25000)
   try { r = await Relay.fetch(path, body === undefined ? { signal: stop.signal, cache: 'no-store' } : { method: 'POST', signal: stop.signal, headers: { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) }) } catch { throw new Away() } finally { clearTimeout(t) }
+  if (bytes && r.ok) return r.bytes()
   const o = await r.json().catch(() => null); if (!o && r.status >= 500) throw new Away(); if (!r.ok) throw new Refused(r.status, o || {}); return o || {}
 }
 
@@ -56,7 +57,7 @@ function connect() {
   const on = (n, f) => mine.addEventListener(n, e => { if (mine !== line) return; beat = Date.now(); tries = 0; f(JSON.parse(e.data)) })
   const live = () => { S.net = 'on'; S.seen = secs() }
   on('beat', live); on('me', o => { live(); S.me = o; if (S.at !== 'app') enter(); keepList(); draw() }); on('list', o => { live(); S.list = o.cards; if (S.at !== 'app') enter(); keepList(); draw() })
-  on('card', o => { live(); if (o.missing) { if (S.open) { toast('This agent is gone.'); leave() } return } S.card = o; S.out = S.out.filter(m => m.card !== o.id || !(m.done || arrived(m))); late(); changes(); draw() })
+  on('card', o => { live(); if (o.missing) { if (S.open) { toast('This agent is gone.'); leave() } return } if (o.trail && o.id === o.trail.root && o.trail.now !== o.id) return swap(o.trail.now); if (o.trail && o.trail.picked && o.id === o.trail.now) S.over = o.trail.root; S.card = o; S.out = S.out.filter(m => m.card !== o.id || !(m.done || arrived(m))); late(); changes(); draw() })
   on('wait', o => { live(); S.at = 'waiting'; S.number = o.number; draw() }); on('gone', () => { line.close(); forget(); S.error = S.at === 'waiting' ? 'Your Mac did not let this phone in. Show a new code there to try again.' : 'This phone was removed on your Mac.'; S.at = 'code'; draw() })
   mine.onerror = () => { if (mine !== line) return; mine.close(); failed() }
 }
@@ -72,9 +73,11 @@ window.addEventListener('online', () => ['app', 'waiting'].includes(S.at) && con
 // ---- moving around ----
 
 function enter() { if (['boot', 'waiting', 'joining', 'code'].includes(S.at)) S.at = 'app' }
-function show(card, side = 'result') { if (S.open === card) return; S.open = card; S.side = side; S.card = null; S.diff = null; S.folds = {}; S.outs = {}; S.answers = {}; S.move = 'in'; S.sheet = null; history.pushState({ card }, ''); connect(); draw() }
+function show(card, side = 'result') { if (S.open === card) return; S.open = card; S.side = side; S.card = null; S.diff = null; S.folds = {}; S.outs = {}; S.answers = {}; S.move = 'in'; S.sheet = null; S.mind = S.own = false; history.pushState({ card }, ''); connect(); draw() }
+/// Another agent stands for the same work now, so going back leads to the list and not to the one before.
+function swap(card) { S.mind = S.own = false; if (S.open !== card) { S.open = card; S.side = 'result'; S.card = null; S.diff = null; S.folds = {}; S.outs = {}; S.sheet = null; history.replaceState({ card }, ''); connect() } draw() }
 function leave() { if (history.state && history.state.card) history.back(); else { S.open = S.card = null; connect(); draw() } }
-window.addEventListener('popstate', e => { const c = e.state && e.state.card || null; S.move = c ? 'in' : 'back'; S.open = c; S.card = null; S.diff = null; S.sheet = null; if (S.at === 'app') connect(); draw() })
+window.addEventListener('popstate', e => { const c = e.state && e.state.card || null; if (c && c === S.over) return history.back(); S.mind = S.own = false; S.move = c ? 'in' : 'back'; S.open = c; S.card = null; S.diff = null; S.sheet = null; if (S.at === 'app') connect(); draw() })
 const tab = t => { if (S.tab === t) { const m = $('main'); if (m) m.scrollTo({ top: 0, behavior: 'smooth' }) } S.tab = t; draw() }
 let toastEnd; function toast(t, icon) { S.toast = [t, icon]; clearTimeout(toastEnd); toastEnd = setTimeout(() => { S.toast = null; draw() }, 4500); draw() }
 const small = (icon, title, text) => { S.sheet = { kind: 'say', icon, title, text }; draw() }
@@ -118,6 +121,9 @@ const start = () => busy('start', async () => {
   try { o = await call('/api/do', s) } catch (e) { if (e instanceof Away) return small('wifi-off', 'Your Mac did not answer', 'Look at the list before you start this again. It may have arrived.'); throw e }
   S.text.new = ''; S.pics.new = []; const f = $('#new'); if (f) f.value = ''; keepList(); S.tab = 'agents'; show(o.card, 'chat')
 })
+/// Takes one of the answers. No Face ID: nothing is in your folder before Keep. `seen` is what you follow now, so a late tap changes nothing newer.
+const take = w => busy('take ' + w.id, async () => { const t = S.card.trail, o = await plain('take', { card: t.root, way: w.id, seen: t.now }); S.sheet = null; toast(`“${w.name}” it is. You can change your mind until you keep or toss.`, 'check'); swap(o.card) })
+const goOn = w => busy('go ' + w.id, async () => { const t = S.card.trail; await plain('go', { card: t.root, way: w.id, seen: t.now }); toast('It goes on', 'check') })
 // A message keeps its number when you try again, so the Mac can never take it twice.
 /// The Mac says which messages it has. One that got there although the answer was lost is not "Not sent".
 const arrived = m => !!(S.card && S.card.id === m.card && S.card.got && S.card.got.includes(m.n))
@@ -174,7 +180,7 @@ function agents() {
   const lost = S.out.filter(m => m.state === 'fail'), head = (t, n) => h('h2', null, t, h('em', null, n))
   if (!l.length && S.net !== 'off') return [brand(), h('main', { class: 'mid', key: 'none' }, h('span', { class: 'fid br' }, ic('bot', 's44')), h('h1', null, 'No agents yet'), h('p', null, 'Start one here, or point at something on your Mac.'), btn('New task', 'p', () => tab('new'))), tabs()]
   const row = c => h('div', { class: cubbed(c) ? 'row far' : 'row', role: 'button', tabindex: 0, key: c.id, onclick: () => show(c.id), onkeydown: e => e.key === 'Enter' && show(c.id) }, cubbed(c) ? cub(c) : dot(c), h('div', { class: 'g' }, h('b', null, c.title), h('small', null, logo(c.model), h('span', null, c.group === 'working' ? c.action || 'Working' : c.word + (c.files ? ' · ' + count(c.files, 'file') : '') + (c.group === 'done' && c.end ? ' · ' + ago(c.end) : '')))), h('span', { class: 'rt' }, c.state === 'working' && c.start ? h('span', { 'data-t': c.start }, span(secs() - c.start)) : c.group === 'ready' ? plus(c) : null))
-  const ask = c => { const cmd = ['permission', 'rerun', 'site'].includes(c.ask.kind); const top = [h('small', null, logo(c.model), h('span', null, `${c.model.name} · ${c.project}`)), h('b', null, c.title)]; return h('div', { class: 'ask br', key: c.id }, cubbed(c) ? h('div', { class: 'whose' }, cub(c), h('div', null, top)) : top, c.ask.text ? h('div', { class: 'cmd1' + (cmd ? '' : ' words') }, c.ask.text) : null, cmd ? h('div', { class: 'two' }, btn('Deny', '', () => deny(c.id, c.ask.id), 'deny'), btn('Review', 'p', () => review(c.id, c.ask.id))) : btn(c.ask.kind === 'question' ? 'Answer' : 'Decide', 'p big', () => show(c.id))) }
+  const ask = c => { const cmd = ['permission', 'rerun', 'site'].includes(c.ask.kind); const top = [h('small', null, logo(c.model), h('span', null, `${c.model.name} · ${c.project}`)), h('b', null, c.title)]; return h('div', { class: 'ask br', key: c.id }, cubbed(c) ? h('div', { class: 'whose' }, cub(c), h('div', null, top)) : top, c.ask.text ? h('div', { class: 'cmd1' + (cmd ? '' : ' words') }, c.ask.text) : null, c.ways ? h('p', { class: 'or' }, c.ways.join(' or ')) : null, cmd ? h('div', { class: 'two' }, btn('Deny', '', () => deny(c.id, c.ask.id), 'deny'), btn('Review', 'p', () => review(c.id, c.ask.id))) : btn(c.ways && c.word !== 'Needs you' ? 'Choose' : c.ask.kind === 'question' ? 'Answer' : 'Decide', 'p big', () => show(c.id))) }
   const part = (g, t, f) => group(g).length ? h('div', { key: g }, head(t, group(g).length), group(g).map(f)) : null
   return [brand(), h('main', { key: 'list' }, away(), h('div', { class: S.net === 'off' ? 'faded' : '', key: 'all' }, part('needs', 'Needs you', ask), part('ready', 'Ready', row), part('working', 'Working', row), part('done', 'Done', row)), lost.length ? h('div', { key: 'lost' }, h('h2', null, 'Not sent'), h('div', { class: 'ch' }, lost.map(mail))) : null), tabs()]
 }
@@ -182,16 +188,64 @@ const mail = m => [h('div', { class: 'me' + (m.state === 'sent' ? '' : ' wait'),
 
 function agent() {
   const c = S.card, row = (S.list || []).find(x => x.id === S.open), o = c || row, chat = S.side === 'chat'
-  const nav = h('header', { class: 'nav' }, h('button', { type: 'button', class: 'bk', 'aria-label': 'Back', onclick: leave }, ic('chevron-left', 's24')), o && cubbed(o) ? cub(o) : null, h('div', null, h('b', null, o ? o.title : 'Agent'), o ? h('small', null, logo(o.model), h('span', null, o.model.name), h('span', { class: o.tone }, o.word), o.state === 'working' && o.start ? h('span', { 'data-t': o.start }, span(secs() - o.start)) : null) : null))
+  const nav = h('header', { class: 'nav' }, h('button', { type: 'button', class: 'bk', 'aria-label': 'Back', onclick: () => { if (!S.mind) return leave(); S.mind = S.own = false; draw() } }, ic('chevron-left', 's24')), o && cubbed(o) ? cub(o) : null, h('div', null, h('b', null, o ? o.title : 'Agent'), o ? h('small', null, logo(o.model), h('span', null, o.model.name), h('span', { class: o.tone }, o.word), o.state === 'working' && o.start ? h('span', { 'data-t': o.start }, span(secs() - o.start)) : null) : null))
   const seg = h('div', { class: 'seg' + (chat ? ' r' : ''), role: 'tablist' }, [['result', 'Result'], ['chat', 'Chat']].map(([k, n]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.side === k), class: S.side === k ? 'on' : '', onclick: () => { S.side = k; draw(); if (k === 'chat') bottom(true) } }, n)))
   if (!c) return [nav, seg, h('main', { key: 'wait' }, away(), [1, 2, 3].map(n => h('div', { class: 'skr' }, h('div', null, h('div', { class: 'sk w' + n }), h('div', { class: 'sk t w' + (4 - n) })))))]
+  if (forks(c)) return [nav, ...fork(c)]
   return [nav, seg, ...(chat ? talk(c) : result(c))]
 }
-function question(c) {
-  const a = c.ask, all = a.questions.every(q => (S.answers[a.id + q.question] || '').trim())
-  if (a.kind === 'question') return h('div', { class: 'q br', key: a.id }, a.questions.map((q, i) => { const k = a.id + q.question, v = S.answers[k] || ''; return [h('b', null, q.question), h('div', { class: 'ops' }, q.options.map(x => h('button', { type: 'button', class: v === x.label ? 'on' : '', 'aria-pressed': String(v === x.label), onclick: () => { S.answers[k] = x.label; const f = $('#q' + i); if (f) f.value = ''; draw() } }, x.label, x.note ? h('small', null, x.note) : null))), h('input', { id: 'q' + i, placeholder: 'Or write your own', 'aria-label': 'Your own answer', enterkeyhint: 'done', oninput: e => { S.answers[k] = e.target.value; draw() } })] }), h('button', { type: 'button', class: 'p big', disabled: !all || S.busy || S.net === 'off', onclick: () => busy('answer', async () => { await plain('answer', { ask: a.id, answers: Object.fromEntries(a.questions.map(q => [q.question, S.answers[a.id + q.question]])) }); toast('Answered', 'check') }) }, 'Answer'))
+function question(c, a = c.ask, send) {
+  const all = a.questions.every(q => (S.answers[a.id + q.question] || '').trim())
+  if (a.kind === 'question') return h('div', { class: 'q br', key: a.id }, a.questions.map((q, i) => { const k = a.id + q.question, v = S.answers[k] || ''; return [h('b', null, q.title || q.question), h('div', { class: 'ops' }, q.options.map(x => h('button', { type: 'button', class: v === x.label ? 'on' : '', 'aria-pressed': String(v === x.label), onclick: () => { S.answers[k] = x.label; const f = $('#q' + i); if (f) f.value = ''; draw() } }, x.label, x.note ? h('small', null, x.note) : null))), h('input', { id: 'q' + i, placeholder: q.options.length ? 'Or write your own' : 'Write your own', 'aria-label': 'Your own answer', enterkeyhint: 'done', oninput: e => { S.answers[k] = e.target.value; draw() } })] }), h('button', { type: 'button', class: 'p big', disabled: !all || S.busy || S.net === 'off', onclick: () => busy('answer', async () => { const l = Object.fromEntries(a.questions.map(q => [q.question, S.answers[a.id + q.question]])); if (send) await send(l); else await plain('answer', { ask: a.id, answers: l }); toast('Answered', 'check') }) }, 'Answer'))
   if (['stuck', 'budget'].includes(a.kind)) { const go = n => () => busy(n, () => plain('next', { ask: a.id, next: n })); return h('div', { class: 'q br', key: a.id }, h('b', null, a.reason || 'Paused'), h('div', { class: 'ops' }, btn(a.kind === 'stuck' ? 'Try another way' : 'Continue', 'on', go('go'), 'go'), btn('Wrap up', '', go('wrap'), 'wrap'), btn('Stop here', '', go('stop'), 'stop'))) }
   return h('div', { class: 'ask br', key: a.id }, h('small', null, logo(c.model), h('span', null, a.kind === 'rerun' ? 'Irbis wants to run' : a.kind === 'site' ? 'Wants to open' : 'Wants to run')), h('div', { class: 'cmd1', style: null }, a.command), a.mac ? h('p', { class: 'only' }, ic('laptop', 's16'), h('span', null, `${a.mac} Only your Mac can allow this.`)) : null, h('div', { class: a.mac ? '' : 'two' }, btn('Deny', '', () => deny(c.id, a.id), 'deny'), a.mac ? null : btn('Review', 'p', () => review(c.id, a.id))))
+}
+
+// ---- two answers ----
+
+/// The question itself, for as long as you have not chosen, or when you change your mind.
+const forks = c => !!c.trail && (S.mind || (c.id === c.trail.root && !c.trail.picked))
+const looks = new Map()
+/// The picture of an answer, or the first lines it changed. Asked for once, and kept only while Irbis is open.
+function look(w) {
+  if (!w.look) return null; const k = w.id + ' ' + w.v, had = looks.get(k); if (had && !(had.bad && Date.now() - had.bad > 4000 && S.net === 'on')) return had; const o = {}; looks.set(k, o)
+  for (const [old, x] of looks) { if (looks.size <= 12) break; if (x.url) URL.revokeObjectURL(x.url); looks.delete(old) }
+  const at = '/api/look?id=' + encodeURIComponent(w.id); (async () => {
+    if (w.look === 'lines') { o.lines = (await call(at)).lines; return } const u = URL.createObjectURL(new Blob([await call(at, undefined, true, true)], { type: 'image/jpeg' })), g = new Image(); g.src = u; await g.decode(); o.tall = g.naturalHeight > g.naturalWidth; o.url = u
+  })().catch(e => { if (e.o && e.o.mac) o.why = e.o.mac; else o.bad = Date.now() }).then(draw); return o
+}
+const code = l => l.map(([k, t]) => k === 'f' ? h('b', null, t) : h('span', { class: k }, t || ' '))
+function seen(w, x) {
+  const live = ['working', 'queued'].includes(w.state); if (x && x.url) return h('button', { type: 'button', class: 'look', 'aria-label': `${w.name}, full size`, onclick: () => { S.sheet = { kind: 'big', at: w.id }; draw() } }, h('img', { src: x.url, alt: '' }))
+  if (x && x.lines) return h('button', { type: 'button', class: 'look code', 'aria-label': `${w.name}, all changes`, onclick: () => show(w.id) }, code(x.lines)); if (x && !x.why && !x.bad) return h('div', { class: 'look sk' })
+  return h('div', { class: 'look none' }, x && x.why ? [ic('laptop'), h('span', null, x.why + ' Look at it on your Mac.')] : x ? 'This could not be loaded.' : live ? [h('i', { class: 'dot spin' }), w.state === 'queued' ? 'Waits in line' : 'Not ready yet'] : w.state === 'needsMe' ? 'Not finished yet' : 'No changes to show')
+}
+function fork(c) {
+  const t = c.trail, l = t.ways, x = l.map(look), tall = x.some(o => o && o.tall) && x.every(o => !o || !o.url || o.tall), off = S.busy || S.net === 'off'; let over = ''
+  const way = (w, i) => {
+    const mine = t.picked && w.id === t.now, head = w.over && w.over !== over ? h('p', { class: 'ov', key: 'over ' + w.over }, h('b', null, w.over), w.asks) : null; over = w.over || ''
+    const go = w.yes ? btn('Answer it', 'p line', () => show(w.id)) : mine ? null : btn('Take it', (['red', 'gray'].includes(w.tone) && w.icon ? '' : 'p ') + 'line', () => take(w), 'take ' + w.id); if (go) go.setAttribute('aria-label', `${w.yes ? 'Answer' : 'Take'} ${w.name}. ${w.word}`)
+    return [head, h('div', { class: 'way' + (mine ? ' on' : ''), key: w.id },
+      h('div', { class: 'wh' }, h('button', { type: 'button', class: 'wn', 'aria-label': `${w.name}. ${w.word}. Look closer`, onclick: () => show(w.id) }, cubbed(w) ? cub(w) : null, h('span', null, h('b', null, w.name), h('small', { class: w.icon ? w.tone : '' }, w.icon ? ic(w.icon, 's14') : h('i', { class: 'dot spin' }), h('span', null, mine ? 'You follow this one' : w.word)))), tall ? null : go),
+      seen(w, x[i]), w.line ? h('p', { class: 'wl' + (w.state === 'needsMe' ? ' yellow' : '') }, w.line) : null, h('p', { class: 'wf' }, w.ran ? h('span', { class: 'm' }, w.ran) : null, w.files ? h('span', null, plus(w)) : null, w.used ? h('span', null, w.used + ' tokens') : null, w.go ? h('button', { type: 'button', disabled: off, onclick: () => goOn(w) }, 'Continue it') : null), tall ? go : null)]
+  }
+  const one = t.questions && t.questions.length === 1, more = t.questions && (one ? [{ ...t.questions[0], title: 'Your own answer', options: t.questions[0].options.filter(o => t.untried.includes(o.label)) }] : t.questions)
+  return [h('main', { key: 'fork ' + t.root }, away(), h('div', { class: 'fk', key: 'ask' }, h('h1', null, t.ask), t.lead ? h('p', null, t.lead) : null, h('p', { class: 'quiet' }, t.says + (t.used ? ` ${t.used} tokens extra.` : ''))),
+    h('div', { class: 'ways' + (tall ? ' tall' : ''), key: 'ways' }, l.map(way)),
+    S.own && more ? h('div', { key: 'own', class: 'else', id: 'own' }, question(c, { id: t.mark, kind: 'question', questions: more }, async a => { const o = await plain('answer', { card: t.root, ask: t.mark, seen: t.now, answers: a }); swap(o.card) })) : null,
+    h('div', { class: 'two else', key: 'else' }, more && !S.own ? btn('Another answer', '', () => { S.own = true; draw(); requestAnimationFrame(() => requestAnimationFrame(() => { const e = $('#own'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'center' }) })) }) : null, S.mind ? btn('Back', '', () => { S.mind = S.own = false; draw() }) : btn('Toss', '', () => { S.sheet = { kind: 'toss' }; draw() })))]
+}
+/// Which answer this is, as long as you can still take another.
+function path(c) {
+  const t = c.trail; if (!t) return null; const w = t.ways.find(x => x.id === c.id), mine = c.id === t.now
+  return h('div', { class: 'pa', key: 'path' }, h('div', null, h('small', null, t.ask), h('b', null, w ? w.name : 'Your own answer'), mine && t.note ? h('small', { class: 'why' }, t.note) : null), btn(mine ? 'Change my mind' : 'All answers', 'line', () => { if (mine) { S.mind = true; draw() } else leave() }))
+}
+/// One picture over the whole screen. The names below switch in place, so what differs jumps out.
+function big(s, c, close) {
+  const t = c && c.trail, l = t ? t.ways.filter(w => (looks.get(w.id + ' ' + w.v) || {}).url) : [], w = l.find(x => x.id === s.at) || l[0]; if (!w) return []
+  return [h('div', { class: 'big1', key: 'big', role: 'dialog', 'aria-modal': 'true', 'aria-label': w.name }, h('div', { class: 'bh' }, h('div', null, h('b', null, w.name), h('small', { class: w.tone }, w.icon ? ic(w.icon, 's14') : null, w.word)), h('button', { type: 'button', class: 'bk', 'aria-label': 'Close', onclick: close }, ic('x', 's24'))),
+    h('div', { class: 'pan' + (s.near ? ' near' : ''), onclick: () => { s.near = !s.near; draw() } }, h('img', { src: looks.get(w.id + ' ' + w.v).url, alt: w.line || w.name })),
+    h('div', { class: 'bf' }, l.length > 1 ? h('div', { class: 'sw', role: 'tablist' }, l.map(x => h('button', { type: 'button', role: 'tab', class: x === w ? 'on' : '', 'aria-selected': String(x === w), onclick: () => { s.at = x.id; draw() } }, x.name))) : null, w.id === t.now ? btn('You follow this one', 'big', close) : w.yes ? btn('Answer it', 'p big', () => { S.sheet = null; show(w.id) }) : btn('Take this one', 'p big', () => take(w), 'take ' + w.id)))]
 }
 function proof(c) {
   const p = c.proof, l = []; if (p) {
@@ -213,8 +267,8 @@ const stepIcon = { read: 'file-code', edit: 'square-pen', run: 'terminal', check
 function result(c) {
   const live = ['working', 'queued', 'needsMe'].includes(c.state), tip = (t, k = '', i = 'triangle-alert') => h('p', { class: 'tip ' + k }, ic(i, 's16'), t), open = S.folds.steps === undefined ? live : S.folds.steps
   const go = live ? c.ask && ['stuck', 'budget'].includes(c.ask.kind) ? null : c.state === 'queued' ? null : [btn([ic('square', 's18'), 'Stop'], 'big', () => busy('stop', async () => { await plain('stop'); toast('Stopped') }), 'stop')] : c.state === 'kept' ? [btn([ic('undo-2'), 'Undo Keep'], 'big', () => busy('undo', async () => { await plain('undo'); toast('Undone. Your earlier files are back.', 'check') }), 'undo')]
-    : c.state === 'tossed' ? null : c.keepOnMac && c.state === 'done' ? h('p', { class: 'only' }, ic('laptop', 's16'), h('span', null, `${c.keepOnMac} Keep it on your Mac.`)) : [h('button', { type: 'button', class: 'sq', 'aria-label': 'Toss', disabled: S.busy || S.net === 'off', onclick: () => { S.sheet = { kind: 'toss' }; draw() } }, ic('trash-2')), c.state === 'done' && c.files && c.kind !== 'explain' ? btn([S.busy === 'keep' ? null : ic('scan-face'), 'Keep'], 'p big', keep, 'keep') : btn([ic('message-square'), 'Message'], 'big', () => { S.side = 'chat'; draw(); bottom(true); const e = $('#msg'); if (e) e.focus() })]
-  return [h('main', { key: 'result ' + c.id }, away(), c.ask ? h('div', { key: 'ask', class: 'gap' }, question(c)) : null, proof(c), c.failure ? tip(c.failure, 'red') : null, c.answer ? text(c.answer, 'say') : c.summary && !live ? text(c.summary, 'say') : null, c.state === 'queued' ? tip('Waiting for a free place', '', 'moon') : null,
+    : c.state === 'tossed' ? null : c.trail && c.id !== c.trail.now ? [btn('Take this one', 'p big', () => take(c.trail.ways.find(w => w.id === c.id) || { id: c.id, name: 'This one' }), 'take ' + c.id)] : c.keepOnMac && c.state === 'done' ? h('p', { class: 'only' }, ic('laptop', 's16'), h('span', null, `${c.keepOnMac} Keep it on your Mac.`)) : [h('button', { type: 'button', class: 'sq', 'aria-label': 'Toss', disabled: S.busy || S.net === 'off', onclick: () => { S.sheet = { kind: 'toss' }; draw() } }, ic('trash-2')), c.state === 'done' && c.files && c.kind !== 'explain' ? btn([S.busy === 'keep' ? null : ic('scan-face'), 'Keep'], 'p big', keep, 'keep') : btn([ic('message-square'), 'Message'], 'big', () => { S.side = 'chat'; draw(); bottom(true); const e = $('#msg'); if (e) e.focus() })]
+  return [h('main', { key: 'result ' + c.id }, away(), path(c), c.ask ? h('div', { key: 'ask', class: 'gap' }, question(c)) : null, proof(c), c.failure ? tip(c.failure, 'red') : null, c.answer ? text(c.answer, 'say') : c.summary && !live ? text(c.summary, 'say') : null, c.state === 'queued' ? tip('Waiting for a free place', '', 'moon') : null,
     c.conflicts.length ? tip('Nothing was changed. These files moved on since the agent started: ' + c.conflicts.join(', '), 'orange') : null, c.overlaps.length ? tip('Another agent also edits ' + c.overlaps.slice(0, 3).join(', '), 'orange') : null, diff(c), c.notices.map(n => tip(n, '', 'shield')),
     c.steps.length ? h('div', { key: 'steps' }, h('h2', { onclick: () => { S.folds.steps = !open; draw() }, role: 'button' }, 'Steps', h('em', null, c.steps.length), ic(open ? 'chevron-down' : 'chevron-right', 's16')), open ? c.steps.slice(-80).map(s => h('div', { key: 's' + s.n }, h('button', { type: 'button', class: `st ${s.k === 'said' ? 'said' : ''} ${s.bad ? 'red' : ''}`, onclick: () => s.more && out(String(s.n)) }, stepIcon[s.k] ? ic(s.k === 'check' && s.bad ? 'x' : stepIcon[s.k], 's16') : h('i', { class: 'dot gray' }), h('span', { class: ['run', 'check'].includes(s.k) ? 'm' : '' }, s.t), s.more ? ic(S.outs[s.n] === undefined ? 'chevron-right' : 'chevron-down', 's16') : null), shown(String(s.n)))) : null) : live ? h('p', { class: 'nt' }, h('i', { class: 'dot spin' }), c.action || 'Starting') : null), go ? h('div', { class: 'bar' }, go) : null]
 }
@@ -264,6 +318,7 @@ function first() {
 function sheet() {
   const s = S.sheet, c = S.card; if (!s) return []; const close = () => { if (S.busy) return; S.sheet = null; draw() }, box = (cls, ...k) => [h('div', { class: 'veil', key: 'veil', onclick: close }), h('div', { class: 'sheet ' + cls, key: s.kind + (s.title || ''), role: 'dialog', 'aria-modal': 'true' }, h('div', { class: 'grab' }), ...k)]
   if (s.kind === 'say') return box('sm', ic(s.icon, 's30'), h('h1', null, s.title), h('p', null, s.text), btn('OK', 'big', close))
+  if (s.kind === 'big') return big(s, c, close)
   if (s.kind === 'face') return box('sm', ic('scan-face', 's30'), h('h1', null, 'Set up Face ID first'), h('p', null, 'Allow, Keep and new tasks need it, so that only you can say yes.'), btn('Set up Face ID', 'p big', () => busy('face', async () => { await passkey(); S.sheet = null; toast('Face ID is set up', 'check') }), 'face'))
   if (s.kind === 'toss') return box('sm', ic('trash-2', 's30'), h('h1', null, 'Toss this?'), h('p', null, 'Your own files stay as they are. You can bring it back on your Mac for 7 days.'), btn('Toss', 'big warn', () => busy('toss', async () => { await plain('toss'); S.sheet = null; toast('Tossed') }), 'toss'), btn('Cancel', 'big', close))
   if (s.kind === 'leave') return box('sm', ic('smartphone', 's30'), h('h1', null, 'Disconnect this phone?'), h('p', null, 'To use it again, scan a new code on your Mac.'), btn('Disconnect', 'big warn', () => busy('leave', async () => { await call('/api/leave', {}); if (line) line.close(); forget(); S.at = 'code'; S.error = '' }), 'leave'), btn('Cancel', 'big', close))

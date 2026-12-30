@@ -61,6 +61,8 @@ public struct Card: Codable, Equatable {
   public var trail: Trail? = nil, fork: Fork? = nil
   /// A picture of its page, when it is one of several ways.
   public var picture: String? = nil
+  /// A word on that page looked like a secret, or Irbis could not read all of it. Then the picture never leaves this Mac.
+  public var veiled: Bool? = nil
   /// Its cub, as it was when the agent started. Changing the cub later changes nothing about a running agent.
   public var cub: Cub? = nil
 }

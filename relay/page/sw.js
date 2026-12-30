@@ -1,6 +1,6 @@
 'use strict'
 // Keeps the page itself on the phone, so Irbis opens and can say that the Mac is offline. Nothing about your agents is stored here.
-const shelf = 'irbis-2', files = ['/', '/app.js', '/tunnel.js', '/app.css', '/Geist-Regular.ttf', '/Geist-Medium.ttf', '/GeistMono-Regular.ttf', '/icon-180.png', '/logos/claude.svg', '/logos/gemini.svg', '/logos/openai.svg', '/logos/minimax.svg', '/logos/deepseek.png', ...['snow-leopard', 'black-panther', 'tiger', 'lynx', 'clouded-leopard', 'cheetah', 'puma', 'white-tiger'].map(c => `/cubs/${c}.png`)]
+const shelf = 'irbis-3', files = ['/', '/app.js', '/tunnel.js', '/app.css', '/Geist-Regular.ttf', '/Geist-Medium.ttf', '/GeistMono-Regular.ttf', '/icon-180.png', '/logos/claude.svg', '/logos/gemini.svg', '/logos/openai.svg', '/logos/minimax.svg', '/logos/deepseek.png', ...['snow-leopard', 'black-panther', 'tiger', 'lynx', 'clouded-leopard', 'cheetah', 'puma', 'white-tiger'].map(c => `/cubs/${c}.png`)]
 self.addEventListener('install', e => e.waitUntil(caches.open(shelf).then(c => c.addAll(files)).then(() => self.skipWaiting())))
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== shelf).map(k => caches.delete(k)))).then(() => self.clients.claim())))
 self.addEventListener('fetch', e => {

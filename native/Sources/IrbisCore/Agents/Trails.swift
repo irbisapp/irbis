@@ -22,6 +22,25 @@ extension Card {
   public var trying: Bool { state == .needsMe && fork?.state == .trying && fork?.picked == nil && fork?.needs == nil }
   /// Its question is answered in more than one way, and you have not chosen.
   public var forked: Bool { state == .needsMe && fork != nil && ask?.parked == true }
+  /// It asks for a yes that only you can give.
+  public var wantsYes: Bool { state == .needsMe && ask?.kind != .question && ask?.rests != true }
+  /// What Irbis saw itself of one answer, the same words on the Mac and on the phone. "Proven" is only ever said about something it ran.
+  public var verdict: (tone: Tone, icon: String?, word: String) {
+    switch state {
+    case .queued: return (.gray, nil, "Waits in line"); case .working: return (.blue, nil, action ?? "Working")
+    case .needsMe: return trying ? (.blue, nil, "Trying both answers") : ask?.kind == .budget ? (.orange, "circle-question-mark", "Stopped at its limit") : (.yellow, "circle-question-mark", ask?.kind == .question ? "Asks one more thing" : "Needs a yes from you")
+    case .failed: return failure?.kind == .stopped ? (.gray, "x", "Stopped") : (.red, "x", "Did not finish")
+    default: return sure == 2 ? (.green, "check", "Proven") : sure == 0 ? (.red, "x", "Did not pass") : (.gray, "circle-question-mark", "Could not check") }
+  }
+  /// One sentence about it: what went wrong, what it asks, or what the agent says it did.
+  public var line: String? { state == .failed ? failure?.message : state == .needsMe ? ask.map { $0.command.isEmpty ? $0.questions.first?.question ?? $0.reason ?? "" : $0.command } : state == .done ? summary : trail?.detail }
+}
+extension Diff {
+  /// The first lines that changed, from a saved change: "f" is a file, "a" came and "d" went. `hide` takes secrets out before it is cut into lines.
+  static func brief(_ file: String, _ n: Int, hide: Bool) -> [[String]] {
+    guard let h = FileHandle(forReadingAtPath: file) else { return [] }; defer { try? h.close() }; let t = String(decoding: (try? h.read(upToCount: 60_000)) ?? Data(), as: UTF8.self); var l: [[String]] = []
+    for x in (hide ? Secrets.redact(t) : t).components(separatedBy: "\n") where l.count < n { if x.hasPrefix("+++ b/") { l.append(["f", String(x.dropFirst(6))]) } else if x.hasPrefix("+"), !x.hasPrefix("+++") { l.append(["a", String(x.prefix(400))]) } else if x.hasPrefix("-"), !x.hasPrefix("---") { l.append(["d", String(x.prefix(400))]) } }; return l
+  }
 }
 
 extension Manager {
@@ -38,6 +57,16 @@ extension Manager {
   public func root(_ id: String) -> Card? { guard let c = card(id) else { return nil }; if let r = c.trail?.root { return card(r) }; return c.fork == nil ? nil : c }
   /// The ways from one agent, in the order of the answers.
   public func ways(_ id: String) -> [Card] { card(id)?.fork?.ways.compactMap { card($0) } ?? [] }
+  /// The answers worth looking at: the end of every trail. What was settled on the way stays out, unless you want all of them.
+  public func ends(_ id: String, all: Bool = false) -> [Card] { ends(id, from: id, all) }
+  private func ends(_ up: String, from id: String, _ all: Bool) -> [Card] { ways(up).flatMap { w -> [Card] in if up != id, !all, let p = card(up)?.fork?.picked, p != up, p != w.id { return [] }; return w.fork != nil && w.fork?.picked != w.id ? ends(w.id, from: id, all) : [w] } }
+  /// Where it stands with the answers of this agent, in one sentence.
+  public func stands(_ id: String, _ l: [Card]) -> String {
+    guard let f = card(id)?.fork else { return "" }; if let n = f.note { return n }; if f.picked != nil { return "The others stay until you keep or toss." }; if f.needs != nil { return "One of them needs a yes from you." }
+    return l.contains { [.queued, .working].contains($0.state) } ? "Irbis is trying both. You can take one at any time." : "\(l.count == 2 ? "Both" : "They") are ready. Nothing is in your project until you keep one."
+  }
+  /// The first lines one answer changed.
+  public func changed(_ c: Card, _ n: Int) -> [[String]] { Diff.brief(store.folder(c.id) + "/change.diff", n, hide: false) }
   func tree(_ id: String) -> [String] { guard let r = root(id)?.id ?? card(id)?.trail?.root else { return [] }; return (agents.values.map(\.card) + all.filter { agents[$0.id] == nil }).filter { $0.id == r || $0.trail?.root == r }.map(\.id) }
   /// The answers nobody tried.
   public func untried(_ id: String) -> [String] { guard let c = card(id), c.ask?.questions.count == 1, let q = c.ask?.questions.first else { return [] }; let l = ways(id).compactMap { $0.trail?.answer }; return q.options.map(\.label).filter { !l.contains($0) } }
@@ -134,7 +163,7 @@ extension Manager {
     guard let a = agents[id] else { return }; if let f = a.card.fork, a.card.ask == nil, f.picked != id { set(a) { $0.fork?.picked = id }; for w in f.ways { halt(w) } } // back to an answer you wrote yourself
     choose(a, nil); go(a, all: false)
   }
-  private func choose(_ w: Agent, _ why: String?) {
+  func choose(_ w: Agent, _ why: String?) {
     var x = w
     while let t = x.card.trail, let p = agents[t.parent] {
       let me = x.card.id, others = p.card.fork?.ways.filter { $0 != me } ?? []; set(p) { $0.fork?.picked = me; $0.fork?.state = .ready; $0.fork?.needs = nil; $0.fork?.note = why }

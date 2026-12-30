@@ -459,7 +459,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     let r = try await background { try Keep.keep(own.root, patch: FileManager.default.contents(atPath: dir + "/change.patch") ?? Data(), backup: dir) }
     switch r {
     case .conflict(let f, _): set(a) { $0.conflicts = f.isEmpty ? ["unknown files"] : f }; return a.card.conflicts
-    case .kept: try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) } }; set(a) { $0.state = .kept; $0.decidedAt = now(); $0.conflicts = nil; $0.overlaps = [] }; overlaps(a); filesChanged?(); if all.count > 1 { Task { await leave(id, all) } }; return nil }
+    case .kept: if !shows(a.card) { choose(a, nil) } // to keep an answer is to choose it
+      try? await background { if Disk.exists(own.worktree) { try Worktree.remove(own.root, dir: own.worktree, home: home) } }; set(a) { $0.state = .kept; $0.decidedAt = now(); $0.conflicts = nil; $0.overlaps = [] }; overlaps(a); filesChanged?(); if all.count > 1 { Task { await leave(id, all) } }; return nil }
   }
   public func undo(_ id: String) async throws {
     let a = try must(id), dir = store.folder(id); guard a.card.state == .kept, !a.busy else { return }; a.busy = true; defer { a.busy = false }

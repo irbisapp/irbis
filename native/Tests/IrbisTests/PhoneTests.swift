@@ -8,7 +8,7 @@ import XCTest
 @MainActor final class PhoneTests: XCTestCase {
   private var dir = "", home = "", fake = "", m: Manager!, p: Phone!, post: Post!, clock = Date(), sent: [URLRequest] = []
   private let host = "phone.nokto.test"; private var origin: String { "https://" + host }
-  override func tearDown() async throws { p?.quit(); m?.shutdown(); post?.stop() }
+  override func tearDown() async throws { unsetenv("IRBIS_FAKE_TRAILS"); p?.quit(); m?.shutdown(); post?.stop() }
 
   private func open(_ files: [String: String] = ManagerTests.buggy, on: Bool = true) async throws {
     fake = try tempFolder(); home = try tempFolder([".zshrc": ""]); dir = try tempFolder(files); post = try Post()
@@ -187,6 +187,45 @@ import XCTest
   }
   func testAQuestionIsAnswered() async throws {
     try await open(); let c = try await pair(), id = try await agent("Pick [question Which color?]"); try await state(id, .needsMe); let q = mark(id); var r = try await act("answer", c, ["card": id, "ask": q, "answers": [:]]); XCTAssertEqual(r.code, 400); r = try await act("answer", c, ["card": id, "ask": q, "answers": ["Which color?": "Blue"]]); XCTAssertEqual(r.code, 200, r.why); try await state(id, .done); XCTAssertEqual(m.card(id)?.files.map(\.path), ["answer.txt"]); r = try await act("answer", c, ["card": id, "ask": q, "answers": ["Which color?": "Red"]]); XCTAssertEqual(r.o["answered"] as? String, "phone")
+  }
+  /// Opens a project where questions are tried, and waits for both answers.
+  private func forked(_ plan: [String: String], _ request: String = "Color it [question Which color?|Red|Blue|Green]") async throws -> (String, [Card]) {
+    setenv("IRBIS_FAKE_TRAILS", "1", 1); try await open(TrailCase.site); try String(decoding: JSONSerialization.data(withJSONObject: plan), as: UTF8.self).write(toFile: fake + "/plan.json", atomically: true, encoding: .utf8)
+    let id = try await agent(request); try await until("both answers") { self.m.card(id)?.fork?.state == .ready }; return (id, m.ways(id))
+  }
+  func testBothAnswersOnThePhone() async throws {
+    let (id, l) = try await forked(["this answer: Red": "[write red.txt k = 'sk-ant-\(String(repeating: "x9", count: 14))'] [say Made it red]", "this answer: Blue": "[write blue.txt blue]", "My answer: Pink": "[write pink.txt pink]"]), c = try await pair(); let seen = try await card(id, c), t = try XCTUnwrap(seen["trail"] as? [String: Any]), w = try XCTUnwrap(t["ways"] as? [[String: Any]])
+    XCTAssertEqual(t["ask"] as? String, "Which color?"); XCTAssertEqual(t["now"] as? String, id); XCTAssertEqual(t["picked"] as? Bool, false); XCTAssertEqual(t["untried"] as? [String], ["Green"]); XCTAssertEqual(w.map { $0["id"] as? String }, l.map(\.id)); XCTAssertEqual(w.map { $0["word"] as? String }, ["Proven", "Proven"]); XCTAssertEqual(w.map { $0["look"] as? String }, ["lines", "lines"]); XCTAssertEqual(w[0]["line"] as? String, "Made it red")
+    let list = try await ask("/api/live", cookie: c, wait: 1); XCTAssertTrue(list.text.contains(#""ways":["Red","Blue"]"#), "the list names both"); XCTAssertEqual(list.text.components(separatedBy: #""request""#).count, 1)
+    // What it changed, without the key in it, and only for phones that are paired.
+    var r = try await ask("/api/look?id=" + l[0].id, cookie: c); XCTAssertEqual(r.code, 200); XCTAssertTrue(r.text.contains("red.txt")); XCTAssertFalse(r.text.contains("x9x9"), r.text); r = try await ask("/api/look?id=" + l[0].id); XCTAssertEqual(r.code, 401); r = try await ask("/api/look?id=" + id, cookie: c); XCTAssertEqual(r.code, 404, "only answers have one")
+    // A message is no answer, and there is nothing to stop.
+    r = try await ask("/api/send", once(["card": id, "text": "Red"]), cookie: c); XCTAssertEqual(r.code, 409); XCTAssertNil(m.card(id)?.outbox); r = try await act("stop", c, ["card": id]); XCTAssertEqual(r.code, 409); XCTAssertEqual(m.card(id)?.forked, true)
+    // One is taken without Face ID, exactly once.
+    let body = once(["do": "take", "card": id, "way": l[0].id, "seen": id]); r = try await ask("/api/act", body, cookie: c); XCTAssertEqual(r.code, 200, r.why); XCTAssertEqual(r.o["card"] as? String, l[0].id); XCTAssertEqual(m.face(id)?.id, l[0].id); XCTAssertFalse(Disk.has(dir + "/red.txt"), "nothing is in the project"); r = try await ask("/api/act", body, cookie: c); XCTAssertEqual(r.o["again"] as? Bool, true)
+    // A tap that saw something older changes nothing: not after your choice, and not after one on the Mac.
+    r = try await act("take", c, ["card": id, "way": l[1].id, "seen": id]); XCTAssertEqual(r.code, 409); XCTAssertEqual(r.why, "You went with “Red”."); m.pick(l[1].id); r = try await act("take", c, ["card": id, "way": l[0].id, "seen": l[0].id]); XCTAssertEqual(r.code, 409); XCTAssertEqual(m.face(id)?.id, l[1].id)
+    r = try await act("answer", c, ["card": id, "ask": mark(id), "answers": ["Which color?": "Pink"]]); XCTAssertEqual(r.code, 409, "an older page that does not know about the choice"); XCTAssertEqual(m.face(id)?.id, l[1].id)
+    // You change your mind, to the other one and then to words of your own.
+    r = try await act("take", c, ["card": l[1].id, "way": l[0].id, "seen": l[1].id]); XCTAssertEqual(r.code, 200, r.why); let now = try await card(l[0].id, c)["trail"] as? [String: Any]; XCTAssertEqual(now?["picked"] as? Bool, true); XCTAssertEqual(now?["mark"] as? String, mark(id))
+    r = try await act("answer", c, ["card": id, "ask": mark(id), "seen": l[1].id, "answers": ["Which color?": "Pink"]]); XCTAssertEqual(r.code, 409); r = try await act("answer", c, ["card": id, "ask": mark(id), "seen": l[0].id, "answers": ["Which color?": "Pink"]]); XCTAssertEqual(r.code, 200, r.why); XCTAssertEqual(r.o["card"] as? String, id); try await state(id, .done); XCTAssertEqual(m.card(id)?.files.map(\.path), ["pink.txt"])
+    // Keep still needs Face ID, and after it nothing can be taken any more.
+    let done = try await card(id, c); r = try await ask("/api/ask", once(["do": "keep", "card": id, "stamp": done["stamp"] ?? ""]), cookie: c); XCTAssertEqual(r.o["passkey"] as? Bool, true); XCTAssertFalse(Disk.has(dir + "/pink.txt")); let f = try await face(c); r = try await ask("/api/ask", once(["do": "keep", "card": id, "stamp": done["stamp"] ?? ""]), cookie: c); r = try await ask("/api/do", f.sign(try XCTUnwrap(r.o["challenge"] as? String), host), cookie: c); XCTAssertEqual(r.code, 200, r.why); XCTAssertTrue(Disk.has(dir + "/pink.txt"))
+    r = try await act("take", c, ["card": id, "way": l[0].id, "seen": id]); XCTAssertNotEqual(r.code, 200); XCTAssertEqual(m.card(id)?.state, .kept)
+  }
+  func testAPictureOfAnAnswerOnlyWhenItsWordsAreClean() async throws {
+    let (id, l) = try await forked(["this answer: Red": "[write red.txt red]", "this answer: Blue": "[write blue.txt blue]"]), c = try await pair(), f = m.store.folder(l[0].id) + "/output/way.png"; try FileManager.default.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try Self.png(1200, 800).write(to: URL(fileURLWithPath: f)); let a = try XCTUnwrap(m.agents[l[0].id]); a.card.picture = f
+    for v in [nil, true] as [Bool?] { a.card.veiled = v; let r = try await ask("/api/look?id=" + l[0].id, cookie: c); XCTAssertEqual(r.code, 403, "never without a look at its words"); XCTAssertNotNil(r.o["mac"]) }
+    a.card.veiled = false; let r = try await ask("/api/look?id=" + l[0].id, cookie: c); XCTAssertEqual(r.code, 200); XCTAssertEqual([UInt8](r.body.prefix(3)), [0xFF, 0xD8, 0xFF], "a small JPEG"); let t = try await card(id, c)["trail"] as? [String: Any]; XCTAssertEqual((t?["ways"] as? [[String: Any]])?.map { $0["look"] as? String }, ["picture", "lines"])
+  }
+  func testAnAnswerOfAnotherAgentCannotBeTaken() async throws {
+    let (id, l) = try await forked(["this answer: Red": "[write red.txt red]", "this answer: Blue": "[write blue.txt blue]"]), c = try await pair(), other = try await agent("Other [write o.txt o]"); try await state(other, .done); for w in [other, id, "nope", ""] { let r = try await act("take", c, ["card": id, "way": w, "seen": id]); XCTAssertEqual(r.code, 404, w) }
+    var r = try await act("take", c, ["card": other, "way": l[0].id, "seen": other]); XCTAssertEqual(r.code, 404); XCTAssertNil(m.card(id)?.fork?.picked); r = try await act("go", c, ["card": id, "way": l[0].id, "seen": id]); XCTAssertEqual(r.code, 409, "it is not stopped")
+    // To keep an answer is to choose it.
+    let k = try await m.keep(l[1].id); XCTAssertNil(k); XCTAssertEqual(m.card(id)?.fork?.picked, l[1].id); XCTAssertEqual(m.seen.filter { $0.id != other }.map(\.id), [l[1].id], "it stays in the list")
+  }
+  private static func png(_ w: Int, _ h: Int) throws -> Data {
+    let g = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)); g.setFillColor(CGColor(red: 0.1, green: 0.2, blue: 0.3, alpha: 1)); g.fill(CGRect(x: 0, y: 0, width: w, height: h)); let o = NSMutableData(), x = try XCTUnwrap(CGImageDestinationCreateWithData(o, "public.png" as CFString, 1, nil)); CGImageDestinationAddImage(x, try XCTUnwrap(g.makeImage()), nil); CGImageDestinationFinalize(x); return o as Data
   }
   func testANewTaskNeedsFaceIdAndAKnownProject() async throws {
     try await open(); let c = try await pair(), f = try await face(c), id = String(SHA256.hash(data: Data(dir.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16)), o: [String: Any] = ["do": "start", "project": id, "model": "fake:claude-test-1", "text": "Add [write n.txt new]"]

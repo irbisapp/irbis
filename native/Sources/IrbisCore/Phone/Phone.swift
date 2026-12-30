@@ -152,9 +152,9 @@ import Foundation
   private func push(_ l: Open) {
     guard let d = saved.devices.first(where: { $0.id == l.device }) else { return }; let k = l.key; guard d.ok else { return tell(k, "wait", Self.out(["number": d.number])) }
     let me: [String: Any] = ["mac": Self.mac, "version": version, "passkey": d.key != nil, "push": d.push != nil, "cubs": store.settings.showsCubs, "mute": d.mute, "vapid": vapid.publicKey.x963Representation.url64, "projects": projects.map { ["id": Self.short($0), "name": ($0 as NSString).lastPathComponent] }, "models": models.map(Self.model), "model": store.settings.defaultModel ?? store.settings.model ?? ""]
-    let cards = shown, marks = Dictionary(uniqueKeysWithValues: (cards + [l.card.flatMap { manager.card($0) }].compactMap { $0 }).compactMap { c in manager.agents[c.id].flatMap { a in a.card.ask.map { (c.id, manager.mark(a, $0)) } } }.reduce(into: [String: String]()) { $0[$1.0] = $1.1 }.map { $0 }), card = l.card.flatMap { manager.card($0) }, stamp = card.map { self.stamp($0) } ?? "", home = store, only = l.card.flatMap { manager.agents[$0] }.flatMap { a in a.card.ask.flatMap { macOnly(a, $0) } }, folder = card.map { place($0) } ?? ""
+    let cards = shown, marks = Dictionary(uniqueKeysWithValues: (cards + [l.card.flatMap { manager.card($0) }].compactMap { $0 }).compactMap { c in manager.agents[c.id].flatMap { a in a.card.ask.map { (c.id, manager.mark(a, $0)) } } }.reduce(into: [String: String]()) { $0[$1.0] = $1.1 }.map { $0 }), card = l.card.flatMap { manager.card($0) }, stamp = card.map { self.stamp($0) } ?? "", home = store, only = l.card.flatMap { manager.agents[$0] }.flatMap { a in a.card.ask.flatMap { macOnly(a, $0) } }, folder = card.map { place($0) } ?? "", ways = Dictionary(uniqueKeysWithValues: cards.filter(\.forked).map { c in (c.id, manager.ways(c.id).compactMap { $0.trail?.name }) }), trail = l.card.flatMap { trail($0) }
     Task.detached(priority: .userInitiated) { [weak self] in
-      let a = Self.out(me), b = Self.out(["cards": cards.map { Self.row($0, marks[$0.id]) }]), c = card.map { Self.out(Self.detail($0, home.readLog($0.id), stamp, folder, marks[$0.id], only)) } ?? (l.card == nil ? nil : Data(#"{"missing":true}"#.utf8))
+      let a = Self.out(me), b = Self.out(["cards": cards.map { Self.row($0, marks[$0.id], ways[$0.id] ?? []) }]), c = card.map { Self.out(Self.detail($0, home.readLog($0.id), stamp, folder, marks[$0.id], only, trail)) } ?? (l.card == nil ? nil : Data(#"{"missing":true}"#.utf8))
       await MainActor.run { guard let self else { return }; self.tell(k, "me", a); self.tell(k, "list", b); if let c { self.tell(k, "card", c) } }
     }
   }
@@ -177,18 +177,31 @@ import Foundation
   private func macOnly(_ a: Manager.Agent, _ q: Ask) -> String? { q.own == true ? "It is part of your own Claude setup." : [.permission, .rerun].contains(q.kind) ? Policy.macOnly(q.command, worktree: Remote.plain(manager.folder(a))) : q.command.contains("[hidden]") ? "It touches secrets." : nil }
   private func onMac(_ a: Manager.Agent, _ q: Ask) throws { if let w = macOnly(a, q) { throw No(code: 403, why: "Only on your Mac. " + w, more: ["mac": w]) } }
   nonisolated static func title(_ c: Card) -> String { String((c.request.components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "").prefix(200)) }
-  nonisolated static func row(_ c: Card, _ mark: String?) -> [String: Any] {
+  nonisolated static func row(_ c: Card, _ mark: String?, _ ways: [String] = []) -> [String: Any] {
     let (tone, word) = c.status, group = [.needsMe: "needs", .done: "ready", .failed: "ready", .working: "working", .queued: "working"][c.trying ? .working : c.state] ?? "done"
     var o: [String: Any] = ["id": c.id, "title": title(c), "project": (c.project as NSString).lastPathComponent, "model": model(c.model), "group": group, "word": word, "tone": tone.rawValue, "files": c.files.count, "add": c.files.reduce(0) { $0 + $1.additions }, "del": c.files.reduce(0) { $0 + $1.deletions }, "state": c.state.rawValue, "action": c.state == .queued ? "Waiting for a free place" : c.action ?? "", "cub": c.face.rawValue, "pose": c.pose.rawValue]
-    if let s = c.startedAt { o["start"] = s }; if let d = c.decidedAt ?? c.doneAt { o["end"] = d }; if c.state == .needsMe, let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "text": a.command.isEmpty ? a.questions.first?.question ?? a.reason ?? "" : a.command] }; return o
+    if let s = c.startedAt { o["start"] = s }; if let d = c.decidedAt ?? c.doneAt { o["end"] = d }; if c.state == .needsMe, let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "text": !ways.isEmpty ? Question.short(a.questions.first?.question ?? "").ask : a.command.isEmpty ? a.questions.first?.question ?? a.reason ?? "" : a.command] }; if !ways.isEmpty { o["ways"] = ways }; return o
+  }
+  nonisolated private static func asked(_ a: Ask) -> [[String: Any]] { a.questions.map { q in ["question": q.question, "options": q.options.map { ["label": $0.label, "note": $0.description ?? ""] }] } }
+  /// The answers Irbis tried: the Mac's own card, in the same words. A picture or changed lines are asked for by themselves.
+  private func trail(_ id: String) -> [String: Any]? {
+    let m = manager; guard let r = m.root(id), let f = r.fork, let now = m.face(r.id), ![r, now].contains(where: { [.kept, .tossed].contains($0.state) }) else { return nil }
+    let l = m.ends(r.id), (lead, ask) = Question.short(r.ask?.questions.first?.question ?? m.ways(r.id).first?.trail?.question ?? ""), n = m.extra(r.id)
+    var o: [String: Any] = ["root": r.id, "now": now.id, "picked": f.picked != nil, "note": f.note ?? "", "lead": lead, "ask": ask, "says": m.stands(r.id, l), "used": n > 0 ? IrbisCore.tokens(n) : "", "untried": m.untried(r.id)]
+    if let a = m.agents[r.id], let q = r.ask { o["mark"] = m.mark(a, q); o["questions"] = Self.asked(q) }
+    o["ways"] = l.map { w -> [String: Any] in
+      let v = w.verdict, n = w.usage?.total ?? 0, far = w.state == .done || w.ask?.kind == .budget, at = w.picture.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }, ran = w.proof?.after != nil ? w.proof?.command : [.passed, .failed].contains(w.checks.status) ? w.checks.command : nil
+      var x: [String: Any] = ["id": w.id, "name": w.trail?.name ?? "", "tone": v.tone.rawValue, "icon": v.icon ?? "", "word": v.word, "state": w.state.rawValue, "line": w.line ?? "", "ran": ran ?? "", "add": w.added, "del": w.gone, "files": w.files.count, "used": n > 0 ? IrbisCore.tokens(n) : "", "yes": w.wantsYes, "go": w.state == .failed && w.id != now.id, "cub": w.face.rawValue, "pose": w.pose.rawValue, "look": at != nil ? "picture" : far && !w.files.isEmpty ? "lines" : "", "v": Self.short("\(w.id) \(at?.timeIntervalSince1970 ?? w.doneAt ?? 0)")]
+      if let p = w.trail?.parent, p != r.id, let up = m.card(p) { x["over"] = up.trail?.name ?? ""; x["asks"] = up.fork?.note ?? Question.short(w.trail?.question ?? "").ask }; return x }
+    return o
   }
   nonisolated private static func runs(_ r: RunFacts?) -> Any { r.map { ["exit": Int($0.exitCode), "late": $0.timedOut] as [String: Any] } ?? NSNull() }
-  nonisolated static func detail(_ c: Card, _ log: [LogLine], _ stamp: String, _ folder: String, _ mark: String?, _ only: String? = nil) -> [String: Any] {
-    var o = row(c, mark); o["keepOnMac"] = Policy.macOnly(c.files) ?? ""; o["got"] = Array((c.sentIds ?? []).suffix(20)); o["request"] = c.request; o["stamp"] = stamp; o["folder"] = folder; o["paths"] = c.files.prefix(200).map { ["path": $0.path, "add": $0.additions, "del": $0.deletions] as [String: Any] }; o["summary"] = c.summary ?? ""; o["answer"] = c.answer ?? ""; o["kind"] = c.kind.rawValue; o["conflicts"] = c.conflicts ?? []; o["overlaps"] = c.overlaps; o["notices"] = c.notices + c.checks.warnings + (c.visual == nil ? [] : ["Before and after pictures are on your Mac"])
+  nonisolated static func detail(_ c: Card, _ log: [LogLine], _ stamp: String, _ folder: String, _ mark: String?, _ only: String? = nil, _ trail: [String: Any]? = nil) -> [String: Any] {
+    var o = row(c, mark); if let trail { o["trail"] = trail }; o["keepOnMac"] = Policy.macOnly(c.files) ?? ""; o["got"] = Array((c.sentIds ?? []).suffix(20)); o["request"] = c.request; o["stamp"] = stamp; o["folder"] = folder; o["paths"] = c.files.prefix(200).map { ["path": $0.path, "add": $0.additions, "del": $0.deletions] as [String: Any] }; o["summary"] = c.summary ?? ""; o["answer"] = c.answer ?? ""; o["kind"] = c.kind.rawValue; o["conflicts"] = c.conflicts ?? []; o["overlaps"] = c.overlaps; o["notices"] = c.notices + c.checks.warnings + (c.visual == nil ? [] : ["Before and after pictures are on your Mac"])
     if let p = c.proof, p.state != .waiting { o["proof"] = ["state": p.state.rawValue, "command": p.command, "note": p.note ?? "", "before": runs(p.before), "after": runs(p.after)] as [String: Any] }
     if c.checks.status != .none || c.checks.note != nil { o["check"] = ["state": c.checks.status.rawValue, "command": c.checks.command ?? "", "note": c.checks.note ?? "", "before": c.checks.failedBefore] as [String: Any] }
     if let f = c.failure { o["failure"] = f.message }
-    if c.state == .needsMe, let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "command": a.command, "reason": a.reason ?? "", "risk": a.risk ?? "", "mac": only ?? "", "questions": a.questions.map { q in ["question": q.question, "options": q.options.map { ["label": $0.label, "note": $0.description ?? ""] }] as [String: Any] }] as [String: Any] }
+    if c.state == .needsMe, let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "command": a.command, "reason": a.reason ?? "", "risk": a.risk ?? "", "mac": only ?? "", "questions": asked(a)] as [String: Any] }
     o["chat"] = ChatLine.of(c, log).suffix(150).map { l in var x: [String: Any] = ["k": l.kind.rawValue, "t": String(l.text.prefix(8000))]; if let m = l.mail { x["mail"] = m.rawValue }; if let i = l.id { x["id"] = i }; return x }
     let steps = LogStep.of(log, request: c.request), from = max(0, steps.count - 200); o["steps"] = steps[from...].enumerated().map { n, s in ["n": from + n, "k": "\(s.kind)", "t": String(s.text.prefix(300)), "bad": s.bad, "more": s.more] as [String: Any] }; return o
   }
@@ -198,6 +211,11 @@ import Foundation
     switch r.path {
     case "/api/diff":
       let d = await manager.wholeDiff(id), open = Set((r.query["open"] ?? "").split(separator: ",").compactMap { Int($0) }), stamp = stamp(c); return try await background { Http.Reply(body: Self.out(["stamp": stamp, "files": Self.changes(d, open)])) }
+    case "/api/look":
+      // The picture of an answer, or the first lines it changed. Nothing else has a picture for the phone.
+      guard c.trail != nil else { throw No(code: 404, why: "Not found.") }; let f = store.folder(id) + "/change.diff"; guard let p = c.picture else { return try await background { Http.Reply(body: Self.out(["lines": Diff.brief(f, 40, hide: true)])) } }
+      // The filter cannot read a picture, so Irbis read the words of the page when it took it.
+      guard c.veiled == false else { throw No(code: 403, why: "This page may show a secret.", more: ["mac": "This page may show a secret."]) }; return try await background { guard let d = Picture.small(p) else { throw No(code: 404, why: "The picture is gone.") }; return Http.Reply(body: d) }
     case "/api/more":
       let what = r.query["what"] ?? "", s = store; if let n = Int(what) { return try await background { let l = LogStep.of(s.readLog(id), request: c.request); guard l.indices.contains(n) else { throw No(code: 404, why: "That step is gone.") }; return Http.Reply(body: Self.out(["text": String(l[n].out.map(\.text).joined(separator: "\n").prefix(40_000))])) } }
       guard let t = ["before": c.proof?.before?.output, "after": c.proof?.after?.output, "check": c.checks.output][what] else { throw No(code: 404, why: "Not found.") }; return ok(["text": t.map { $0.isEmpty ? "It printed nothing." : String($0.suffix(40_000)) } ?? "Nothing ran yet."])
@@ -235,6 +253,11 @@ import Foundation
     if let s = manager.settled[ask] { throw No(code: 409, why: s.yes == nil ? "It was answered." : s.yes! ? "It was allowed." : "It was denied.", more: ["answered": mine[ask] == nil ? "mac" : "phone", "when": s.at]) }; throw No(code: 409, why: "This question is over.", more: ["answered": "over"])
   }
   private var mine: [String: Bool] = [:]
+  /// The agent whose answers you chose from. What you follow has to be what you saw, so a late tap never undoes a newer choice.
+  private func choice(_ id: String, _ seen: String) throws -> Card {
+    guard let r = manager.root(id), r.fork != nil, let now = manager.face(r.id) else { throw No(code: 404, why: "This agent is gone.") }; guard ![r, now].contains(where: { [.kept, .tossed].contains($0.state) }) else { throw No(code: 409, why: "It was already decided.", more: ["answered": "mac", "when": now.decidedAt ?? r.decidedAt ?? 0]) }
+    guard now.id == seen else { throw No(code: 409, why: now.id == r.id ? "You answered it yourself." : "You went with “\(now.trail?.name ?? "another answer")”.", more: ["answered": "over"]) }; return r
+  }
   private func act(_ path: String, _ b: [String: Any], _ d: Device) async throws -> Http.Reply {
     let s = { (k: String) in b[k] as? String ?? "" }, id = s("card"), m = manager
     switch path {
@@ -263,10 +286,15 @@ import Foundation
       try once(b, d)
       switch s("do") {
       case "deny": let (_, q) = try waits(id, s("ask")); guard [.permission, .rerun, .site].contains(q.kind) else { throw No(code: 400, why: "There is nothing to deny.") }; mine[s("ask")] = true; m.decide(id, q.id, .deny)
+      case "take":
+        // Only a choice between copies. Nothing is in your folder before Keep, and that needs Face ID.
+        let r = try choice(id, s("seen")), w = s("way"); guard m.agents[w]?.card.trail != nil, m.tree(r.id).contains(w) else { throw No(code: 404, why: "This answer is gone.") }; m.pick(w); return ok(["card": m.face(r.id)?.id ?? w])
+      case "go": let r = try choice(id, s("seen")), w = s("way"); guard m.tree(r.id).contains(w), m.agents[w]?.card.trail != nil, m.card(w)?.state == .failed else { throw No(code: 409, why: "It is not stopped.") }; m.go(w)
       case "answer":
-        let (_, q) = try waits(id, s("ask")); let a = b["answers"] as? [String: String] ?? [:]; guard q.kind == .question, q.questions.allSatisfy({ !(a[$0.question] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }) else { throw No(code: 400, why: "Answer every question first.") }; mine[s("ask")] = true; m.answer(id, q.id, Dictionary(uniqueKeysWithValues: q.questions.map { ($0.question, String(a[$0.question]!.prefix(4000))) }.reduce(into: [String: String]()) { $0[$1.0] = $1.1 }.map { $0 }))
+        // Words of your own can also come after a choice, as long as it is the one you saw.
+        let again = b["seen"] is String; let q: Ask; if again { let r = try choice(id, s("seen")); guard r.id == id, let a = m.agents[id], let k = r.ask, m.mark(a, k) == s("ask") else { throw No(code: 409, why: "This question is over.", more: ["answered": "over"]) }; q = k } else { q = try waits(id, s("ask")).1 }; let a = b["answers"] as? [String: String] ?? [:]; guard q.kind == .question, q.questions.allSatisfy({ !(a[$0.question] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }) else { throw No(code: 400, why: "Answer every question first.") }; mine[s("ask")] = true; m.answer(id, q.id, Dictionary(uniqueKeysWithValues: q.questions.map { ($0.question, String(a[$0.question]!.prefix(4000))) }.reduce(into: [String: String]()) { $0[$1.0] = $1.1 }.map { $0 }), again: again); if again { return ok(["card": m.face(id)?.id ?? id]) }
       case "next": let (_, q) = try waits(id, s("ask")); guard q.paused, let n = ["go": Manager.Next.go, "wrap": .wrap, "stop": .stop][s("next")] else { throw No(code: 400, why: "This agent is not paused.") }; await m.unpause(id, n)
-      case "stop": guard let c = m.card(id), [.working, .needsMe].contains(c.state) else { throw No(code: 409, why: "It had already stopped.") }; await m.stop(id)
+      case "stop": if m.card(id)?.forked == true { throw No(code: 409, why: "It rests while its answers are tried. Toss it to stop them.") }; guard let c = m.card(id), [.working, .needsMe].contains(c.state) else { throw No(code: 409, why: "It had already stopped.") }; await m.stop(id)
       case "toss": guard let c = m.card(id), ![.kept, .tossed].contains(c.state) else { throw No(code: 409, why: "It was already decided on your Mac.") }; try await m.toss(id)
       case "undo": guard m.card(id)?.state == .kept else { throw No(code: 409, why: "There is no Keep to undo.") }; try await m.undo(id)
       case "held": try m.sendHeld(id)

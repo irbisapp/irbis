@@ -21,20 +21,11 @@ final class TrailSheet: Pane {
   func about(_ c: Card) -> Bool { c.id == id || c.trail?.root == id }
   func wait(_ on: Bool) { waiting = on; build() }
 
-  /// What Irbis saw itself. "Proven" is only ever said about something it ran.
-  static func verdict(_ c: Card) -> (NSColor, String?, String) {
-    switch c.state {
-    case .queued: return (T.gray, nil, "Waits in line"); case .working: return (T.blue, nil, c.action ?? "Working")
-    case .needsMe: return c.trying ? (T.blue, nil, "Trying both answers") : c.ask?.kind == .budget ? (T.orange, "circle-question-mark", "Stopped at its limit") : c.ask?.kind == .question ? (T.yellow, "circle-question-mark", "Asks one more thing") : (T.yellow, "circle-question-mark", "Needs a yes from you")
-    case .failed: return (c.failure?.kind == .stopped ? T.gray : T.red, "x", c.failure?.kind == .stopped ? "Stopped" : "Did not finish")
-    default: return c.sure == 2 ? (T.green, "check", "Proven") : c.sure == 0 ? (T.red, "x", "Did not pass") : (T.gray, "circle-question-mark", "Could not check") }
-  }
+  static func verdict(_ c: Card) -> (NSColor, String?, String) { let v = c.verdict; return (v.tone.color, v.icon, v.word) }
   private func picture(_ f: String?) -> NSImage? {
     guard let f, let d = (try? FileManager.default.attributesOfItem(atPath: f))?[.modificationDate] as? Date else { return nil }; if let l = loaded[f], l.0 == d { return l.1 }; guard let i = NSImage(contentsOfFile: f), i.size.width > 0 else { return nil }; loaded[f] = (d, i); return i
   }
-  /// The ways worth looking at: the end of every trail. What was settled on the way stays out until you ask for it.
-  private func ends(_ up: String) -> [Card] { ends(up, every) }
-  private func ends(_ up: String, _ all: Bool) -> [Card] { manager.ways(up).flatMap { w -> [Card] in if up != id, !all, let p = manager.card(up)?.fork?.picked, p != up, p != w.id { return [] }; return w.fork != nil && w.fork?.picked != w.id ? ends(w.id, all) : [w] } }
+  private func ends(_ up: String) -> [Card] { manager.ends(up, all: every) }
 
   func build() {
     guard let root = manager.card(id), root.fork != nil, bounds.width > 0 else { return }; let cards = ends(id); guard !cards.isEmpty else { return }; let shown = manager.face(id)?.id, had = buttons.firstIndex { window?.firstResponder === $0 }
@@ -43,7 +34,7 @@ final class TrailSheet: Pane {
     let W = min(bounds.width - 48, 1280), H = min(bounds.height - 72, 860); box = NSRect(x: ((bounds.width - W) / 2).rounded(), y: max(40, ((bounds.height - H) / 2).rounded()), width: W, height: H); let L = box.minX + 24, cubs = manager.store.settings.showsCubs, (lead, q) = Question.short(root.ask?.questions.first?.question ?? cards[0].trail?.question ?? ""), extra = manager.extra(id)
     x.frame = NSRect(x: box.maxX - 42, y: box.minY + 16, width: 26, height: 24); words.append((T.str(q, T.ui(20, medium: true), T.text, line: 26), NSRect(x: L, y: box.minY + 18, width: W - 110, height: 26)))
     lift = lead.isEmpty ? 0 : 20; if lift > 0 { words.append((T.str(lead, T.ui(), T.dim), NSRect(x: L, y: box.minY + 46, width: W - 110, height: 20))) }
-    let f = root.fork!, busy = cards.contains { [.queued, .working].contains($0.state) }, say = f.note ?? (f.picked != nil ? "The others stay until you keep or toss." : f.needs != nil ? "One of them needs a yes from you." : busy ? "Irbis is trying both. You can take one at any time." : cards.count == 2 ? "Both are ready. Nothing is in your project until you keep one." : "They are ready. Nothing is in your project until you keep one.")
+    let say = manager.stands(id, cards)
     words.append((T.str(say + (extra > 0 ? "   \(tokens(extra)) tokens extra" : ""), T.ui(), lift > 0 ? T.quiet : T.dim), NSRect(x: L, y: box.minY + 46 + lift, width: W - 110, height: 20)))
     if full, let c = cards.first(where: { $0.id == at }) { large(c, L, W) } else { map(root, cards, L, W, H, cubs, shown) }; foot(root, cards, L, W, H)
     for (k, v) in faces where full || !cubs || !(k == id || cards.contains { $0.id == k } || cards.contains { $0.trail?.parent == k }) { v.removeFromSuperview(); faces[k] = nil }
@@ -84,7 +75,7 @@ final class TrailSheet: Pane {
     var under: [(NSAttributedString, CGFloat, NSImage?)] = []
     if let p = c.proof, let a = p.after { under.append((T.str("\(p.command)  Exit \(p.before?.exitCode ?? 1) → \(a.exitCode)", T.mono(12), T.dim), 18, T.icon(p.state == .fixed ? "check" : "x", p.state == .fixed ? T.green : T.red, 14))) }
     if [.passed, .failed].contains(c.checks.status), let k = c.checks.command, k != c.proof?.command { let ok = c.checks.status == .passed; under.append((T.str(k, T.mono(12), T.dim), 18, T.icon(ok ? "check" : "x", ok ? T.green : T.red, 14))) }
-    let said = c.state == .failed ? c.failure?.message : c.state == .needsMe ? c.ask.map { $0.command.isEmpty ? $0.questions.first?.question ?? $0.reason ?? "" : $0.command } : c.state == .done ? c.summary : c.trail?.detail; if let said, !said.isEmpty { let s = T.str(said, T.ui(12), c.state == .needsMe ? T.yellow : T.text, line: 17, wrap: true); under.append((s, min(51, T.size(s, w).height), nil)) }
+    if let said = c.line, !said.isEmpty { let s = T.str(said, T.ui(12), c.state == .needsMe ? T.yellow : T.text, line: 17, wrap: true); under.append((s, min(51, T.size(s, w).height), nil)) }
     let far = c.state == .done || c.ask?.kind == .budget, used = c.usage?.total ?? 0, cost = used > 0 ? "\(tokens(used)) tokens" : ""
     if far { let m = NSMutableAttributedString(attributedString: T.str("+\(c.added)", T.mono(11), T.green, line: 16)); m.append(T.str(" −\(c.gone)", T.mono(11), T.red, line: 16)); m.append(T.str("   \(c.files.count == 1 ? "1 file" : "\(c.files.count) files")" + (cost.isEmpty ? "" : "   " + cost), T.ui(11), T.dim, line: 16)); under.append((m, 16, nil)) } else if used > 0 { under.append((T.str(cost, T.ui(11), T.dim, line: 16), 16, nil)) }
     return under
@@ -102,7 +93,7 @@ final class TrailSheet: Pane {
       y += high + 8
     }
     for (s, h, i) in under { if let i { pics.append((i, X, y + 2)) }; put(s, h, x: i == nil ? 0 : 20); y += 6 }
-    let yes = c.state == .needsMe && c.ask?.kind != .question && c.ask?.rests != true, stuck = c.state == .failed && !followed || c.ask?.kind == .budget
+    let yes = c.wantsYes, stuck = c.state == .failed && !followed || c.ask?.kind == .budget
     var l = [yes ? Button("Answer it", on ? .main : .plain) { [unowned self] in open(c.id) } : followed ? Button("Go on with this", on ? .main : .plain) { [unowned self] in open(c.id) } : Button("Take this one", on ? .main : .plain) { [unowned self] in take(c.id) }]; if stuck, c.ask?.kind != .budget { l.append(Button("Continue it") { [unowned self] in manager.go(c.id) }) } else if !yes, !followed { l.append(Button("Look closer") { [unowned self] in open(c.id) }) }
     var bx = X; for (n, b) in l.enumerated() { let s = b.wanted; if n > 0, bx + s.width > X + w { break }; b.frame = NSRect(x: bx, y: r.maxY - 12 - 28, width: min(s.width, w), height: 28); b.enabled = !waiting; b.setAccessibilityLabel("\(b.title), \(c.trail?.name ?? ""). \(v.2)"); addSubview(b); buttons.append(b); bx += s.width + 4 }
   }
@@ -114,10 +105,7 @@ final class TrailSheet: Pane {
   }
   private var diffs: [String: (Double, [(String, NSColor)])] = [:]
   private func changed(_ c: Card, _ n: Int) -> [(String, NSColor)] {
-    if let d = diffs[c.id], d.0 == c.doneAt ?? 0 { return Array(d.1.prefix(n)) }; var out: [(String, NSColor)] = []
-    if let h = FileHandle(forReadingAtPath: manager.store.folder(c.id) + "/change.diff") { defer { try? h.close() }
-      for x in String(decoding: (try? h.read(upToCount: 60_000)) ?? Data(), as: UTF8.self).components(separatedBy: "\n") where out.count < 80 { if x.hasPrefix("+++ b/") { out.append((String(x.dropFirst(6)), T.text)) } else if x.hasPrefix("+"), !x.hasPrefix("+++") { out.append((x, T.green)) } else if x.hasPrefix("-"), !x.hasPrefix("---") { out.append((x, T.red)) } } }
-    diffs[c.id] = (c.doneAt ?? 0, out); return Array(out.prefix(n))
+    if diffs[c.id]?.0 != c.doneAt ?? 0 { diffs[c.id] = (c.doneAt ?? 0, manager.changed(c, 80).map { ($0[1], $0[0] == "a" ? T.green : $0[0] == "d" ? T.red : T.text) }) }; return Array(diffs[c.id]!.1.prefix(n))
   }
   /// One of them over the whole sheet, to see details.
   private func large(_ c: Card, _ L: CGFloat, _ W: CGFloat) {
@@ -130,7 +118,7 @@ final class TrailSheet: Pane {
     func add(_ b: Button) { let s = b.wanted; b.frame = NSRect(x: right - s.width, y: y - 2, width: s.width, height: 28); b.enabled = !waiting; addSubview(b); buttons.append(b); right -= s.width + 4 }
     if !full {
       let blind = cards.filter { $0.state == .done && $0.picture == nil }; if !blind.isEmpty, let k = blind.lazy.compactMap({ self.manager.canTry($0) }).first { let b = Button(blind.count == 1 ? "Show its page" : "Show their pages") { [unowned self] in show(blind.map(\.id)) }; b.toolTip = "Runs \(k) in \(blind.count == 1 ? "its copy" : "each copy"). For the next questions of this project Irbis then does it by itself."; add(b) }
-      let whole = ends(id, true).count; if every || whole > cards.count { add(Button(every ? "Show fewer" : "Show all \(whole)") { [unowned self] in every.toggle(); build() }) }
+      let whole = manager.ends(id, all: true).count; if every || whole > cards.count { add(Button(every ? "Show fewer" : "Show all \(whole)") { [unowned self] in every.toggle(); build() }) }
       if root.ask != nil { add(Button("Your own answer") { [unowned self] in write() }); if one { for o in manager.untried(id).prefix(2).reversed() { let b = Button(o) { [unowned self] in answer(o) }; b.toolTip = "Not tried yet. The agent goes on with this answer."; add(b) } } }
     }
     let t = T.str(full ? "←  →  the others     space  back" : "←  →  look     return  take it     space  full size" + (root.ask != nil ? "     T  your own answer" : "") + "     esc  later", T.ui(12), T.quiet); if L + T.size(t, 2000).width < right { words.append((t, NSRect(x: L, y: y + 2, width: right - L, height: 18))) }

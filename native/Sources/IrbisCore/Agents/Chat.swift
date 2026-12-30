@@ -34,7 +34,7 @@ extension Manager {
   /// It is only words for the agent: it answers no question, and allows nothing.
   @discardableResult public func send(_ id: String, _ text: String, as mid: String = UUID().uuidString, items: [Item] = []) async throws -> ChatLine.Mail {
     let a = try must(id), text = text.trimmingCharacters(in: .whitespacesAndNewlines); if a.card.sentIds?.contains(mid) == true { return a.card.outbox?.contains { $0.id == mid } == true ? .queued : .sent }
-    guard !text.isEmpty else { throw Problem("The message is empty.") }; guard ![.kept, .tossed].contains(a.card.state) else { throw Problem("This agent is finished. Start a new task instead.") }
+    guard !text.isEmpty else { throw Problem("The message is empty.") }; guard !a.card.forked else { throw Problem("It waits for your choice. Take one of the answers, or write your own.") }; guard ![.kept, .tossed].contains(a.card.state) else { throw Problem("This agent is finished. Start a new task instead.") }
     set(a) { $0.sentIds = Array((($0.sentIds ?? []) + [mid]).suffix(50)) }
     do {
       let more = items.isEmpty ? nil : try await context(id, items); guard ![.kept, .tossed].contains(a.card.state), agents[id] === a else { throw Problem("This agent is finished. Start a new task instead.") }
