@@ -38,8 +38,9 @@ extension Card {
 extension Diff {
   /// The first lines that changed, from a saved change: "f" is a file, "a" came and "d" went. `hide` takes secrets out before it is cut into lines.
   static func brief(_ file: String, _ n: Int, hide: Bool) -> [[String]] {
-    guard let h = FileHandle(forReadingAtPath: file) else { return [] }; defer { try? h.close() }; let t = String(decoding: (try? h.read(upToCount: 60_000)) ?? Data(), as: UTF8.self); var l: [[String]] = []
-    for x in (hide ? Secrets.redact(t) : t).components(separatedBy: "\n") where l.count < n { if x.hasPrefix("+++ b/") { l.append(["f", String(x.dropFirst(6))]) } else if x.hasPrefix("+"), !x.hasPrefix("+++") { l.append(["a", String(x.prefix(400))]) } else if x.hasPrefix("-"), !x.hasPrefix("---") { l.append(["d", String(x.prefix(400))]) } }; return l
+    guard let h = FileHandle(forReadingAtPath: file) else { return [] }; defer { try? h.close() }; let d = (try? h.read(upToCount: 60_000)) ?? Data(), t = String(decoding: d, as: UTF8.self); var l: [[String]] = []
+    // The last line may be cut in the middle, and half a key does not look like one.
+    for x in (hide ? Secrets.redact(t) : t).components(separatedBy: "\n").dropLast(d.count < 60_000 ? 0 : 1) where l.count < n { if x.hasPrefix("+++ b/") { l.append(["f", String(x.dropFirst(6))]) } else if x.hasPrefix("+"), !x.hasPrefix("+++") { l.append(["a", String(x.prefix(400))]) } else if x.hasPrefix("-"), !x.hasPrefix("---") { l.append(["d", String(x.prefix(400))]) } }; return l
   }
 }
 

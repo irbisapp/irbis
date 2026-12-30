@@ -218,6 +218,10 @@ import XCTest
     for v in [nil, true] as [Bool?] { a.card.veiled = v; let r = try await ask("/api/look?id=" + l[0].id, cookie: c); XCTAssertEqual(r.code, 403, "never without a look at its words"); XCTAssertNotNil(r.o["mac"]) }
     a.card.veiled = false; let r = try await ask("/api/look?id=" + l[0].id, cookie: c); XCTAssertEqual(r.code, 200); XCTAssertEqual([UInt8](r.body.prefix(3)), [0xFF, 0xD8, 0xFF], "a small JPEG"); let t = try await card(id, c)["trail"] as? [String: Any]; XCTAssertEqual((t?["ways"] as? [[String: Any]])?.map { $0["look"] as? String }, ["picture", "lines"])
   }
+  func testHalfAKeyIsNotShown() throws {
+    let key = "sk-ant-" + String(repeating: "x9", count: 14), d = try tempFolder(), f = d + "/change.diff", head = "+++ b/a.txt\n+", start = "+k = '", at = 60_000 - start.count - 12; try (head + String(repeating: "a", count: at - head.count - 1) + "\n" + start + key + "'\n+end\n").write(toFile: f, atomically: true, encoding: .utf8)
+    for hide in [true, false] { let l = Diff.brief(f, 40, hide: hide); XCTAssertEqual(l.map { $0[0] }, ["f", "a"], "the line that was cut is left out") }; try ("+++ b/a.txt\n" + start + key + "'\n+end\n").write(toFile: f, atomically: true, encoding: .utf8); let l = Diff.brief(f, 40, hide: true); XCTAssertEqual(l.count, 3); XCTAssertFalse(l[1][1].contains("x9"))
+  }
   func testAnAnswerOfAnotherAgentCannotBeTaken() async throws {
     let (id, l) = try await forked(["this answer: Red": "[write red.txt red]", "this answer: Blue": "[write blue.txt blue]"]), c = try await pair(), other = try await agent("Other [write o.txt o]"); try await state(other, .done); for w in [other, id, "nope", ""] { let r = try await act("take", c, ["card": id, "way": w, "seen": id]); XCTAssertEqual(r.code, 404, w) }
     var r = try await act("take", c, ["card": other, "way": l[0].id, "seen": other]); XCTAssertEqual(r.code, 404); XCTAssertNil(m.card(id)?.fork?.picked); r = try await act("go", c, ["card": id, "way": l[0].id, "seen": id]); XCTAssertEqual(r.code, 409, "it is not stopped")
