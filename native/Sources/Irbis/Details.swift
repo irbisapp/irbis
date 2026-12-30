@@ -108,9 +108,9 @@ final class Head: Pane {
     }
     /// Which answer this is, for as long as you can take another.
     func path(_ c: Card, _ r: Card) {
-      var way: [String] = [], x = c; while let t = x.trail, let up = m.card(t.parent) { way.insert(t.name, at: 0); x = up }; if c.fork?.picked == c.id { way.append("Your own answer") }; y += 10; let top = y; y += 10
-      text(T.str(c.trail?.question ?? c.fork.map { _ in c.trail?.question ?? "You answered it yourself" } ?? "", T.ui(12), T.dim, line: 16, wrap: true), x: L + 12, w: W - 24); y += 2; text(T.str(way.joined(separator: ", then "), T.ui(13, medium: true), T.text, wrap: true), x: L + 12, w: W - 24)
-      if let n = r.fork?.note, m.shows(c) { y += 2; text(T.str(n, T.ui(12), T.dim, line: 16, wrap: true), x: L + 12, w: W - 24) }; let b = Button(m.shows(c) ? "Change my mind" : "Back to the answers", .ghost) { [unowned self] in trails(r.id) }, s = b.wanted; y += 6; b.frame = NSRect(x: L + 2, y: y, width: s.width, height: 26); b.enabled = !waiting; addSubview(b); kids.append(b); y += 32
+      var way: [String] = [], x = c; while let t = x.trail, let up = m.card(t.parent) { way.insert(t.name, at: 0); x = up }; if c.fork?.picked == c.id { way.append("Your own answer") }; if way.isEmpty { way = [c.trying ? "Irbis is trying the answers" : "The answers are ready"] }; y += 10; let top = y; y += 10
+      text(T.str(c.trail?.question ?? c.fork.map { _ in c.trail?.question ?? (c.ask == nil ? "You answered it yourself" : c.ask?.questions.first?.question ?? "") } ?? "", T.ui(12), T.dim, line: 16, wrap: true), x: L + 12, w: W - 24); y += 2; text(T.str(way.joined(separator: ", then "), T.ui(13, medium: true), T.text, wrap: true), x: L + 12, w: W - 24)
+      if let n = r.fork?.note, m.shows(c) { y += 2; text(T.str(n, T.ui(12), T.dim, line: 16, wrap: true), x: L + 12, w: W - 24) }; let b = Button(!m.shows(c) ? "Back to the answers" : r.fork?.picked == nil ? "See the answers" : "Change my mind", .ghost) { [unowned self] in trails(r.id) }, s = b.wanted; y += 6; b.frame = NSRect(x: L + 2, y: y, width: s.width, height: 26); b.enabled = !waiting; addSubview(b); kids.append(b); y += 32
       boxes.insert((NSRect(x: L, y: top, width: W, height: y - top), T.white(0.04)), at: 0)
     }
     /// What another model said. Its notes stand on the lines below.

@@ -102,7 +102,7 @@ import IrbisCore
   var toastText: String { toastView?.text ?? "" }
   private func putToast() { if let v = toastView { let s = v.wanted; v.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) }; if let o = offer { let s = o.wanted; o.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) } }
   func count() { let all = room.map(manager.cards) ?? []; if home { greet() }; bar.show(here, all, loose: loose && !home ? away.flatMap { $0.ready ? $0.name : nil } ?? Self.called(deck.front) : nil, away: home ? nil : away, full: window?.styleMask.contains(.fullScreen) == true)
-    bar.others = home ? [] : deck.rooms.filter { $0 != deck.front }.map { p in let c = manager.cards(p), g = deck.guests(p); return .init(path: p, name: Self.called(p), calls: c.contains { $0.group == .needsYou } || g.contains { !$0.working }, works: c.contains { $0.state == .working || $0.trying } || g.contains(where: \.working)) }; side.calls = all.contains { $0.state == .needsMe }; bar.panels(!side.isHidden, !details.isHidden, any: !agents.cards.isEmpty) }
+    bar.others = home ? [] : deck.rooms.filter { $0 != deck.front }.map { p in let c = manager.cards(p), g = deck.guests(p); return .init(path: p, name: Self.called(p), calls: c.contains { $0.group == .needsYou } || g.contains { !$0.working }, works: c.contains { $0.state == .working || $0.trying } || g.contains(where: \.working)) }; side.calls = all.contains { $0.state == .needsMe && !$0.trying }; bar.panels(!side.isHidden, !details.isHidden, any: !agents.cards.isEmpty) }
 
   // ---- project and terminal ----
 

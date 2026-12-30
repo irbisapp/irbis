@@ -104,7 +104,7 @@ final class TopBar: Pane {
   required init?(coder: NSCoder) { fatalError() }
   func panels(_ a: Bool, _ b: Bool, any: Bool) { if l.on != a { l.on = a; needsDisplay = true }; if r.on != b { r.on = b }; if r.enabled != (any || b) { r.enabled = any || b } }
   func show(_ p: Project?, _ cards: [Card], loose: String? = nil, away: Project? = nil, full: Bool) {
-    let n = { (s: [Card.State]) in cards.filter { s.contains($0.state) }.count }, me = n([.needsMe]), was = (branch, inset, calls, name.title, name.isHidden); inset = full ? 12 : 84; calls = me > 0
+    let n = { (s: [Card.State]) in cards.filter { s.contains($0.trying ? .working : $0.state) }.count }, me = n([.needsMe]), was = (branch, inset, calls, name.title, name.isHidden); inset = full ? 12 : 84; calls = me > 0
     counts = [(me, me == 1 ? "needs you" : "need you"), (n([.done, .failed]), "ready to review"), (n([.working]), "working"), (n([.queued]), "queued")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
     branch = ""; if let g = p?.git ?? away?.git { branch = g.detached ? "detached at \(g.branch ?? "a commit")" : g.branch ?? ""; if let o = g.operation { branch += ", \(o) in progress" }; if let n = p?.behind, n > 0 { branch += "  ↓\(n)" } }; twig.title = branch; choice = p != nil
     name.title = p?.name ?? loose ?? ""; let none = p == nil && loose == nil; guard was != (branch, inset, calls, name.title, none) || l.isHidden != (p == nil && away == nil) else { return }; name.isHidden = none; [l, r].forEach { $0.isHidden = p == nil && away == nil }; meter.isHidden = none; place(); needsDisplay = true
