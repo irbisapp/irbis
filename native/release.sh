@@ -43,7 +43,7 @@ publish)
   # Homebrew has a list of its own: the same file, by its version and hash.
   git clone -q --depth 1 "https://github.com/$TAP.git" "$T/tap"; C="$T/tap/Casks/irbis.rb"
   # The first release under the new name. Homebrew reads cask_renames.json and moves everyone who installed "nokto".
-  if [ ! -f "$C" ]; then git -C "$T/tap" mv Casks/nokto.rb Casks/irbis.rb; sed -i '' -e 's/cask "nokto"/cask "irbis"/' -e 's/Nokto/Irbis/g' "$C"; echo '{ "nokto": "irbis" }' > "$T/tap/cask_renames.json"; git -C "$T/tap" add -A; fi
+  if [ ! -f "$C" ]; then git -C "$T/tap" mv Casks/nokto.rb Casks/irbis.rb; sed -i '' -e 's/cask "nokto"/cask "irbis"/' -e 's/Nokto/Irbis/g' -e 's#nokto-app/nokto#nokto-app/irbis#' "$C"; sed -i '' -e 's/Nokto/Irbis/g' -e 's#nokto-app/nokto#nokto-app/irbis#g' -e 's#tap/nokto#tap/irbis#' -e 's/--cask nokto`/--cask irbis`/' "$T/tap/README.md"; echo '{ "nokto": "irbis" }' > "$T/tap/cask_renames.json"; git -C "$T/tap" add -A; fi
   sed -i '' -e "s/^  version \".*\"/  version \"$V\"/" -e "s/^  sha256 \".*\"/  sha256 \"$(sha "$D")\"/" "$C"; grep -q "version \"$V\"" "$C" && grep -q "$(sha "$D")" "$C" || die "Homebrew still has the old version"
   if ! git -C "$T/tap" diff --quiet HEAD; then git -C "$T/tap" -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" commit -qam "Irbis $V"; git -C "$T/tap" push -q; fi; echo "Homebrew has it too." ;;
 *) die "usage: ./release.sh prepare|publish VERSION [notes.md]" ;;
