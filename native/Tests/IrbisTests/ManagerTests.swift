@@ -18,6 +18,11 @@ import XCTest
   private var prompts: String { ((try? FileManager.default.contentsOfDirectory(atPath: fake)) ?? []).sorted().compactMap { Disk.read(fake + "/" + $0) }.joined(separator: "\n") }
   private let boom = "TypeError: Cannot read properties of undefined (reading 'name')"
 
+  /// Its own tests, shortened, are no reason to wait for you. Anything more in the same line is.
+  func testAJoinedLineIsAskedOnlyWhenAPartWouldBe() async throws {
+    try open(["package.json": #"{"scripts":{"test":"node --test"}}"#, "a.test.js": "require('node:test')('x', () => {})\n"]); let id = try await ask("Look [ask npm test 2>&1 | tail -20; ls] [ask npm test | tee out.txt] [write a.txt x]"); let c = try await until(id, .needsMe); XCTAssertEqual(c.ask?.command, "npm test | tee out.txt", "the first one ran without a question")
+    m.decide(id, c.ask!.id, .deny); try await until(id, .done); m.store.flush(); XCTAssertTrue(m.store.readLog(id).contains { $0.text == "Allowed: npm test 2>&1 | tail -20; ls" })
+  }
   func testFixedNeedsBeforeAndAfter() async throws {
     try open(); let id = try await ask(#"Fix it [sub app.js user.name=>"hi"]"#, [error("node app.js", boom)]), c = try await until(id, .done)
     XCTAssertEqual(c.proof?.state, .fixed); XCTAssertEqual(c.proof?.before?.exitCode, 1); XCTAssertEqual(c.proof?.after?.exitCode, 0); XCTAssertEqual(c.files.map(\.path), ["app.js"]); XCTAssertEqual(file("app.js"), Self.buggy["app.js"], "your files stay as they are until Keep")

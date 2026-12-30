@@ -296,7 +296,11 @@ private func now() -> Double { Date().timeIntervalSince1970 }
       let key = Policy.repeatable(command, worktree: tree); if let key, a.own.allow.contains(key) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
       let own = a.own, proof = a.card.proof
       Task { // the project's own check, and the proven command, need no question when they are harmless
-        let env = try await environment(a), mine = store.settings.checks[a.card.project], free = far != nil ? false : try await background { (bare == mine ?? Checks.detect(cwd) || (bare == proof?.command && Disk.resolve(own.worktree, proof!.folder) == cwd)) && (own.approved.contains(bare) || Rerun.risk(bare, cwd: cwd, root: own.worktree, env: env) == nil) }; guard a.token == token else { return }
+        let env = try await environment(a), mine = store.settings.checks[a.card.project], sees = browser(a), free = far != nil ? false : try await background {
+          let check = mine ?? Checks.detect(cwd), own1 = { (c: String) in (c == check || (c == proof?.command && Disk.resolve(own.worktree, proof!.folder) == cwd)) && (own.approved.contains(c) || Rerun.risk(c, cwd: cwd, root: own.worktree, env: env) == nil) }; if own1(bare) { return true }
+          // Several of them in one line are as harmless as each one alone: its own check, looking at files of its copy, and its own page.
+          return v == Verdict(blocked: false) && Policy.parts(bare)?.allSatisfy { own1($0) || sees && Browse.plain($0) || Policy.reads($0, worktree: tree) } == true
+        }; guard a.token == token else { return }
         if let key, a.own.allow.contains(key) { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) } // allowed while this one was being looked at
         if free { log(a, .info, "Allowed: \(command)"); return reply(a, id, true) }
         a.asks.append(Ask(id: id, kind: .permission, command: Secrets.redact(command), reason: reason, risk: v.risk ?? far.map { "It runs on \($0), as you" }, canAlwaysAllow: key != nil)); a.keys[id] = key; show(a)

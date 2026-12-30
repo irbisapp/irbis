@@ -99,6 +99,20 @@ public enum Policy {
       return w.count > 1 && gitReads.contains(w[1]) && !w.contains { $0.hasPrefix("--output") || $0.hasPrefix("--ext") || $0.hasPrefix("--textconv") || $0.hasPrefix("-O") }
     }
   }
+  /// The simple commands of one line, joined by && || ; or |, each as it was written. Nil when the shell would do anything more with the line than run them one by one: expand, redirect to a file, group, or run in the background.
+  public static func parts(_ c: String) -> [String]? {
+    var out: [String] = [], cur = "", q: Character?, i = c.startIndex; func rest(_ s: String) -> Bool { c[i...].hasPrefix(s) }; func end() -> Bool { let t = cur.trimmingCharacters(in: .whitespaces); cur = ""; if t.isEmpty { return false }; out.append(t); return true }
+    while i < c.endIndex {
+      let x = c[i]; if x == "$" || x == "`" || x == "\\" || x.isNewline { return nil }
+      if let open = q { if x == open { q = nil }; cur.append(x); i = c.index(after: i); continue }
+      if x == "'" || x == "\"" { q = x; cur.append(x); i = c.index(after: i); continue }
+      // Errors into the same output, or thrown away. The only redirections that write nowhere.
+      if let r = ["2>&1", "2>/dev/null"].first(where: rest), cur.last?.isWhitespace == true { let n = c.index(i, offsetBy: r.count); guard n == c.endIndex || c[n].isWhitespace || ";|&".contains(c[n]) else { return nil }; i = n; continue }
+      if let j = ["&&", "||", "|", ";"].first(where: rest) { if j == "|", rest("|&") { return nil }; i = c.index(i, offsetBy: j.count); if !end() { return nil }; continue }
+      if "<>&(){}[]*?~!#".contains(x) { return nil }; cur.append(x); i = c.index(after: i)
+    }
+    guard q == nil else { return nil }; if !end(), out.isEmpty || !c.trimmingCharacters(in: .whitespaces).hasSuffix(";") { return nil }; return out
+  }
   /// Makes git itself refuse to push, whatever command line gets there.
   public static let noPush = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.irbis-push-blocked://.pushInsteadOf", "GIT_CONFIG_VALUE_0": ""]
 }
