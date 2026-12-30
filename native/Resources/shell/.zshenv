@@ -1,4 +1,4 @@
-# Nokto shell integration. Loads your own files first and never edits them.
+# Irbis shell integration. Loads your own files first and never edits them.
 NOKTO_SHELL_DIR="$ZDOTDIR"
 if [[ -n "$NOKTO_USER_ZDOTDIR" ]]; then ZDOTDIR="$NOKTO_USER_ZDOTDIR"; else ZDOTDIR="$HOME"; fi
 [[ -r "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"

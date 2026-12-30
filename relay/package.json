@@ -1,5 +1,5 @@
 {
-  "name": "nokto-relay",
+  "name": "irbis-relay",
   "private": true,
   "license": "MIT",
   "devDependencies": { "wrangler": "4.177.0" }

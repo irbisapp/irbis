@@ -1,4 +1,4 @@
-The logos in this folder come from Devicon 2.18.0 (https://devicon.dev). Two things were changed so that macOS shows them right: numbers in the drawings are spaced out, and black parts take the color of the text on a dark window. Each logo belongs to its owner, and none of them made or endorses Nokto.
+The logos in this folder come from Devicon 2.18.0 (https://devicon.dev). Two things were changed so that macOS shows them right: numbers in the drawings are spaced out, and black parts take the color of the text on a dark window. Each logo belongs to its owner, and none of them made or endorses Irbis.
 
 The MIT License (MIT)
 

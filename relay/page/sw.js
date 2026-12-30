@@ -1,6 +1,6 @@
 'use strict'
-// Keeps the page itself on the phone, so Nokto opens and can say that the Mac is offline. Nothing about your agents is stored here.
-const shelf = 'nokto-1', files = ['/', '/app.js', '/tunnel.js', '/app.css', '/Geist-Regular.ttf', '/Geist-Medium.ttf', '/GeistMono-Regular.ttf', '/icon-180.png', '/logos/claude.svg', '/logos/gemini.svg', '/logos/openai.svg', '/logos/minimax.svg', '/logos/deepseek.png']
+// Keeps the page itself on the phone, so Irbis opens and can say that the Mac is offline. Nothing about your agents is stored here.
+const shelf = 'irbis-1', files = ['/', '/app.js', '/tunnel.js', '/app.css', '/Geist-Regular.ttf', '/Geist-Medium.ttf', '/GeistMono-Regular.ttf', '/icon-180.png', '/logos/claude.svg', '/logos/gemini.svg', '/logos/openai.svg', '/logos/minimax.svg', '/logos/deepseek.png']
 self.addEventListener('install', e => e.waitUntil(caches.open(shelf).then(c => c.addAll(files)).then(() => self.skipWaiting())))
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== shelf).map(k => caches.delete(k)))).then(() => self.clients.claim())))
 self.addEventListener('fetch', e => {
@@ -10,10 +10,10 @@ self.addEventListener('fetch', e => {
     try { const r = await fetch(u.pathname + u.search, { signal: stop.signal, credentials: 'same-origin', cache: 'no-cache' }); if (r.ok && !u.search) c.put(u.pathname, r.clone()); return r.status >= 500 && old ? old : r } catch (x) { if (old) return old; throw x } finally { clearTimeout(t) }
   })())
 })
-// The words come from Nokto and are always the same few. iPhones with iOS 18.4 can show them without this.
+// The words come from Irbis and are always the same few. iPhones with iOS 18.4 can show them without this.
 self.addEventListener('push', e => {
   let n = {}; try { n = e.data.json().notification } catch {}
-  e.waitUntil(self.registration.showNotification(n.title || 'Nokto', { body: n.body || 'Something is new', tag: n.tag, icon: '/icon-180.png', data: { to: n.navigate } }))
+  e.waitUntil(self.registration.showNotification(n.title || 'Irbis', { body: n.body || 'Something is new', tag: n.tag, icon: '/icon-180.png', data: { to: n.navigate } }))
 })
 self.addEventListener('notificationclick', e => {
   e.notification.close(); let id = ''; try { const u = new URL(e.notification.data.to); if (u.hash.startsWith('#a=')) id = u.hash.slice(3) } catch {}

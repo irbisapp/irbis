@@ -1,5 +1,5 @@
 'use strict'
-// Nokto on your phone. Everything an agent or a file says is put in as text, never as markup: there is no innerHTML in here, and the page forbids it.
+// Irbis on your phone. Everything an agent or a file says is put in as text, never as markup: there is no innerHTML in here, and the page forbids it.
 
 // ---- small tools ----
 
@@ -40,7 +40,7 @@ const keepList = () => { try { localStorage.setItem('nokto', JSON.stringify({ me
 const recall = () => { try { const o = JSON.parse(localStorage.getItem('nokto') || '{}'); Object.assign(S, { me: o.me || null, list: o.list || null, seen: o.seen || 0, out: o.out || [], task: o.task || S.task, later: !!o.later, text: o.text || {} }) } catch {} }
 const forget = () => { Relay.forget(); try { localStorage.clear() } catch {} Object.assign(S, { me: null, list: null, card: null, open: null, out: [], text: {}, sheet: null }) }
 
-class Refused extends Error { constructor(code, o) { super(o.why || 'Nokto said no.'); this.code = code; this.o = o } }
+class Refused extends Error { constructor(code, o) { super(o.why || 'Irbis said no.'); this.code = code; this.o = o } }
 class Away extends Error { constructor() { super('Your Mac can’t be reached.') } }
 async function call(path, body, raw) {
   let r; const stop = new AbortController(), t = setTimeout(() => stop.abort(), raw ? 60000 : 25000)
@@ -80,10 +80,10 @@ let toastEnd; function toast(t, icon) { S.toast = [t, icon]; clearTimeout(toastE
 const small = (icon, title, text) => { S.sheet = { kind: 'say', icon, title, text }; draw() }
 /// One calm answer for everything that did not work.
 function trouble(e) {
-  const o = e.o || {}; if (e instanceof Away) { S.net = 'off'; small('wifi-off', 'Your Mac can’t be reached', 'Nothing was sent. It may be asleep, or Nokto is closed.') }
+  const o = e.o || {}; if (e instanceof Away) { S.net = 'off'; small('wifi-off', 'Your Mac can’t be reached', 'Nothing was sent. It may be asleep, or Irbis is closed.') }
   else if (o.mac) small('laptop', 'Only on your Mac', o.mac + ' Your Mac has to allow this one.')
   else if (o.answered === 'mac') small('laptop', 'Already answered on your Mac', `${e.message.replace(/\.$/, '')}${o.when ? ` at ${clock(o.when)}` : ''}. Nothing was sent from this phone.`)
-  else if (o.answered) small('check', 'Already answered', e.message); else if (o.again) small('check', 'Already sent', 'Nokto has this already, so it was not sent twice.')
+  else if (o.answered) small('check', 'Already answered', e.message); else if (o.again) small('check', 'Already sent', 'Irbis has this already, so it was not sent twice.')
   else if (o.conflicts) small('triangle-alert', 'Nothing was changed', e.message + '. You can sort this out on your Mac.'); else if (e.code === 401) connect()
   else if (e.name === 'NotAllowedError' || e.name === 'AbortError') toast('Face ID was cancelled. Nothing was done.', 'x'); else small('triangle-alert', 'That did not work', e.message)
 }
@@ -99,7 +99,7 @@ async function sign(s) {
 }
 const seal = o => call('/api/ask', { n: id(), at: secs(), ...o })
 async function passkey() {
-  const s = await call('/api/passkey', { n: id(), at: secs() }), c = await navigator.credentials.create({ publicKey: { challenge: from64(s.challenge), rp: { id: s.host, name: 'Nokto' }, user: { id: from64(s.user), name: 'Nokto', displayName: 'Nokto' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, attestation: 'none', timeout: 120000 } })
+  const s = await call('/api/passkey', { n: id(), at: secs() }), c = await navigator.credentials.create({ publicKey: { challenge: from64(s.challenge), rp: { id: s.host, name: 'Irbis' }, user: { id: from64(s.user), name: 'Irbis', displayName: 'Irbis' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, attestation: 'none', timeout: 120000 } })
   await call('/api/passkey/done', { challenge: s.challenge, id: to64(c.rawId), spki: to64(c.response.getPublicKey()), client: to64(c.response.clientDataJSON), auth: to64(c.response.getAuthenticatorData()) }); S.me = { ...S.me, passkey: true }
 }
 async function review(card, ask) {
@@ -137,12 +137,12 @@ async function changes(open) {
   try { const d = await call(`/api/diff?id=${encodeURIComponent(c.id)}&open=${opened.join(',')}`); if (S.open === c.id) { S.diff = { id: c.id, stamp: d.stamp, state: 'ok', files: d.files, open: opened }; draw(); if (S.card && S.card.stamp !== d.stamp) changes() } } catch { if (S.open === c.id && !open) { S.diff = { id: c.id, stamp: c.stamp, state: 'bad' }; draw() } }
 }
 async function out(what) { if (S.outs[what] !== undefined) { delete S.outs[what]; return draw() } S.outs[what] = null; draw(); try { S.outs[what] = (await call(`/api/more?id=${encodeURIComponent(S.open)}&what=${what}`)).text } catch (e) { delete S.outs[what]; trouble(e) } draw() }
-const worker = async () => { const p = window.trustedTypes && trustedTypes.createPolicy('nokto', { createScriptURL: s => { if (s === '/sw.js') return s; throw new Error('no') } }); if (navigator.serviceWorker) await navigator.serviceWorker.register(p ? p.createScriptURL('/sw.js') : '/sw.js') }
+const worker = async () => { const p = window.trustedTypes && trustedTypes.createPolicy('irbis', { createScriptURL: s => { if (s === '/sw.js') return s; throw new Error('no') } }); if (navigator.serviceWorker) await navigator.serviceWorker.register(p ? p.createScriptURL('/sw.js') : '/sw.js') }
 /// Never waits forever for something iOS does not answer.
 const soon = (p, why) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(why)), 20000))])
 const canPush = () => 'Notification' in window && 'PushManager' in window && !!navigator.serviceWorker
 const push = () => busy('push', async () => {
-  if (await Notification.requestPermission() !== 'granted') { S.later = true; return small('bell', 'Notifications are off', 'Allow them for Nokto in your iPhone’s Settings, under Notifications.') } const r = await soon(navigator.serviceWorker.ready, 'Notifications are not ready yet. Close Nokto and open it again.'), key = from64(S.me.vapid); let s = await r.pushManager.getSubscription()
+  if (await Notification.requestPermission() !== 'granted') { S.later = true; return small('bell', 'Notifications are off', 'Allow them for Irbis in your iPhone’s Settings, under Notifications.') } const r = await soon(navigator.serviceWorker.ready, 'Notifications are not ready yet. Close Irbis and open it again.'), key = from64(S.me.vapid); let s = await r.pushManager.getSubscription()
   if (s && to64(s.options.applicationServerKey || new ArrayBuffer(0)) !== S.me.vapid) { await s.unsubscribe(); s = null } s = s || await soon(r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), 'Your iPhone got no answer from Apple about notifications. Try again later, in Settings.')
   await call('/api/push', { n: id(), at: secs(), place: { endpoint: s.endpoint, p256dh: to64(s.getKey('p256dh')), auth: to64(s.getKey('auth')) } }); S.later = true; keepList(); toast('Notifications are on', 'check')
 })
@@ -159,9 +159,9 @@ const btn = (t, p, f, k) => h('button', { type: 'button', class: p, onclick: f, 
 const plus = c => [c.add ? h('u', { class: 'add' }, '+' + c.add) : null, c.del ? h('u', { class: 'del' }, '−' + c.del) : null]
 const dot = c => h('i', { class: c.state === 'working' ? 'dot spin' : 'dot ' + c.tone })
 function status() { return h('span', { class: 'live ' + (S.net === 'off' ? 'off' : S.net === 'on' ? '' : 'wait'), role: 'status' }, h('i'), S.net === 'off' ? 'Offline' : S.net === 'on' ? S.me && S.me.mac || 'Mac' : 'Connecting') }
-const brand = () => h('header', { class: 'top' }, h('div', { class: 'brand', 'aria-label': 'Nokto' }, ic('mark', 'mk'), ic('word', 'wd')), status())
+const brand = () => h('header', { class: 'top' }, h('div', { class: 'brand', 'aria-label': 'Irbis' }, ic('mark', 'mk'), ic('word', 'wd')), status())
 const tabs = () => h('nav', { class: 'tabs' }, [['agents', 'Agents', 'bot'], ['new', 'New task', 'square-pen'], ['settings', 'Settings', 'settings']].map(([k, n, i]) => h('button', { type: 'button', class: S.tab === k ? 'on' : '', 'aria-current': S.tab === k ? 'page' : null, onclick: () => tab(k) }, ic(i), h('span', null, n))))
-const away = () => S.net === 'off' ? h('div', { class: 'ban', key: 'away', role: 'alert' }, ic('wifi-off'), h('div', null, h('b', null, 'Your Mac can’t be reached'), h('small', null, `It may be asleep, or Nokto is closed.${S.seen ? ' Last seen ' + clock(S.seen) : ''}`))) : null
+const away = () => S.net === 'off' ? h('div', { class: 'ban', key: 'away', role: 'alert' }, ic('wifi-off'), h('div', null, h('b', null, 'Your Mac can’t be reached'), h('small', null, `It may be asleep, or Irbis is closed.${S.seen ? ' Last seen ' + clock(S.seen) : ''}`))) : null
 const thumbs = (k, more) => h('div', { class: 'pics' }, (S.pics[k] || []).map(p => h('div', { key: p.id }, h('img', { src: p.url, alt: 'Photo you added' }), h('button', { type: 'button', class: 'rm', 'aria-label': 'Remove photo', onclick: () => { S.pics[k] = S.pics[k].filter(x => x !== p); draw() } }, ic('x', 's14')))), more)
 
 // ---- pages ----
@@ -188,7 +188,7 @@ function question(c) {
   const a = c.ask, all = a.questions.every(q => (S.answers[a.id + q.question] || '').trim())
   if (a.kind === 'question') return h('div', { class: 'q br', key: a.id }, a.questions.map((q, i) => { const k = a.id + q.question, v = S.answers[k] || ''; return [h('b', null, q.question), h('div', { class: 'ops' }, q.options.map(x => h('button', { type: 'button', class: v === x.label ? 'on' : '', 'aria-pressed': String(v === x.label), onclick: () => { S.answers[k] = x.label; const f = $('#q' + i); if (f) f.value = ''; draw() } }, x.label, x.note ? h('small', null, x.note) : null))), h('input', { id: 'q' + i, placeholder: 'Or write your own', 'aria-label': 'Your own answer', enterkeyhint: 'done', oninput: e => { S.answers[k] = e.target.value; draw() } })] }), h('button', { type: 'button', class: 'p big', disabled: !all || S.busy || S.net === 'off', onclick: () => busy('answer', async () => { await plain('answer', { ask: a.id, answers: Object.fromEntries(a.questions.map(q => [q.question, S.answers[a.id + q.question]])) }); toast('Answered', 'check') }) }, 'Answer'))
   if (['stuck', 'budget'].includes(a.kind)) { const go = n => () => busy(n, () => plain('next', { ask: a.id, next: n })); return h('div', { class: 'q br', key: a.id }, h('b', null, a.reason || 'Paused'), h('div', { class: 'ops' }, btn(a.kind === 'stuck' ? 'Try another way' : 'Continue', 'on', go('go'), 'go'), btn('Wrap up', '', go('wrap'), 'wrap'), btn('Stop here', '', go('stop'), 'stop'))) }
-  return h('div', { class: 'ask br', key: a.id }, h('small', null, logo(c.model), h('span', null, a.kind === 'rerun' ? 'Nokto wants to run' : a.kind === 'site' ? 'Wants to open' : 'Wants to run')), h('div', { class: 'cmd1', style: null }, a.command), a.mac ? h('p', { class: 'only' }, ic('laptop', 's16'), h('span', null, `${a.mac} Only your Mac can allow this.`)) : null, h('div', { class: a.mac ? '' : 'two' }, btn('Deny', '', () => deny(c.id, a.id), 'deny'), a.mac ? null : btn('Review', 'p', () => review(c.id, a.id))))
+  return h('div', { class: 'ask br', key: a.id }, h('small', null, logo(c.model), h('span', null, a.kind === 'rerun' ? 'Irbis wants to run' : a.kind === 'site' ? 'Wants to open' : 'Wants to run')), h('div', { class: 'cmd1', style: null }, a.command), a.mac ? h('p', { class: 'only' }, ic('laptop', 's16'), h('span', null, `${a.mac} Only your Mac can allow this.`)) : null, h('div', { class: a.mac ? '' : 'two' }, btn('Deny', '', () => deny(c.id, a.id), 'deny'), a.mac ? null : btn('Review', 'p', () => review(c.id, a.id))))
 }
 function proof(c) {
   const p = c.proof, l = []; if (p) {
@@ -228,7 +228,7 @@ function talk(c) {
 }
 function task() {
   const m = S.me; if (!m) return [h('header', { class: 'top' }, h('h1', null, 'New task'), status()), h('main', null, away()), tabs()]; const t = S.task; if (!m.projects.some(p => p.id === t.project)) t.project = m.projects[0] ? m.projects[0].id : ''; if (!m.models.some(x => x.key === t.model)) t.model = (m.models.find(x => x.key === m.model) || m.models[0] || { key: '' }).key
-  const p = m.projects.find(x => x.id === t.project), a = m.models.find(x => x.key === t.model); if (!p || !a) return [h('header', { class: 'top' }, h('h1', null, 'New task'), status()), h('main', { class: 'mid' }, h('span', { class: 'fid br' }, ic(p ? 'bot' : 'folder-git-2', 's44')), h('h1', null, p ? 'No agent is ready' : 'No projects yet'), h('p', null, p ? 'Sign in to one on your Mac, then come back.' : 'Open a project in Nokto on your Mac first. Then it shows up here.')), tabs()]
+  const p = m.projects.find(x => x.id === t.project), a = m.models.find(x => x.key === t.model); if (!p || !a) return [h('header', { class: 'top' }, h('h1', null, 'New task'), status()), h('main', { class: 'mid' }, h('span', { class: 'fid br' }, ic(p ? 'bot' : 'folder-git-2', 's44')), h('h1', null, p ? 'No agent is ready' : 'No projects yet'), h('p', null, p ? 'Sign in to one on your Mac, then come back.' : 'Open a project in Irbis on your Mac first. Then it shows up here.')), tabs()]
   if (!a.photos) S.pics.new = []
   return [h('header', { class: 'top' }, h('h1', null, 'New task'), status()), h('main', { key: 'new' }, away(), h('button', { type: 'button', class: 'fld', onclick: () => { S.sheet = { kind: 'project' }; draw() } }, ic('folder-git-2'), h('div', null, h('small', null, 'Project'), h('b', null, p.name)), ic('chevron-down', 's18 gray')), h('button', { type: 'button', class: 'fld', onclick: () => { S.sheet = { kind: 'model' }; draw() } }, logo(a, 'l20'), h('div', null, h('small', null, a.via ? 'Agent, via ' + a.via : 'Agent'), h('b', null, a.name)), ic('chevron-down', 's18 gray')),
     h('div', { class: 'area br' }, h('textarea', { id: 'new', placeholder: 'What should it do?', 'aria-label': 'What should it do?', oninput: e => { S.text.new = e.target.value; keepList(); draw() } }), a.photos ? thumbs('new', (S.pics.new || []).length < 4 ? h('button', { type: 'button', class: 'addp', 'aria-label': 'Add a photo', disabled: S.busy || S.net === 'off', onclick: () => choose('new') }, S.busy === 'photo' ? h('span', { class: 'ring' }) : ic('image')) : null) : null), h('p', { class: 'hint' }, ic('shield', 's18'), 'Runs in its own copy. Your files stay as they are until you press Keep.')),
@@ -236,8 +236,8 @@ function task() {
 }
 function settings() {
   const m = S.me || { mute: [] }, sw = (k, n) => { const on = m.push && !(m.mute || []).includes(k); return h('button', { type: 'button', role: 'switch', 'aria-checked': String(!!on), class: on ? 'on' : '', disabled: S.net === 'off' || !m.push, onclick: () => mute(k) }, n, h('span', { class: 'tg' })) }
-  return [h('header', { class: 'top' }, h('h1', null, 'Settings')), h('main', { key: 'settings' }, h('div', { class: 'fld' }, ic('laptop'), h('div', null, h('b', null, m.mac || 'Mac'), h('small', null, S.net === 'on' ? `Connected · Nokto ${m.version}` : S.net === 'off' ? 'Can’t be reached' : 'Connecting')), h('i', { class: 'dot ' + (S.net === 'on' ? 'green' : 'gray') })),
-    h('h2', null, 'Notify me when'), m.push ? h('div', { class: 'grp' }, sw('needs', 'An agent needs you'), sw('ready', 'A result is ready'), sw('failed', 'An agent fails')) : canPush() ? btn([S.busy === 'push' ? null : ic('bell'), 'Turn on notifications'], 'big', push, 'push') : h('p', { class: 'hint' }, 'Notifications need Nokto on your Home Screen.'), h('p', { class: 'hint' }, 'Notifications never contain code, commands or file names.'),
+  return [h('header', { class: 'top' }, h('h1', null, 'Settings')), h('main', { key: 'settings' }, h('div', { class: 'fld' }, ic('laptop'), h('div', null, h('b', null, m.mac || 'Mac'), h('small', null, S.net === 'on' ? `Connected · Irbis ${m.version}` : S.net === 'off' ? 'Can’t be reached' : 'Connecting')), h('i', { class: 'dot ' + (S.net === 'on' ? 'green' : 'gray') })),
+    h('h2', null, 'Notify me when'), m.push ? h('div', { class: 'grp' }, sw('needs', 'An agent needs you'), sw('ready', 'A result is ready'), sw('failed', 'An agent fails')) : canPush() ? btn([S.busy === 'push' ? null : ic('bell'), 'Turn on notifications'], 'big', push, 'push') : h('p', { class: 'hint' }, 'Notifications need Irbis on your Home Screen.'), h('p', { class: 'hint' }, 'Notifications never contain code, commands or file names.'),
     h('h2', null, 'This phone'), h('div', { class: 'grp' }, m.passkey ? h('div', null, 'Face ID', h('em', null, 'Set up')) : h('button', { type: 'button', onclick: () => busy('face', passkey) }, 'Set up Face ID', ic('chevron-right', 's18 gray')), h('div', null, 'Reduce motion', h('em', null, 'Follows iPhone')), h('button', { type: 'button', class: 'red', disabled: S.net === 'off', onclick: () => { S.sheet = { kind: 'leave' }; draw() } }, 'Disconnect this phone'))), tabs()]
 }
 
@@ -248,9 +248,9 @@ const app = () => h('span', { class: 'app' }, ic('mark')), face = () => h('span'
 function first() {
   switch (S.at) {
     case 'boot': case 'joining': return [h('main', { class: 'mid', key: 'boot' }, app())]
-    case 'home': return mid(app(), 'Put Nokto on your Home Screen', [h('ol', null, h('li', null, h('i', null, 1), 'Tap', ic('share', 's18'), 'Share', h('small', null, 'It can be in the menu by the address')), h('li', null, h('i', null, 2), 'Tap', ic('square-plus', 's18'), 'Add to Home Screen', h('small', null, 'It can be under View More')), h('li', null, h('i', null, 3), 'Open Nokto from there')), h('p', { class: 'hint' }, 'Ready for 10 minutes. After that, show a new code on your Mac.')])
-    case 'waiting': return mid(h('span', { class: 'num br' }, S.number), 'Confirm on your Mac', h('p', null, 'Choose this number in Nokto on your Mac.'))
-    case 'code': return mid(app(), 'Connect to your Mac', [S.error ? h('p', { class: 'red', role: 'alert' }, S.error) : null, h('p', null, 'In Nokto on your Mac, open Settings, Phone, and show a new code. Scan it with your iPhone’s camera, then add Nokto to your Home Screen again.')])
+    case 'home': return mid(app(), 'Put Irbis on your Home Screen', [h('ol', null, h('li', null, h('i', null, 1), 'Tap', ic('share', 's18'), 'Share', h('small', null, 'It can be in the menu by the address')), h('li', null, h('i', null, 2), 'Tap', ic('square-plus', 's18'), 'Add to Home Screen', h('small', null, 'It can be under View More')), h('li', null, h('i', null, 3), 'Open Irbis from there')), h('p', { class: 'hint' }, 'Ready for 10 minutes. After that, show a new code on your Mac.')])
+    case 'waiting': return mid(h('span', { class: 'num br' }, S.number), 'Confirm on your Mac', h('p', null, 'Choose this number in Irbis on your Mac.'))
+    case 'code': return mid(app(), 'Connect to your Mac', [S.error ? h('p', { class: 'red', role: 'alert' }, S.error) : null, h('p', null, 'In Irbis on your Mac, open Settings, Phone, and show a new code. Scan it with your iPhone’s camera, then add Irbis to your Home Screen again.')])
   }
   if (!S.me.passkey) return mid(face(), 'Use Face ID to approve', h('p', null, 'Allow, Keep and new tasks ask for it every time. The passkey stays with Apple and is only good for this Mac.'), [btn('Set up Face ID', 'p big', () => busy('face', passkey), 'face'), btn('Later', 'big', () => { S.skip = true; draw() })])
   return mid(h('span', { class: 'fid br' }, ic('bell', 's44')), 'Know when an agent needs you', h('p', null, 'You hear when one has a question, is ready or failed. Never with code, commands or file names in it.'), [btn('Turn on notifications', 'p big', push, 'push'), btn('Not now', 'big', () => { S.later = true; S.busy = ''; keepList(); draw() })])
@@ -267,7 +267,7 @@ function sheet() {
   if (s.kind === 'project') return box('', h('div', { class: 'in2' }, S.me.projects.map(p => h('button', { type: 'button', class: 'opt', key: p.id, onclick: () => { S.task.project = p.id; keepList(); close() } }, ic('folder-git-2'), h('span', null, p.name), p.id === S.task.project ? ic('check') : null))))
   if (s.kind === 'model') return box('', h('div', { class: 'in2' }, S.me.models.map(m => h('button', { type: 'button', class: 'opt', key: m.key, onclick: () => { S.task.model = m.key; keepList(); close() } }, logo(m, 'l20'), h('span', null, m.name), m.via ? h('small', null, m.via) : null, m.key === S.task.model ? ic('check') : null))))
   const a = c && c.ask && c.ask.id === s.ask ? c.ask : s.saw; if (!a) return box('', h('div', { class: 'sk w1' }), h('div', { class: 'sk t w2' })); s.saw = a; const o = c || {}
-  return box('br', h('div', { class: 'in2' }, h('small', { class: 'who' }, logo(o.model), a.kind === 'rerun' ? 'Nokto wants to run' : `${o.model ? o.model.name : 'An agent'} wants to ${a.kind === 'site' ? 'open' : 'run'}`), h('pre', { class: 'full' }, a.command), h('dl', null, h('dt', null, 'In'), h('dd', null, `${o.project}, this agent’s own copy`, h('small', null, o.folder)), a.reason ? [h('dt', null, 'Why'), h('dd', null, a.reason)] : null, a.risk ? [h('dt', null, 'Note'), h('dd', { class: 'yellow' }, a.risk)] : null, a.command.includes('[hidden]') ? [h('dt', null, 'Secret'), h('dd', null, 'A secret in this command is hidden here')] : null, a.kind === 'rerun' ? [h('dt', null, 'Again'), h('dd', null, 'Nokto runs exactly this once more after the fix, to compare')] : null)), h('p', { class: 'tm' }, s.ends ? '' : 'Checking'), h('button', { type: 'button', class: 'p big', disabled: !s.seal || S.busy, onclick: allow }, S.busy === 'allow' ? h('span', { class: 'ring' }) : ic('scan-face'), 'Allow once'), h('button', { type: 'button', class: 'big', disabled: S.busy, onclick: () => deny(o.id, s.ask) }, 'Deny'))
+  return box('br', h('div', { class: 'in2' }, h('small', { class: 'who' }, logo(o.model), a.kind === 'rerun' ? 'Irbis wants to run' : `${o.model ? o.model.name : 'An agent'} wants to ${a.kind === 'site' ? 'open' : 'run'}`), h('pre', { class: 'full' }, a.command), h('dl', null, h('dt', null, 'In'), h('dd', null, `${o.project}, this agent’s own copy`, h('small', null, o.folder)), a.reason ? [h('dt', null, 'Why'), h('dd', null, a.reason)] : null, a.risk ? [h('dt', null, 'Note'), h('dd', { class: 'yellow' }, a.risk)] : null, a.command.includes('[hidden]') ? [h('dt', null, 'Secret'), h('dd', null, 'A secret in this command is hidden here')] : null, a.kind === 'rerun' ? [h('dt', null, 'Again'), h('dd', null, 'Irbis runs exactly this once more after the fix, to compare')] : null)), h('p', { class: 'tm' }, s.ends ? '' : 'Checking'), h('button', { type: 'button', class: 'p big', disabled: !s.seal || S.busy, onclick: allow }, S.busy === 'allow' ? h('span', { class: 'ring' }) : ic('scan-face'), 'Allow once'), h('button', { type: 'button', class: 'big', disabled: S.busy, onclick: () => deny(o.id, s.ask) }, 'Deny'))
 }
 // A sheet follows the finger down and closes.
 let from = null; document.addEventListener('touchstart', e => { const s = e.target.closest('.sheet'), i = e.target.closest('.in2'); from = s && !(i && i.scrollTop > 0) && !S.busy ? { y: e.touches[0].clientY, s } : null }, { passive: true })
@@ -286,7 +286,7 @@ function now() {
 }
 function bottom(force) { requestAnimationFrame(() => { const c = $('#chat'); if (c && (force || low)) c.scrollTop = c.scrollHeight }) }
 // The keyboard covers the page instead of making it smaller, so the page is told how tall it is.
-// With the keyboard up, only a part of the page is visible, and iOS may move that part. Nokto fills exactly what is visible.
+// With the keyboard up, only a part of the page is visible, and iOS may move that part. Irbis fills exactly what is visible.
 // Compared with the page, not with innerHeight: in a Home Screen app that one shrinks too (seen on iOS 27.3).
 const view = () => { const v = window.visualViewport; if (!v) return; const a = $('#app'), keys = v.height < document.documentElement.clientHeight - 24; a.classList.toggle('keys', keys); a.style.setProperty('--h', keys ? v.height + 'px' : '100%'); if (keys) scrollTo(0, 0); a.style.top = keys ? Math.max(0, v.pageTop) + 'px' : ''; if (keys && low) bottom() }; if (window.visualViewport) { visualViewport.addEventListener('resize', view); visualViewport.addEventListener('scroll', view) }
 
@@ -294,7 +294,7 @@ const view = () => { const v = window.visualViewport; if (!v) return; const a = 
 async function arrive() {
   const k = /^#([kh])=([\w-]{43})\.([\w-]{43})\.([\w-]{16,64})$/.exec(location.hash), a = (/^#a=([\w-]{1,80})$/.exec(location.hash) || [])[1]; if (a) history.replaceState(null, '', '/')
   if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.open && S.at === 'app') show(e.data.open) }); recall(); draw(); worker().catch(() => {}); const away = why => { S.at = 'code'; S.error = why; draw() }
-  if (!Relay.able) return away('Nokto needs iOS 17 or newer.')
+  if (!Relay.able) return away('Irbis needs iOS 17 or newer.')
   if (k && k[1] === 'k') {
     // First in Safari, which shares nothing with the Home Screen. It trades the code for one that the Home Screen may use, and keeps nothing.
     const here = installed(); try { await Relay.use(k[2], k[3], here); const o = await call('/api/pair', { code: k[4], app: here }); if (here) { history.replaceState(null, '', '/'); S.at = 'waiting'; S.number = o.number; connect(); return draw() } history.replaceState(null, '', `/#h=${k[2]}.${k[3]}.${o.hand}`); Relay.close(); S.at = 'home'; return draw() } catch (e) { history.replaceState(null, '', '/'); return away(e.message) }

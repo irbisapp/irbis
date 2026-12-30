@@ -4,7 +4,7 @@
   perf/agent.py 'GPT-5.6-Luna' [settings.json text]      uses a little of your plan
 """
 import json, os, shutil, subprocess, sys, tempfile
-R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); D = os.path.realpath(tempfile.mkdtemp(prefix='nokto-agent-')); P = D + '/shop'; OUT = R + '/native/build/ui'; os.makedirs(P + '/src'); os.makedirs(OUT, exist_ok=True); model = sys.argv[1]; tag = ''.join(c for c in model.lower() if c.isalnum())
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); D = os.path.realpath(tempfile.mkdtemp(prefix='irbis-agent-')); P = D + '/shop'; OUT = R + '/native/build/ui'; os.makedirs(P + '/src'); os.makedirs(OUT, exist_ok=True); model = sys.argv[1]; tag = ''.join(c for c in model.lower() if c.isalnum())
 def put(f, t): open(P + '/' + f, 'w').write(t)
 put('package.json', '{ "name": "shop", "scripts": { "test": "node --test" } }\n'); put('src/cart.js', "// Adds up a cart. Prices are in cents.\nfunction total(items, coupon) {\n  const sum = items.reduce((t, i) => t + i.price, 0)\n  return sum - coupon.amount\n}\nmodule.exports = { total }\n")
 put('cart.test.js', "const test = require('node:test')\nconst assert = require('node:assert')\nconst { total } = require('./src/cart')\n\ntest('adds up a cart without a coupon', () => {\n  assert.equal(total([{ price: 200 }, { price: 300 }]), 500)\n})\n")
@@ -19,7 +19,7 @@ steps = [['wait', 12000], ['type', 'npm test'], ['key', 'return'], ['ran'], ['wa
 if 'ask' in sys.argv: # needs the network, so it has to ask
   steps = [['wait', 12000], ['press', 'Files'], ['cmd', 'k'], ['file-row', 'package.json'], ['model', model], ['menu'], ['type', 'Use curl to save https://example.com as page.html in this folder. Do not write the file any other way.'], ['key', 'return'], ['press', 'Agents'], ['card', 'Needs you', 100], ['agent', 'Use curl'], ['wait', 300], ['ui', f'{OUT}/agent-{tag}-ask.png'], ['state'], ['press', 'Allow once'], ['ready', 1], ['wait', 500], ['state'], ['shell', f'cat "{D}"/data/cards/*/change.diff | grep -c "Example Domain"; ' + left + '; true'], ['quit']]
 open(D + '/steps', 'w').write('\n'.join(map(json.dumps, steps)))
-subprocess.run([R + '/native/build/NoktoDriver.app/Contents/MacOS/Nokto'], env={**os.environ, 'NOKTO_DATA': D + '/data', 'NOKTO_PROJECT': P, 'NOKTO_SCRIPT': D + '/steps', 'NOKTO_OUT': D + '/out'}, cwd=D, timeout=520)
+subprocess.run([R + '/native/build/IrbisDriver.app/Contents/MacOS/Irbis'], env={**os.environ, 'NOKTO_DATA': D + '/data', 'NOKTO_PROJECT': P, 'NOKTO_SCRIPT': D + '/steps', 'NOKTO_OUT': D + '/out'}, cwd=D, timeout=520)
 for l in open(D + '/out'):
   d = json.loads(l); print(json.dumps({k: ([[c['request'][:20], c['word'], c['files']] for c in d[k]] if k == 'cards' else d[k]) for k in ('cards', 'failed', 'text', 'shell', 'ask') if k in d}))
 for c in sorted(os.listdir(D + '/data/cards')):

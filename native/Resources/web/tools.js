@@ -36,8 +36,8 @@
     const root = w ? find(w) : document.body, t = (root.innerText || '').replace(/\n{3,}/g, '\n\n').trim(), l = [...root.querySelectorAll(buttons)].filter(seen), more = l.length - 60;
     return (t ? t.slice(0, 8000) + (t.length > 8000 ? '\n[cut]' : '') : '[no text]') + (l.length ? '\n\nWhat you can click or fill:\n' + l.slice(0, 60).map(e => `${kind(e)} "${label(e)}"${state(e)}  ${sel(e)}`).join('\n') + (more > 0 ? `\nand ${more} more` : '') : '')
   };
-  // What you do on the page, so Nokto can do it again in an agent's copy. Never what you type in a password field.
-  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.noktoStep; if (h) {
+  // What you do on the page, so Irbis can do it again in an agent's copy. Never what you type in a password field.
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.irbisStep; if (h) {
     addEventListener('click', e => { if (e.isTrusted) { const b = e.target.closest && (e.target.closest(buttons) || e.target); if (b && !['INPUT', 'TEXTAREA', 'SELECT'].includes(b.tagName) || b && ['checkbox', 'radio', 'submit', 'button'].includes(b.type)) h.postMessage({ click: sel(b) }) } }, true);
     addEventListener('input', e => { const t = e.target; if (e.isTrusted && t.tagName && 'value' in t && !['checkbox', 'radio', 'file'].includes(t.type) && !secret(t)) h.postMessage({ field: sel(t), text: String(t.value).slice(0, 500) }) }, true)
   }

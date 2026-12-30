@@ -53,7 +53,7 @@ how.addEventListener('click', e => { if (e.target === how) { const r = how.getBo
 // The film opens large, with sound, and only then does it load. What plays on the page waits meanwhile.
 const cinema = document.querySelector('.cinema'), movie = cinema.querySelector('video'), link = document.querySelector('.watch'), long = 67.5; let waiting = []
 const [screen_, parts, caret, range, peek, now] = ['.screen', '.parts', '.caret', 'input', '.peek', '.now'].map(s => cinema.querySelector(s)), key = n => cinema.querySelector(`[data-do=${n}]`)
-const scenes = [[0, 'Type'], [8.3, 'Point'], [12, 'Nokto'], [16.5, 'Say it'], [26, 'Proof'], [30, 'Point at anything'], [35, 'Four agents'], [41, 'Works with'], [47, 'From your phone'], [51.5, 'Keep or undo'], [56, 'Speed'], [62.3, 'Every click is an agent']]
+const scenes = [[0, 'Type'], [8.3, 'Point'], [12, 'Irbis'], [16.5, 'Say it'], [26, 'Proof'], [30, 'Point at anything'], [35, 'Four agents'], [41, 'Works with'], [47, 'From your phone'], [51.5, 'Keep or undo'], [56, 'Speed'], [62.3, 'Every click is an agent']]
 const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`, ends = i => scenes[i + 1]?.[0] ?? long, scene = t => scenes.findLastIndex(s => s[0] <= t)
 scenes.forEach((s, i) => { const p = document.createElement('i'); p.style.flexGrow = ends(i) - s[0]; p.append(document.createElement('i')); parts.append(p) })
 // Where a moment sits on the line, in pixels. The small gaps between the scenes count.
@@ -97,7 +97,7 @@ cinema.addEventListener('keydown', e => {
 })
 link.addEventListener('click', e => {
   if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); waiting = $('.film video').filter(v => !v.paused); waiting.forEach(v => v.pause())
-  if (!movie.src) { movie.poster = 'films/nokto.jpg'; movie.src = link.href; peek.children[0].style.backgroundImage = 'url(films/nokto-peek.jpg)' }
+  if (!movie.src) { movie.poster = 'films/irbis.jpg'; movie.src = link.href; peek.children[0].style.backgroundImage = 'url(films/irbis-peek.jpg)' }
   cinema.showModal(); key('play').focus(); movie.currentTime = 0; movie.play().catch(() => {}); face(); draw()
 })
 cinema.addEventListener('cancel', e => { if (document.fullscreenElement) { e.preventDefault(); document.exitFullscreen() } })

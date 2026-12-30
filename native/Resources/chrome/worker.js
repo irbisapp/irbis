@@ -1,6 +1,6 @@
 // Runs only when you press the button or its shortcut. Chrome gives it the page you are on, and only then.
 const local = u => /^https?:$/.test(u.protocol) && (['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(u.hostname) || u.hostname.endsWith('.localhost'));
-// Chrome starts Nokto's own program for this extension and no other. Nothing goes over the network.
+// Chrome starts Irbis's own program for this extension and no other. Nothing goes over the network.
 const ask = m => new Promise(done => chrome.runtime.sendNativeMessage('dev.rithik.nokto', m, a => { const e = chrome.runtime.lastError; done(e ? { ok: false, why: 'missing', text: e.message } : a) }));
 const popup = async (tab, why) => { await chrome.storage.session.set({ why, tab: tab.id, url: tab.url || '' }); await chrome.action.setPopup({ popup: 'popup.html' }); try { await Promise.race([chrome.action.openPopup(), new Promise(r => setTimeout(r, 1000))]) } catch {} finally { await chrome.action.setPopup({ popup: '' }) } };
 

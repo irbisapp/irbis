@@ -1,5 +1,5 @@
-// nokto-keep hold SOCKET FOLDER: a second hand on every terminal of Nokto.
-// While Nokto is open this only waits. When Nokto goes away, for whatever reason, it reads what the programs print, so none of them stops, and hands every terminal to the next Nokto.
+// nokto-keep hold SOCKET FOLDER: a second hand on every terminal of Irbis.
+// While Irbis is open this only waits. When Irbis goes away, for whatever reason, it reads what the programs print, so none of them stops, and hands every terminal to the next Irbis.
 // Nothing is written to disk. Only programs of the same user can ask.
 #ifdef __APPLE__
 #include "keep.h"
@@ -36,7 +36,7 @@ static void drain(Seat *s) {
   for (int i = 0; i < 8; i++) { ssize_t n = read(s->fd, b, sizeof b); if (n > 0) { keep(s, b, (size_t)n); if (n < 1024) return; } else { if (n == 0 || (errno != EAGAIN && errno != EINTR)) { s->ended = 1; close(s->fd); s->fd = -1; } return; } }
 }
 
-/// One message from Nokto. False when the talk is over.
+/// One message from Irbis. False when the talk is over.
 static int hear(int fd) {
   NkHead h; int with; uint8_t *b = NULL; if (!nk_head_read(fd, &h, &with)) { if (with >= 0) close(with); return 0; }
   if (h.len && (!(b = malloc(h.len)) || !nk_all_read(fd, b, h.len))) { free(b); if (with >= 0) close(with); return 0; }
@@ -73,7 +73,7 @@ int nk_hold(const char *path, const char *data) {
   char wait[sizeof a.sun_path]; if (snprintf(wait, sizeof wait, "%s.wait", path) >= (int)sizeof wait) return 2; strlcpy(a.sun_path, wait, sizeof a.sun_path);
   int door = socket(AF_UNIX, SOCK_STREAM, 0), talk = 0; if (door < 0) return 1; fcntl(door, F_SETFD, FD_CLOEXEC); unlink(wait); if (bind(door, (struct sockaddr *)&a, sizeof a) || listen(door, 4)) return 1;
   strlcpy(door_path, wait, sizeof door_path); atexit(leave); if (write(1, "ok\n", 3) != 3) return 1; if (chdir("/")) return 1;
-  // Nokto is open. It says which terminals there are, and its end is the end of this loop.
+  // Irbis is open. It says which terminals there are, and its end is the end of this loop.
   while (hear(talk)) {}
   close(talk); if (!count) return 0;
   // Only now the door gets its real name, so whoever finds it knows that these terminals wait for someone.
@@ -85,7 +85,7 @@ int nk_hold(const char *path, const char *data) {
     for (int i = 0; i < count; i++) if (seats[i].fd >= 0) { live++; who[n] = i; p[n].fd = seats[i].fd; p[n++].events = POLLIN; }
     if (!live) return 0; // every shell has ended by itself, so there is nothing to come back to
     int got = poll(p, (nfds_t)n, 30000); if (got < 0) { if (errno == EINTR) continue; return 1; }
-    // Without Nokto's folder nobody will come back. The door gets a new date, so that macOS does not tidy it away.
+    // Without Irbis's folder nobody will come back. The door gets a new date, so that macOS does not tidy it away.
     if (!got) { struct stat st; if (lstat(data, &st) && errno == ENOENT) return 0; utimes(path, NULL); continue; }
     for (int i = 1; i < n; i++) if (p[i].revents) drain(&seats[who[i]]);
     if (p[0].revents) visitor(door);

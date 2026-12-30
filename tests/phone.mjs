@@ -1,5 +1,5 @@
-// Nokto on a phone, from the outside: the real test build, the real relay code on this Mac, and a browser the size of an iPhone with a virtual Face ID. The way itself, and attacks on it, are in relay.mjs.
-// node tests/phone.mjs [folder for pictures]. Needs native/build/NoktoDriver.app (./build.sh driver), `npm i` in relay/, and openssl.
+// Irbis on a phone, from the outside: the real test build, the real relay code on this Mac, and a browser the size of an iPhone with a virtual Face ID. The way itself, and attacks on it, are in relay.mjs.
+// node tests/phone.mjs [folder for pictures]. Needs native/build/IrbisDriver.app (./build.sh driver), `npm i` in relay/, and openssl.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { rig, pair } from './rig.mjs'; import { relay } from './relay-rig.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url)), wait = ms => new Promise(r => setTimeout(r, ms))
 const pics = process.argv[2] ?? path.join(here, '../native/build/shots/phone'); fs.mkdirSync(pics, { recursive: true }); let fails = 0
@@ -13,7 +13,7 @@ const part = async (name, go, first) => {
   const row = t => page.locator('.row', { hasText: t }), text = t => page.getByText(t, { exact: false }).first().waitFor(), button = t => page.locator('main, .page, .sheet, .bar, #app').getByRole('button', { name: t, exact: true }).last(), tab = t => page.getByRole('tab', { name: t, exact: true }), start = t => r.mac(['press', 'Files'], ['wait', 100], ['cmd', 'k'], ['wait', 150], ['file-row', 'README.md'], ['type', t], ['key', 'return'], ['wait', 300])
   try { ph = await pair(r, first ? (g, s) => shot(s, g) : undefined); page = ph.page; page.on('response', x => x.status() === 404 && ph.bad.push('missing: ' + x.url())); if (first) await shot('empty'); await r.mac(['until', '% ?$'], ['wait', 400]); await go({ r, ph, page, shot, row, text, button, tab, start, ok }); ok('no errors in the page', !ph.bad.filter(b => !/ERR_|status of (401|409|410)|Failed to load|pubKeyCredParams|WebSocket/.test(b)).length, ph.bad) }
   catch (e) { ok('the way through', false, e.message.split('\n').slice(0, 4)); await page?.screenshot({ path: `${pics}/${name}-stuck.png` }).catch(() => {}); said.push(JSON.stringify(await r.mac(['window-shot', `${pics}/${name}-stuck-mac.png`], ['state']).catch(e => e.message)).slice(0, 1500)); said.push((await page?.innerText('body').catch(() => '') ?? '').slice(0, 500), ...(ph?.bad ?? []).slice(-4)) }
-  await ph?.browser.close(); const s = await r.stop(); ok('Nokto ends cleanly', s.ended === '0', s); await y.stop(); console.log(`-- ${name}\n` + said.join('\n'))
+  await ph?.browser.close(); const s = await r.stop(); ok('Irbis ends cleanly', s.ended === '0', s); await y.stop(); console.log(`-- ${name}\n` + said.join('\n'))
 }
 await Promise.all([part('a', async ({ r, page, shot, row, text, button, tab, ok }) => {
   await r.mac(['type', 'npm test'], ['key', 'return'], ['ran'], ['cmd', 'k'], ['wait', 250], ['key', 'return'], ['type', 'Fix the crash without a coupon'], ['key', 'return']); await row('Fix the crash').getByText('Fixed').waitFor({ timeout: 20000 }); ok('a result shows up by itself', true); await shot('list')

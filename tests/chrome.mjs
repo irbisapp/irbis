@@ -1,9 +1,9 @@
-// Plays you in a real Chromium with the Nokto extension: types the code, points at a button, sends it. Started by WebAppTests.
+// Plays you in a real Chromium with the Irbis extension: types the code, points at a button, sends it. Started by WebAppTests.
 import { chromium } from 'playwright'; import fs from 'node:fs';
 const [home, port, shots] = process.argv.slice(2), wait = ms => new Promise(r => setTimeout(r, ms)), out = {}, log = s => fs.appendFileSync(home + '/chrome.log', s + '\n');
 const until = async (what, f) => { for (let i = 0; i < 400; i++) { const v = await f(); if (v) return v; await wait(50) } throw new Error('timed out: ' + what) };
 let c; try {
-  const code = await until('code', () => fs.existsSync(home + '/code') && fs.readFileSync(home + '/code', 'utf8')), from = home + '/data/chrome/Nokto for Chrome', ext = home + '/ext'; fs.cpSync(from, ext, { recursive: true });
+  const code = await until('code', () => fs.existsSync(home + '/code') && fs.readFileSync(home + '/code', 'utf8')), from = home + '/data/chrome/Irbis for Chrome', ext = home + '/ext'; fs.cpSync(from, ext, { recursive: true });
   // A script cannot press the toolbar button, which is what gives the page to the extension. This copy may read pages without it; the real one may not.
   const m = JSON.parse(fs.readFileSync(ext + '/manifest.json')); m.host_permissions = ['<all_urls>']; fs.writeFileSync(ext + '/manifest.json', JSON.stringify(m));
   c = await chromium.launchPersistentContext(home + '/chrome-data', { channel: 'chromium', headless: true, viewport: null, args: ['--window-size=1200,900', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`], env: { ...process.env, NOKTO_DATA: home + '/data', NOKTO_SCRIPT: 'none' } });
@@ -12,7 +12,7 @@ let c; try {
   const page = await c.newPage(); await page.goto(`http://localhost:${port}/`); out.before = await go(page);
   let p = await popup(); await p.fill('#code', 'AAAA-AAA0'); await p.click('#go'); await until('refusal', () => p.textContent('#bad')); out.wrong = await p.textContent('#bad'); await p.screenshot({ path: shots + '/chrome-pair.png' });
   await p.fill('#code', code); await p.click('#go'); await until('connected', async () => (await p.textContent('#title')) === 'Connected'); await p.close(); log('paired');
-  const far = await c.newPage(); await far.route('**/*', r => r.fulfill({ contentType: 'text/html', body: '<h1>Far</h1>' })); await far.goto('http://nokto.test/'); out.far = await go(far); p = await popup(); out.site = await p.textContent('#text'); await p.screenshot({ path: shots + '/chrome-site.png' }); await p.close(); await far.close();
+  const far = await c.newPage(); await far.route('**/*', r => r.fulfill({ contentType: 'text/html', body: '<h1>Far</h1>' })); await far.goto('http://irbis.test/'); out.far = await go(far); p = await popup(); out.site = await p.textContent('#text'); await p.screenshot({ path: shots + '/chrome-site.png' }); await p.close(); await far.close();
   await page.bringToFront(); await go(page); const b = await page.locator('#save').boundingBox(), clicks = () => page.locator('#out').textContent();
   await page.evaluate(() => { const o = [...document.querySelectorAll('div')].find(d => d.popover === 'manual'); window.root = o && o.shadowRoot }); out.closed = await page.evaluate(() => window.root === null);
   await page.mouse.move(b.x + 10, b.y + 10); await wait(200); await page.screenshot({ path: shots + '/chrome-point.png' }); await page.keyboard.press('Escape'); await wait(100); out.left = await page.evaluate(() => !document.querySelector('[popover]'));

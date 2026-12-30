@@ -7,7 +7,7 @@ for (const f of ['Geist-Regular.ttf', 'Geist-Medium.ttf', 'GeistMono-Regular.ttf
 for (const f of ['claude.svg', 'gemini.svg', 'openai.svg', 'minimax.svg', 'deepseek.png']) fs.copyFileSync(`${R}/logos/${f}`, `${out}/logos/${f}`)
 const ws = origin.replace(/^https/, 'wss')
 fs.writeFileSync(out + '/_headers', `/*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self' ${ws}; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types nokto
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self' ${ws}; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types irbis
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer

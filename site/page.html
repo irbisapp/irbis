@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nokto: every click is an agent</title>
-<meta name="description" content="Nokto is a Mac terminal for coding agents. Point at an error, a file or a button, say what you want, and it becomes its own agent. Nokto runs the check itself and shows you the proof.">
+<title>Irbis: every click is an agent</title>
+<meta name="description" content="Irbis is a Mac terminal for coding agents. Point at an error, a file or a button, say what you want, and it becomes its own agent. Irbis runs the check itself and shows you the proof.">
 <meta name="theme-color" content="#000000">
-<meta property="og:title" content="Nokto: every click is an agent">
+<meta property="og:title" content="Irbis: every click is an agent">
 <meta property="og:description" content="A Mac terminal where anything you point at becomes its own agent.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://noktoterm.xyz/">
@@ -20,25 +20,25 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
-  <a class="word" href="#top" aria-label="Nokto, to the top">{{mark}}{{word}}</a>
+  <a class="word" href="#top" aria-label="Irbis, to the top">{{word}}</a>
   <nav aria-label="Main"><a href="#point">Point</a><a href="#proof">Proof</a><a href="#web">Web</a><a href="#server">Server</a><a href="#speed">Speed</a><a href="#terminal">Terminal</a><a href="#agents">Agents</a></nav>
-  <a class="button small" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download</a>
+  <a class="button small" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Irbis.dmg">{{apple}}Download</a>
 </header>
 <main id="main">
 
 <section class="hero" id="top">
   <h1><span>Every click</span> <span>is an agent.</span></h1>
   <div class="lead">
-    <p>Nokto is a Mac terminal. Point at an error, a file or a button on your page, say what you want, and it becomes its own agent.</p>
-    <p class="go"><a class="button" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download for Mac</a><a class="button quiet" href="https://github.com/nokto-app/nokto">{{github}}View on GitHub</a></p>
+    <p>Irbis is a Mac terminal. Point at an error, a file or a button on your page, say what you want, and it becomes its own agent.</p>
+    <p class="go"><a class="button" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Irbis.dmg">{{apple}}Download for Mac</a><a class="button quiet" href="https://github.com/nokto-app/nokto">{{github}}View on GitHub</a></p>
     {{brew}}
-    <a class="watch" href="films/nokto.mp4" data-point><img src="films/nokto-small.jpg" alt="" width="320" height="180"><span>Watch the film</span><span><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2l10 6-10 6z"/></svg>1:07</span></a>
+    <a class="watch" href="films/irbis.mp4" data-point><img src="films/irbis-small.jpg" alt="" width="320" height="180"><span>Watch the film</span><span><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2l10 6-10 6z"/></svg>1:07</span></a>
   </div>
   <figure class="film wide" data-point>{{film hero "A test fails in the terminal. The error is picked with Command K, an agent is asked to fix it, asks before it runs a command, and the test passes."}}</figure>
   <p class="note">Every recording on this page is real: real agents, a real project. Waiting is sped up, and a few seconds are cut.</p>
 </section>
 
-<section class="six" aria-label="Agents that work with Nokto">
+<section class="six" aria-label="Agents that work with Irbis">
   <h2>Works with the agents you already use</h2>
   <ul class="logos first">
 {{first}}
@@ -61,13 +61,13 @@
 
 <section id="proof" class="side">
   <div class="words"><h2>It doesn’t say fixed. It proves it.</h2>
-    <p>Agents love to say “done”. Nokto runs the failing command again, itself, before and after the change, and shows you both exit codes.</p>
+    <p>Agents love to say “done”. Irbis runs the failing command again, itself, before and after the change, and shows you both exit codes.</p>
     <ul><li>Fails before, passes after, or it is not called fixed</li><li>The change, line by line</li><li>Every step the agent took</li></ul></div>
   <figure class="film" data-point>{{film proof "The agent panel: before, fails with exit 1. After, passes with exit 0. Below it the changed lines and the steps."}}</figure>
 </section>
 
 <section id="many" class="full">
-  <div class="head"><h2>Four agents. Four makers. One window.</h2><p>Claude, GPT, Gemini and DeepSeek on the same project at the same time. Each works in its own copy of your files. If two of them change the same file, Nokto tells you.</p></div>
+  <div class="head"><h2>Four agents. Four makers. One window.</h2><p>Claude, GPT, Gemini and DeepSeek on the same project at the same time. Each works in its own copy of your files. If two of them change the same file, Irbis tells you.</p></div>
   <figure class="film wide" data-point>{{film many "Four agents from four makers are started on four files. The list shows each one working, then ready to review."}}</figure>
 </section>
 
@@ -78,7 +78,7 @@
 
 <section id="web" class="side flip">
   <div class="words"><h2>See both versions, live.</h2>
-    <p>Start your web server and Nokto opens the page beside your terminal. When an agent changes how something looks, you get a picture of it before and after.</p>
+    <p>Start your web server and Irbis opens the page beside your terminal. When an agent changes how something looks, you get a picture of it before and after.</p>
     <ul><li>Compare puts its version next to yours, both running</li><li>Try it opens the agent’s version to click around in</li><li>Errors in the page’s console can be pointed at too</li></ul></div>
   <figure class="film" data-point>{{film compare "Two running versions of a dashboard side by side. In the agent's version the button is white."}}</figure>
 </section>
@@ -86,7 +86,7 @@
 <section id="phone" class="full">
   <div class="head"><h2>Control it from your phone.</h2><p>Your agents keep working on your Mac. See the proof and the changed lines on your iPhone, allow a command with Face ID, and keep the fix from the couch.</p></div>
   <figure class="film pair" data-point>
-    <div class="mac"><div class="lid">{{film pair-mac "Nokto on a Mac. A test fails and an agent is asked to fix it."}}</div><div class="deck"></div></div>
+    <div class="mac"><div class="lid">{{film pair-mac "Irbis on a Mac. A test fails and an agent is asked to fix it."}}</div><div class="deck"></div></div>
     <div class="iphone"><div class="glass"><div class="status" aria-hidden="true"><b>9:41</b><i></i><svg viewBox="0 0 46 13" fill="currentColor"><path d="M0 8h3v5H0zM5 5.5h3V13H5zM10 3h3v10h-3zM15 0h3v13h-3z"/><rect x="24.5" y=".5" width="18" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="26.5" y="2.5" width="14" height="8" rx="1.8"/><path d="M44 4.5v4a2.2 2.2 0 0 0 0-4z" opacity=".5"/></svg></div>{{phone pair-phone "The same agent on an iPhone. The proof and the changed lines are read, and Keep is tapped."}}</div></div>
   </figure>
   <ul class="facts"><li>Scan a code and add it to your Home Screen. No account and nothing else to install. Off until you turn it on.</li><li>Allow and Keep need Face ID. Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac.</li><li>Locked from your Mac to your phone. One switch on the Mac cuts off every phone right away.</li></ul>
@@ -100,7 +100,7 @@
 <section id="server" class="full">
   <div class="head"><h2>On your server too.</h2><p>Connect with <kbd>⇧</kbd><kbd>⌘</kbd><kbd>O</kbd> to any machine you reach with ssh, and point at things there. The agent runs on the server with the Claude Code you have there. You answer, Keep or Toss from your Mac.</p></div>
   <figure class="film wide" data-point>{{still server "A project on a server. A test failed in its terminal, and the agent asks to run the tests there."}}</figure>
-  <ul class="facts"><li>Terminals and what runs in them go on there when your Mac sleeps or the network drops.</li><li>Every command that does more than read asks you first, and says which server it runs on.</li><li>Your own ssh settings and keys. Nokto never reads a key or a password.</li></ul>
+  <ul class="facts"><li>Terminals and what runs in them go on there when your Mac sleeps or the network drops.</li><li>Every command that does more than read asks you first, and says which server it runs on.</li><li>Your own ssh settings and keys. Irbis never reads a key or a password.</li></ul>
 </section>
 
 <section id="git" class="two" aria-label="From a failed check to a merged change">
@@ -110,8 +110,8 @@
 </section>
 
 <section id="chrome" class="full">
-  <div class="head"><h2>Or point from Chrome.</h2><p>The Nokto extension does the same in your own browser. Click a part of the page and it lands in Nokto, ready for an agent. It works on pages on your Mac, and on other sites only after you allow them. It comes with the app: Settings, Browser.</p></div>
-  <figure class="film wide" data-point>{{film chrome "A button is picked in Chrome with the Nokto extension. It arrives in Nokto beside it, and an agent changes it."}}</figure>
+  <div class="head"><h2>Or point from Chrome.</h2><p>The Irbis extension does the same in your own browser. Click a part of the page and it lands in Irbis, ready for an agent. It works on pages on your Mac, and on other sites only after you allow them. It comes with the app: Settings, Browser.</p></div>
+  <figure class="film wide" data-point>{{film chrome "A button is picked in Chrome with the Irbis extension. It arrives in Irbis beside it, and an agent changes it."}}</figure>
 </section>
 
 <section id="speed" class="speed">
@@ -122,10 +122,10 @@
     <li><b>7<i>MB</i></b><span>to download. Rex is 85, and Warp is 343.</span></li>
   </ul>
   <table>
-    <caption class="hide">Nokto next to six other apps</caption>
+    <caption class="hide">Irbis next to six other apps</caption>
     <thead><tr><td></td><th scope="col">Ready to type</th><th scope="col">Memory, idle</th><th scope="col">Memory, busy</th><th scope="col">App size</th></tr></thead>
     <tbody>
-      <tr class="us"><th scope="row"><span>{{mark}}Nokto</span></th><td>0.14<small> s</small></td><td>39<small> MB</small></td><td>81<small> MB</small></td><td>15<small> MB</small></td></tr>
+      <tr class="us"><th scope="row"><span>{{mark}}Irbis</span></th><td>0.14<small> s</small></td><td>39<small> MB</small></td><td>81<small> MB</small></td><td>15<small> MB</small></td></tr>
       <tr><th scope="row"><span><img src="vs/ghostty.webp" alt="" width="32" height="32" loading="lazy">Ghostty</span></th><td>0.19<small> s</small></td><td>190<small> MB</small></td><td>245<small> MB</small></td><td>67<small> MB</small></td></tr>
       <tr><th scope="row"><span><img src="vs/rex.webp" alt="" width="32" height="32" loading="lazy">Rex</span></th><td>0.32<small> s</small></td><td>230<small> MB</small></td><td>396<small> MB</small></td><td>209<small> MB</small></td></tr>
       <tr><th scope="row"><span><img src="vs/iterm2.webp" alt="" width="32" height="32" loading="lazy">iTerm2</span></th><td>0.48<small> s</small></td><td>268<small> MB</small></td><td>389<small> MB</small></td><td>283<small> MB</small></td></tr>
@@ -134,7 +134,7 @@
       <tr><th scope="row"><span><img src="vs/orca.webp" alt="" width="32" height="32" loading="lazy">Orca app</span></th><td>1.78<small> s</small></td><td>964<small> MB</small></td><td>1,727<small> MB</small></td><td>824<small> MB</small></td></tr>
     </tbody>
   </table>
-  <p class="note">Measured next to Ghostty 1.4.0, Rex 1.0.2, iTerm2 3.7.10, Warp 0.2026.12.16, cmux 0.65.2 and Orca 1.4.324, which is a whole workspace for agents. The middle of at least three rounds, one for Warp. Nokto, Rex, Warp and Orca had fresh settings, the others the ones already on the Mac we used. Memory includes what Rex and Orca keep running in the background, and both were timed with that already running. Busy is the most memory used while printing a lot of text, which Ghostty, cmux and Rex do faster than Nokto. <a href="https://github.com/nokto-app/nokto/blob/main/PERFORMANCE.md">All results and the script</a></p>
+  <p class="note">Measured next to Ghostty 1.4.0, Rex 1.0.2, iTerm2 3.7.10, Warp 0.2026.12.16, cmux 0.65.2 and Orca 1.4.324, which is a whole workspace for agents. The middle of at least three rounds, one for Warp. Irbis, Rex, Warp and Orca had fresh settings, the others the ones already on the Mac we used. Memory includes what Rex and Orca keep running in the background, and both were timed with that already running. Busy is the most memory used while printing a lot of text, which Ghostty, cmux and Rex do faster than Irbis. <a href="https://github.com/nokto-app/nokto/blob/main/PERFORMANCE.md">All results and the script</a></p>
 </section>
 
 <section id="terminal" class="grid">
@@ -148,57 +148,57 @@
 <section class="more" aria-labelledby="more">
   <h2 id="more">And the rest</h2>
   <dl>
-    <div><dt>Your own logins</dt><dd>Every agent signs in with its own tool. Nokto never reads or copies a key.</dd></div>
+    <div><dt>Your own logins</dt><dd>Every agent signs in with its own tool. Irbis never reads or copies a key.</dd></div>
     <div><dt>Redirect</dt><dd>Tell an agent what to change while it works, or after.</dd></div>
-    <div><dt>Budgets</dt><dd>Set how many tokens a task may use. Nokto pauses it there and asks you.</dd></div>
+    <div><dt>Budgets</dt><dd>Set how many tokens a task may use. Irbis pauses it there and asks you.</dd></div>
     <div><dt>Usage</dt><dd>See what is left of your Claude limits in the top bar.</dd></div>
-    <div><dt>Notifications</dt><dd>Know when an agent is done, stuck or needs you, only while Nokto is in the background.</dd></div>
+    <div><dt>Notifications</dt><dd>Know when an agent is done, stuck or needs you, only while Irbis is in the background.</dd></div>
     <div><dt>In your menu bar</dt><dd>How many agents need you, with Allow and Deny right there, and your servers and limits.</dd></div>
-    <div><dt>It keeps running</dt><dd>Update Nokto or quit it, and what runs in your terminals goes on until you are back.</dd></div>
+    <div><dt>It keeps running</dt><dd>Update Irbis or quit it, and what runs in your terminals goes on until you are back.</dd></div>
     <div><dt>Your own Claude setup</dt><dd>Your skills, CLAUDE.md and MCP servers, if you turn it on. Every command still asks.</dd></div>
-    <div><dt>A browser for agents</dt><dd>They get a page of their own. It cannot reach yours, and Nokto asks before they open another site.</dd></div>
+    <div><dt>A browser for agents</dt><dd>They get a page of their own. It cannot reach yours, and Irbis asks before they open another site.</dd></div>
     <div><dt>Secrets stay out</dt><dd>.env files, keys and credential files are left out of an agent’s copy.</dd></div>
-    <div><dt>Any project</dt><dd>Git is all it needs. A folder without it can be set up from Nokto.</dd></div>
+    <div><dt>Any project</dt><dd>Git is all it needs. A folder without it can be set up from Irbis.</dd></div>
     <div><dt>Open source</dt><dd>MIT licensed. Read it, build it, change it.</dd></div>
   </dl>
 </section>
 
 <section id="agents" class="wall">
-  <div class="head"><h2>Bring any of {{count}} agents.</h2><p>The six above are proven in Nokto. These connect through the Agent Client Protocol, and Nokto calls them experimental until one proves a fix on your Mac.</p></div>
+  <div class="head"><h2>Bring any of {{count}} agents.</h2><p>The six above are proven in Irbis. These connect through the Agent Client Protocol, and Irbis calls them experimental until one proves a fix on your Mac.</p></div>
   <ul class="logos rest">
 {{rest}}
   </ul>
-  <p class="note">Logos belong to their owners. No company made or endorses Nokto.</p>
+  <p class="note">Logos belong to their owners. No company made or endorses Irbis.</p>
 </section>
 
 <section class="get">
   <h2>Point at something.</h2>
-  <p class="go"><a class="button" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg">{{apple}}Download for Mac</a></p>
+  <p class="go"><a class="button" data-get href="https://github.com/nokto-app/nokto/releases/latest/download/Irbis.dmg">{{apple}}Download for Mac</a></p>
   {{brew}}
-  <p class="note">Free. Apple Silicon, macOS 14 or later. Nokto is not signed with an Apple Developer account yet, so macOS blocks it the first time: go to System Settings, Privacy &amp; Security, and press Open Anyway.</p>
+  <p class="note">Free. Apple Silicon, macOS 14 or later. Irbis is not signed with an Apple Developer account yet, so macOS blocks it the first time: go to System Settings, Privacy &amp; Security, and press Open Anyway.</p>
 </section>
 </main>
 
 <footer>
   <p><span>MIT licensed</span><a href="https://github.com/nokto-app/nokto">GitHub</a><a href="https://github.com/nokto-app/nokto/releases">Releases</a><a href="https://github.com/nokto-app/nokto/issues">Report a problem</a></p>
   <p>Photos by Ansel Adams, public domain.</p>
-  <div class="drown" aria-hidden="true">{{mark}}{{word}}</div>
+  <div class="drown" aria-hidden="true">{{word}}</div>
 </footer>
 <dialog class="how" aria-labelledby="how">
-  <h2 id="how"><span class="mac-only">Nokto is downloading.</span><span class="else">Nokto is a Mac app.</span></h2>
+  <h2 id="how"><span class="mac-only">Irbis is downloading.</span><span class="else">Irbis is a Mac app.</span></h2>
   <p class="else">Open noktoterm.xyz on your Mac to download it. This is how you install it there.</p>
   <ol>
-    <li><h3>Drag it to Applications</h3><p>Open <b>Nokto.dmg</b> from your Downloads, and drag Nokto onto the Applications folder.</p></li>
-    <li><h3>Open Nokto once</h3><p>macOS blocks it, because it is not signed with an Apple Developer account yet. Close the warning.</p></li>
-    <li><h3>Press Open Anyway</h3><p>Go to System Settings, Privacy &amp; Security, and scroll down to Nokto. After that it opens normally.</p></li>
+    <li><h3>Drag it to Applications</h3><p>Open <b>Irbis.dmg</b> from your Downloads, and drag Irbis onto the Applications folder.</p></li>
+    <li><h3>Open Irbis once</h3><p>macOS blocks it, because it is not signed with an Apple Developer account yet. Close the warning.</p></li>
+    <li><h3>Press Open Anyway</h3><p>Go to System Settings, Privacy &amp; Security, and scroll down to Irbis. After that it opens normally.</p></li>
   </ol>
-  <p class="note">Needs Apple Silicon and macOS 14 or later. <span class="mac-only">Nothing downloading?</span> <a href="https://github.com/nokto-app/nokto/releases/latest/download/Nokto.dmg"><span class="mac-only">Try again</span><span class="else">Download anyway</span></a></p>
+  <p class="note">Needs Apple Silicon and macOS 14 or later. <span class="mac-only">Nothing downloading?</span> <a href="https://github.com/nokto-app/nokto/releases/latest/download/Irbis.dmg"><span class="mac-only">Try again</span><span class="else">Download anyway</span></a></p>
   <form method="dialog"><button class="button">Got it</button></form>
 </dialog>
-<dialog class="cinema" aria-label="The Nokto film">
+<dialog class="cinema" aria-label="The Irbis film">
   <div class="screen">
     <div class="sheet">
-      <video playsinline preload="none" width="1920" height="1080" aria-label="A 67 second film with music and words on screen, no voice. From the telegraph to the cursor, then Nokto: point at an error, an agent fixes it, asks first, and shows the proof."></video>
+      <video playsinline preload="none" width="1920" height="1080" aria-label="A 67 second film with music and words on screen, no voice. From the telegraph to the cursor, then Irbis: point at an error, an agent fixes it, asks first, and shows the proof."></video>
       <span class="start" aria-hidden="true"><svg class="a" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg></span>
     </div>
     <div class="tools">

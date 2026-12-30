@@ -25,7 +25,7 @@ func draw() {
   corners(NSRect(x: right - side / 2, y: mid - 84, width: side, height: side).insetBy(dx: -7, dy: -7), 25, 46)
   let a = NSBezierPath(); a.lineWidth = 4; a.lineCapStyle = .butt; a.lineJoinStyle = .miter; let c = (left + right) / 2, y = mid + 2
   a.move(to: NSPoint(x: c - 24, y: y)); a.line(to: NSPoint(x: c + 20, y: y)); a.move(to: NSPoint(x: c + 9, y: y - 13)); a.line(to: NSPoint(x: c + 22, y: y)); a.line(to: NSPoint(x: c + 9, y: y + 13)); ink.setStroke(); a.stroke()
-  words("Drag Nokto into Applications", 15, ink, 356, medium: true)
+  words("Drag Irbis into Applications", 15, ink, 356, medium: true)
 }
 var parts: [String] = []
 for k in [1, 2] {

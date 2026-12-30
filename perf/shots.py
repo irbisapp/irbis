@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Walks the real app through one agent of each kind in a throwaway project and saves pictures to native/build/ui."""
 import json, os, shutil, subprocess, sys, tempfile
-R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); home = os.path.realpath(tempfile.mkdtemp(prefix='nokto-shots-')); P = home + '/coffee-shop'; OUT = R + '/native/build/ui'; os.makedirs(OUT, exist_ok=True); os.makedirs(home + '/fake')
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); home = os.path.realpath(tempfile.mkdtemp(prefix='irbis-shots-')); P = home + '/coffee-shop'; OUT = R + '/native/build/ui'; os.makedirs(OUT, exist_ok=True); os.makedirs(home + '/fake')
 files = {
  'package.json': '{\n  "name": "coffee-shop",\n  "scripts": { "test": "node --test" }\n}\n',
  'src/cart.js': "// Adds up a cart. Prices are in cents.\nfunction total(items, coupon) {\n  const sum = items.reduce((t, i) => t + i.price * i.count, 0)\n  return Math.round(sum * (1 - coupon.percent / 100))\n}\nmodule.exports = { total }\n",
@@ -22,4 +22,4 @@ S = {
 }[sys.argv[1] if len(sys.argv) > 1 else 'main']
 open(home + '/steps', 'w').write('\n'.join(map(json.dumps, S + [['quit']])))
 env = {'HOME': home, 'SHELL': '/bin/zsh', 'PATH': node + ':/usr/bin:/bin', 'USER': os.environ['USER'], 'NOKTO_PROJECT': P, 'NOKTO_SCRIPT': home + '/steps', 'NOKTO_OUT': home + '/out', 'NOKTO_FAKE_AGENT': R + '/tests/fake-agent.mjs', 'NOKTO_FAKE_NODE': node + '/node', 'NOKTO_FAKE_DIR': home + '/fake'}
-p = subprocess.run([R + '/native/build/NoktoDriver.app/Contents/MacOS/Nokto'], env=env, cwd=home, timeout=80); print('exit', p.returncode, home); print(open(home + '/out').read())
+p = subprocess.run([R + '/native/build/IrbisDriver.app/Contents/MacOS/Irbis'], env=env, cwd=home, timeout=80); print('exit', p.returncode, home); print(open(home + '/out').read())

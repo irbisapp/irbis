@@ -21,7 +21,7 @@ static struct termios cooked; static int isRaw = 0; static const char *server, *
 static void raw(int on) { if (on == isRaw) return; struct termios t = cooked; if (on) cfmakeraw(&t); tcsetattr(0, TCSADRAIN, &t); isRaw = on; }
 static void out(const char *s) { far_all(1, s, strlen(s)); }
 
-/// Tells Nokto how it stands. The key is only known to Nokto and to this program, so nothing that is printed on the server can pretend to be this.
+/// Tells Irbis how it stands. The key is only known to Irbis and to this program, so nothing that is printed on the server can pretend to be this.
 static void tell(const char *what, const char *v) { char b[1024]; if (!key) return; snprintf(b, sizeof b, "\033]633;N;%s;%s;%s\a", key, what, v); out(b); }
 static void tellMore(const uint8_t *d, size_t n) {
   static const char l[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; char *b = malloc(n * 4 / 3 + 200); if (!b || !key) { free(b); return; } size_t o = (size_t)snprintf(b, 200, "\033]633;N;%s;runs;", key);
@@ -62,7 +62,7 @@ static void said(char *b, size_t most) {
 static int wait_(void) { for (;;) { struct pollfd p[2] = {{0, POLLIN, 0}, {bell[0], POLLIN, 0}}; if (poll(p, 2, -1) < 0) { if (errno == EINTR) continue; return -1; } char c; if (p[1].revents) { if (read(bell[0], &c, 1) == 1 && c != SIGWINCH) return -1; continue; } ssize_t n = read(0, &c, 1); return n == 1 ? (uint8_t)c : -1; } }
 /// Runs one command there, with a file as its input when there is one, and keeps what it says.
 static int captured(const char *command, int from, char *b, size_t most) { size_t n = 0; ssize_t k; char rest[512]; if (!start(command, 0, from)) return 0; shutdown(pipeIn, SHUT_WR); while ((k = n + 1 < most ? read(pipeIn, b + n, most - 1 - n) : read(pipeIn, rest, sizeof rest)) > 0) if (n + 1 < most) n += (size_t)k; b[n] = 0; return finish(0) == 0; }
-/// The file for this kind of server, next to Nokto.
+/// The file for this kind of server, next to Irbis.
 static int helperFor(const char *u, char *path, size_t most) {
   char me[1024], real[1024]; uint32_t n = sizeof me; if (_NSGetExecutablePath(me, &n) || !realpath(me, real)) return 0; char *s = strrchr(real, '/'); if (!s) return 0;
   if (strstr(u, "Darwin arm64")) { snprintf(path, most, "%s", real); return !access(path, R_OK); } *s = 0; const char *k = strstr(u, "Linux x86_64") ? "x86_64" : strstr(u, "Linux aarch64") || strstr(u, "Linux arm64") ? "aarch64" : NULL; if (!k) return 0;
@@ -71,10 +71,10 @@ static int helperFor(const char *u, char *path, size_t most) {
 /// Asks first, unless you said yes on this server before and only the version is new. 1: it is there now. 0: go on without it. -1: stop.
 static int install(void) {
   char b[2048], u[4096], path[1100]; struct stat st; int had = captured("/bin/sh -c 'for f in ~/.nokto/keep-[0-9]; do test -x \"$f\" && echo nokto-had; done; true'", -1, u, sizeof u) && strstr(u, "nokto-had"); raw(1);
-  if (!had) { snprintf(b, sizeof b, "\r\nNokto keeps terminals running on \033[1m%s\033[0m with a small helper: one file, ~/" FAR_FILE ".\r\nIt needs no admin rights, opens no port, and deleting the file removes it.\r\n\r\n  \033[1mReturn\033[0m  Add it\r\n  \033[1mS\033[0m       Connect without it. Then a broken connection ends what runs.\r\n\r\n", server); out(b); tell("state", "ask"); int c; do c = wait_(); while (c > 0 && c != 13 && c != 's' && c != 'S' && c != 3 && c != 4); if (c == 's' || c == 'S') return 0; if (c != 13) return -1; } raw(0);
+  if (!had) { snprintf(b, sizeof b, "\r\nIrbis keeps terminals running on \033[1m%s\033[0m with a small helper: one file, ~/" FAR_FILE ".\r\nIt needs no admin rights, opens no port, and deleting the file removes it.\r\n\r\n  \033[1mReturn\033[0m  Add it\r\n  \033[1mS\033[0m       Connect without it. Then a broken connection ends what runs.\r\n\r\n", server); out(b); tell("state", "ask"); int c; do c = wait_(); while (c > 0 && c != 13 && c != 's' && c != 'S' && c != 3 && c != 4); if (c == 's' || c == 'S') return 0; if (c != 13) return -1; } raw(0);
   if (!captured("uname -sm", -1, u, sizeof u)) { out("The server did not say what it is.\r\n"); return -1; }
-  if (!helperFor(u, path, sizeof path)) { char *e = u + strcspn(u, "\r\n"); *e = 0; snprintf(b, sizeof b, "Nokto has no helper for this kind of server (%.60s). It connects without it.\r\n\r\n", u); out(b); return 0; }
-  int f = open(path, O_RDONLY | O_CLOEXEC); if (f < 0 || fstat(f, &st)) return -1; snprintf(b, sizeof b, "%s (%lld KB)\r\n", had ? "Updating Nokto's helper" : "Adding it", (long long)(st.st_size + 1023) / 1024); out(b);
+  if (!helperFor(u, path, sizeof path)) { char *e = u + strcspn(u, "\r\n"); *e = 0; snprintf(b, sizeof b, "Irbis has no helper for this kind of server (%.60s). It connects without it.\r\n\r\n", u); out(b); return 0; }
+  int f = open(path, O_RDONLY | O_CLOEXEC); if (f < 0 || fstat(f, &st)) return -1; snprintf(b, sizeof b, "%s (%lld KB)\r\n", had ? "Updating Irbis's helper" : "Adding it", (long long)(st.st_size + 1023) / 1024); out(b);
   int good = captured("/bin/sh -c 'umask 077; mkdir -p ~/.nokto && cat > ~/" FAR_FILE ".new && chmod 700 ~/" FAR_FILE ".new && mv ~/" FAR_FILE ".new ~/" FAR_FILE "'", f, u, sizeof u); close(f); if (!good) { out("The file could not be written there.\r\n"); return -1; } return 1;
 }
 static void plain(void) { raw(0); tell("state", "plain"); char *v[24]; int n = 0; options(v, &n, 0); v[n++] = "-t"; v[n++] = target; v[n] = NULL; for (int i = 1; i < 32; i++) signal(i, SIG_DFL); execvp("ssh", v); _exit(127); }
@@ -121,7 +121,7 @@ int nk_link(int n, char **a) {
   const char *folder = n > 4 && *a[4] ? a[4] : NULL; if (tcgetattr(0, &cooked)) return 2;
   // name:22 is a port, the way ssh writes it in an address.
   const char *c = strrchr(server, ':'); int port = c && c[1] && strspn(c + 1, "0123456789") == strlen(c + 1) && (strchr(server, ':') == c || strchr(server, ']')); snprintf(target, sizeof target, port ? "ssh://%s" : "%s", server);
-  snprintf(place, sizeof place, "/tmp/nokto-ssh-%d", getuid()); mkdir(place, 0700); struct stat st; if (lstat(place, &st) || !S_ISDIR(st.st_mode) || st.st_uid != getuid() || st.st_mode & 077) { out("Another user made a folder that Nokto needs in /tmp.\r\n"); return 2; } snprintf(control, sizeof control, "ControlPath=%s/%%C", place);
+  snprintf(place, sizeof place, "/tmp/nokto-ssh-%d", getuid()); mkdir(place, 0700); struct stat st; if (lstat(place, &st) || !S_ISDIR(st.st_mode) || st.st_uid != getuid() || st.st_mode & 077) { out("Another user made a folder that Irbis needs in /tmp.\r\n"); return 2; } snprintf(control, sizeof control, "ControlPath=%s/%%C", place);
   if (pipe(bell)) return 1; for (int i = 0; i < 2; i++) { fcntl(bell[i], F_SETFD, FD_CLOEXEC); fcntl(bell[i], F_SETFL, O_NONBLOCK); } struct sigaction s = {0}; s.sa_handler = rang; s.sa_flags = SA_RESTART; int l[] = {SIGWINCH, SIGUSR1, SIGTERM, SIGHUP, SIGINT}; for (int i = 0; i < 5; i++) sigaction(l[i], &s, NULL); signal(SIGPIPE, SIG_IGN); signal(SIGTSTP, SIG_IGN); signal(SIGQUIT, SIG_IGN);
   char b[600]; int tries = 0, was = 0; snprintf(b, sizeof b, "\033[2mConnecting to %s\033[0m\r\n", server); out(b); tell("state", "connecting");
   for (;;) {

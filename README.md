@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://noktoterm.xyz"><img src="docs/readme/banner.webp" alt="Nokto. Every click is an agent. The Mac terminal where you point at a problem and get back proof that it is fixed." width="100%"></a>
+  <a href="https://noktoterm.xyz"><img src="docs/readme/banner.webp" alt="Irbis. Every click is an agent. The Mac terminal where you point at a problem and get back proof that it is fixed." width="100%"></a>
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 
 <br>
 
-**Nokto is a Mac terminal for working with coding agents.** Press <kbd>⌘</kbd> <kbd>K</kbd>, point at an error, a file or a button on your page, and say what you want. It becomes its own agent, working in its own copy of your project. You get back a result you can check, and nothing touches your folder until you press Keep.
+**Irbis is a Mac terminal for working with coding agents.** Press <kbd>⌘</kbd> <kbd>K</kbd>, point at an error, a file or a button on your page, and say what you want. It becomes its own agent, working in its own copy of your project. You get back a result you can check, and nothing touches your folder until you press Keep.
 
 <p align="center">
   <img src="docs/readme/hero.webp" alt="A test fails in the terminal. The error is picked with Command K, an agent fixes it, and the same test passes." width="100%">
@@ -38,7 +38,7 @@
   <img src="docs/readme/agents.webp" alt="Claude Code, Codex, OpenCode, GitHub Copilot, Cursor and Antigravity" width="100%">
 </p>
 
-Nokto finds them by itself and uses each tool's own login. It never reads or copies your keys. More agents connect through the [Agent Client Protocol](https://agentclientprotocol.com), marked experimental until one proves a fix on your Mac.
+Irbis finds them by itself and uses each tool's own login. It never reads or copies your keys. More agents connect through the [Agent Client Protocol](https://agentclientprotocol.com), marked experimental until one proves a fix on your Mac.
 
 ## Point at it. Say it. Done.
 
@@ -56,7 +56,7 @@ No copying errors into a chat, and no explaining where the file is.
 
 ## It doesn't say fixed. It proves it.
 
-Agents love to say "done". Nokto runs the failing command again, itself, before and after the change, and shows you both exit codes. If it didn't fail before and pass after, Nokto doesn't call it fixed.
+Agents love to say "done". Irbis runs the failing command again, itself, before and after the change, and shows you both exit codes. If it didn't fail before and pass after, Irbis doesn't call it fixed.
 
 <table>
   <tr>
@@ -71,7 +71,7 @@ Agents love to say "done". Nokto runs the failing command again, itself, before 
 
 ## Many agents, one window
 
-Claude, GPT, Gemini and DeepSeek on the same project at the same time, each in its own copy. If two of them change the same file, Nokto tells you.
+Claude, GPT, Gemini and DeepSeek on the same project at the same time, each in its own copy. If two of them change the same file, Irbis tells you.
 
 <p align="center">
   <img src="docs/readme/many.webp" alt="Four agents from four makers are started on four files, and their results arrive in one list." width="100%">
@@ -79,7 +79,7 @@ Claude, GPT, Gemini and DeepSeek on the same project at the same time, each in i
 
 ## See both versions, live
 
-Start your web server and Nokto opens the page beside your terminal. **Compare** runs the agent's version next to yours. **Try it** opens it so you can click around.
+Start your web server and Irbis opens the page beside your terminal. **Compare** runs the agent's version next to yours. **Try it** opens it so you can click around.
 
 <p align="center">
   <img src="docs/readme/compare.webp" alt="Two running versions of a dashboard side by side." width="100%">
@@ -97,14 +97,14 @@ Native Swift with [Ghostty](https://ghostty.org)'s terminal engine. If you never
 - **Agents you start by hand:** type `claude`, `codex` or another agent in a terminal, and the Agents list shows if it works or waits for you
 - **Projects side by side:** open as many as you like, their terminals keep running, and a dot shows which one waits for you
 - **Several windows:** close one and everything in it keeps running, click the Dock icon and it is back
-- **What runs keeps running:** update Nokto, quit it or let it crash, and your servers, builds and agents go on. When it opens again, they are where you left them. If you quit while something runs, Nokto asks first
+- **What runs keeps running:** update Irbis, quit it or let it crash, and your servers, builds and agents go on. When it opens again, they are where you left them. If you quit while something runs, Irbis asks first
 - **Your session comes back:** after an update or a crash your projects, tabs and agent conversations open again by themselves. After quitting, one click on Home does it
 - **Agents on your server:** <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>O</kbd> opens tabs on any machine you reach with `ssh`. They go on there when your Mac sleeps or the network drops. Drop a screenshot and it goes to the server, click a `localhost` link and it opens on your Mac. <kbd>⌘</kbd> <kbd>K</kbd> works there as well: Claude Code, Codex or OpenCode runs on the server, and you answer, Keep, commit or open a pull request from your Mac
 - **Limits and usage, one click away:** the logos of your agents at the top right open what each one reports
-- **Agents that open their own tabs:** with the `nokto` command an agent can start a dev server in a new tab, split its terminal or open another project. You see each command first, and nothing runs without your yes
+- **Agents that open their own tabs:** with the `irbis` command an agent can start a dev server in a new tab, split its terminal or open another project. You see each command first, and nothing runs without your yes
 - **Icons in your prompt** work without installing a font, with the Nerd Fonts symbols built in
 - **Everything in <kbd>⌘</kbd> <kbd>P</kbd>:** commands, files, agents and settings
-- **Budgets:** set how many tokens a task may use, and Nokto pauses there and asks
+- **Budgets:** set how many tokens a task may use, and Irbis pauses there and asks
 - **Redirect:** change an agent's direction while it works, or after
 - **Race:** give one task to up to four models, see their results side by side, and keep the best
 - **Second opinion:** another model reads the change and leaves notes on the lines. You choose which ones go back to the agent
@@ -125,7 +125,7 @@ The fastest to open of the seven terminals we tested, and the lightest on memory
 
 | | Ready to type | Memory, idle | Memory, busy | App size |
 |---|--:|--:|--:|--:|
-| **Nokto** | **0.14 s** | **39 MB** | **81 MB** | **15 MB** |
+| **Irbis** | **0.14 s** | **39 MB** | **81 MB** | **15 MB** |
 | Ghostty | 0.19 s | 190 MB | 245 MB | 67 MB |
 | Rex | 0.32 s | 230 MB | 396 MB | 209 MB |
 | iTerm2 | 0.48 s | 268 MB | 389 MB | 283 MB |
@@ -138,7 +138,7 @@ The fastest to open of the seven terminals we tested, and the lightest on memory
 ## On your phone
 
 <p align="center">
-  <img src="docs/readme/phone.webp" alt="Nokto on three iPhones: an agent working, a command waiting for approval with Face ID, and a finished fix with its changed lines." width="100%">
+  <img src="docs/readme/phone.webp" alt="Irbis on three iPhones: an agent working, a command waiting for approval with Face ID, and a finished fix with its changed lines." width="100%">
 </p>
 
 See the proof on your iPhone, allow a command with Face ID, and keep the fix from the couch. It is a web app for your Home Screen, off until you turn it on. Deleting files, sudo, git push and anything with secrets can only be allowed on your Mac.
@@ -149,8 +149,8 @@ Scan a code and it is connected. There is no account and nothing else to install
 
 **You need** an Apple Silicon Mac with macOS 14 or later, git, and at least one of the agents above, installed and signed in.
 
-1. **[Download Nokto](https://github.com/nokto-app/nokto/releases/latest)**, open the disk image and drag Nokto to Applications. Or with Homebrew: `brew install --cask nokto-app/tap/nokto`
-2. Open it. macOS blocks it the first time, because Nokto is not signed with an Apple Developer account yet. Close the warning, go to **System Settings → Privacy & Security**, and press **Open Anyway**.
+1. **[Download Irbis](https://github.com/nokto-app/nokto/releases/latest)**, open the disk image and drag Irbis to Applications. Or with Homebrew: `brew install --cask nokto-app/tap/nokto`
+2. Open it. macOS blocks it the first time, because Irbis is not signed with an Apple Developer account yet. Close the warning, go to **System Settings → Privacy & Security**, and press **Open Anyway**.
 3. Open a project, run something that fails, and press <kbd>⌘</kbd> <kbd>K</kbd>.
 
 | Shortcut | |
@@ -169,7 +169,7 @@ You need Xcode.
 ```sh
 git clone https://github.com/nokto-app/nokto.git
 cd nokto/native
-./build.sh   # makes build/Nokto.app
+./build.sh   # makes build/Irbis.app
 ./test.sh    # runs the tests
 ```
 
@@ -178,15 +178,15 @@ cd nokto/native
 ## Good to know
 
 - **Your files:** starting an agent never touches your branch, index, stash or files.
-- **Commits and pushes:** Nokto makes one only when you press the button on your Mac, never from the phone. It never force-pushes or adds its own name.
+- **Commits and pushes:** Irbis makes one only when you press the button on your Mac, never from the phone. It never force-pushes or adds its own name.
 - **Secrets:** `.env` files, keys and credential files are left out of an agent's copy. If one was ever committed, an agent could still find it in git history.
-- **Old conversations:** Nokto reads them only while the search is open. It keeps no copy and sends nothing.
-- **Updates:** Nokto looks on GitHub every hour. When there is a new version, a white **Update** button appears in the bottom left. Nothing installs until you press it, and only a version signed with Nokto's own key does. You can turn the check off in Settings, Privacy and data.
+- **Old conversations:** Irbis reads them only while the search is open. It keeps no copy and sends nothing.
+- **Updates:** Irbis looks on GitHub every hour. When there is a new version, a white **Update** button appears in the bottom left. Nothing installs until you press it, and only a version signed with Irbis's own key does. You can turn the check off in Settings, Privacy and data.
 - **Your code still goes to the AI you choose.** Each agent talks to its own maker, under that maker's terms.
 - **It is early.** Expect rough edges, and please tell us with Help, Report a Problem. It shows every word before anything is sent, and you send it yourself from your browser. Or open [an issue](https://github.com/nokto-app/nokto/issues).
 
-[Nokto in detail](docs/DETAILS.md) has all known limits, and exactly what Keep, Toss and the sandbox do.
+[Irbis in detail](docs/DETAILS.md) has all known limits, and exactly what Keep, Toss and the sandbox do.
 
 ## License
 
-The code is [MIT](LICENSE). The Nokto name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Nokto. Ghostty's terminal engine (MIT), Sparkle (MIT), the Geist and Saira fonts (OFL), the Nerd Fonts symbols (MIT, and the licenses of their icon sets), the file logos from Devicon (MIT) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.
+The code is [MIT](LICENSE). The Irbis name and logo are not part of that license. Other logos belong to their owners, and no company made or endorses Irbis. Ghostty's terminal engine (MIT), Sparkle (MIT), the Geist and Inter fonts (OFL), the Nerd Fonts symbols (MIT, and the licenses of their icon sets), the file logos from Devicon (MIT) and Lucide icons (ISC) keep their own licenses, which come with the app. The mountain photo is by Ansel Adams, public domain.

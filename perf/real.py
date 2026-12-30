@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""One real Claude fix in a throwaway project: point, Enter, proof, Keep, Undo. `real.py MODEL pause MODEL_ID` gives it a tiny budget instead: pause, compact, stop here. Uses a little of your plan. Your own Nokto data is not touched."""
+"""One real Claude fix in a throwaway project: point, Enter, proof, Keep, Undo. `real.py MODEL pause MODEL_ID` gives it a tiny budget instead: pause, compact, stop here. Uses a little of your plan. Your own Irbis data is not touched."""
 import json, os, shutil, subprocess, sys, tempfile
-R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); D = os.path.realpath(tempfile.mkdtemp(prefix='nokto-real-')); P = D + '/coffee-shop'; OUT = R + '/native/build/ui'; os.makedirs(P + '/src'); os.makedirs(P + '/test'); os.makedirs(OUT, exist_ok=True)
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); D = os.path.realpath(tempfile.mkdtemp(prefix='irbis-real-')); P = D + '/coffee-shop'; OUT = R + '/native/build/ui'; os.makedirs(P + '/src'); os.makedirs(P + '/test'); os.makedirs(OUT, exist_ok=True)
 put = lambda f, t: open(P + '/' + f, 'w').write(t)
 put('package.json', '{ "name": "coffee-shop", "scripts": { "test": "node --test" } }\n'); put('src/cart.js', "// Adds up a cart. Prices are in cents.\nfunction total(items, coupon) {\n  const sum = items.reduce((t, i) => t + i.price * i.count, 0)\n  return Math.round(sum * (1 - coupon.percent / 100))\n}\nmodule.exports = { total }\n")
 put('test/cart.test.js', "const test = require('node:test')\nconst assert = require('node:assert')\nconst { total } = require('../src/cart')\n\ntest('adds up a cart without a coupon', () => {\n  assert.equal(total([{ price: 420, count: 2 }]), 840)\n})\n")
@@ -13,7 +13,7 @@ if 'pause' in sys.argv: # the window size is made up, so that the offer to compa
   os.makedirs(D + '/data'); json.dump({'budget': 15000, 'windows': {sys.argv[3]: 15000}}, open(D + '/data/settings.json', 'w'))
   steps = steps[:steps.index(['card', 'Fixed', 150])] + [['card', 'Budget used', 100], ['agent', 'Fix'], ['wait', 300], ['usage'], ['ui', OUT + '/real-paused.png'], ['press', 'Compact'], ['card', 'Working'], ['card', 'Budget used', 100], ['wait', 300], ['ui', OUT + '/real-compacted.png'], ['state'], ['press', 'Stop here'], ['ready', 1], ['state'], ['shell', 'cat "%s"/data/cards/*/log.jsonl | tail -4 | cut -c1-300' % D], ['quit']]
 open(D + '/steps', 'w').write('\n'.join(map(json.dumps, steps)))
-subprocess.run([R + '/native/build/NoktoDriver.app/Contents/MacOS/Nokto'], env={**os.environ, 'NOKTO_DATA': D + '/data', 'NOKTO_PROJECT': P, 'NOKTO_SCRIPT': D + '/steps', 'NOKTO_OUT': D + '/out'}, cwd=D, timeout=200)
+subprocess.run([R + '/native/build/IrbisDriver.app/Contents/MacOS/Irbis'], env={**os.environ, 'NOKTO_DATA': D + '/data', 'NOKTO_PROJECT': P, 'NOKTO_SCRIPT': D + '/steps', 'NOKTO_OUT': D + '/out'}, cwd=D, timeout=200)
 for l in open(D + '/out'):
   d = json.loads(l); print(json.dumps({k: d[k] for k in ('cards', 'covers', 'changes', 'failed', 'text', 'shell', 'panel', 'meter', 'ask') if k in d}))
 print(D)

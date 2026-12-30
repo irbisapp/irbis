@@ -1,5 +1,5 @@
 // The way from the Mac to the phone: the real test build, the real relay code in Cloudflare's runtime on this Mac, a browser the size of an iPhone, and attacks from every side.
-// node tests/relay.mjs [folder for pictures]. Needs native/build/NoktoDriver.app (./build.sh driver), `npm i` in relay/, and openssl.
+// node tests/relay.mjs [folder for pictures]. Needs native/build/IrbisDriver.app (./build.sh driver), `npm i` in relay/, and openssl.
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { rig, pair } from './rig.mjs'; import { relay, raw, parts } from './relay-rig.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url)), wait = ms => new Promise(r => setTimeout(r, ms)), pics = process.argv[2] ?? path.join(here, '../native/build/shots/relay'); fs.mkdirSync(pics, { recursive: true }); let fails = 0
 const files = { 'package.json': '{"name":"pingboard","private":true}\n', 'README.md': '# Pingboard\n' }, plan = { 'rate limit': '[say This needs a package.] [ask npm install express-rate-limit@7.5.1 --save-exact]', 'clean up': '[ask rm -rf build]', 'marker': '[say PLAINTEXT-MARKER-7331] [write marker.txt PLAINTEXT-MARKER-7331]', 'long one': '[say Working.] [sleep 6000] [write long.txt x]' }
@@ -9,7 +9,7 @@ const part = async (name, bad, go) => {
   const said = [], ok = (what, v, why = '') => { said.push((v ? 'ok   ' : 'FAIL ') + what + (v ? '' : '  ' + JSON.stringify(why))); if (!v) fails++ }, y = await relay({ bad }), r = await rig({ relay: y, files, plan }); let ph, c = 0
   const shot = async (page, s) => { await wait(350); await page.screenshot({ path: `${pics}/${name}${++c}-${s}.png` }) }, start = t => r.mac(['press', 'Files'], ['wait', 100], ['cmd', 'k'], ['wait', 150], ['file-row', 'README.md'], ['type', t], ['key', 'return'], ['wait', 300])
   try { await go({ r, y, ok, shot, start, pair: async () => { ph = await pair(r, shot); await r.mac(['until', '% ?$'], ['wait', 300]); return ph } }) } catch (e) { ok('the way through', false, e.message.split('\n').slice(0, 4)); if (ph) await ph.page.screenshot({ path: `${pics}/${name}-stuck.png` }).catch(() => {}); said.push((await ph?.page.innerText('body').catch(() => '') ?? '').slice(0, 300), ...(ph?.bad ?? []).slice(-4)) }
-  await ph?.browser.close().catch(() => {}); const s = await r.stop(); ok('Nokto ends cleanly', s.ended === '0', s); await y.stop(); console.log(`-- ${name}\n` + said.join('\n'))
+  await ph?.browser.close().catch(() => {}); const s = await r.stop(); ok('Irbis ends cleanly', s.ended === '0', s); await y.stop(); console.log(`-- ${name}\n` + said.join('\n'))
 }
 const text = (p, t) => p.getByText(t, { exact: false }).first().waitFor(), button = (p, t) => p.locator('#app, #over').getByRole('button', { name: t, exact: true }).last(), row = (p, t) => p.locator('.row', { hasText: t })
 
