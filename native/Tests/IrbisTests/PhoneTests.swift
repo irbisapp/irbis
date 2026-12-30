@@ -13,7 +13,7 @@ import XCTest
   private func open(_ files: [String: String] = ManagerTests.buggy, on: Bool = true) async throws {
     fake = try tempFolder(); home = try tempFolder([".zshrc": ""]); dir = try tempFolder(files); post = try Post()
     let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path, node = try XCTUnwrap(["/opt/homebrew/bin/node", "/usr/local/bin/node"].first { Disk.has($0) } ?? LoginEnv.which("node"))
-    for (k, v) in ["NOKTO_FAKE_AGENT": repo + "/tests/fake-agent.mjs", "NOKTO_FAKE_NODE": node, "NOKTO_FAKE_DIR": fake, "HOME": home, "SHELL": "/bin/zsh", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"] { setenv(k, v, 1) }
+    for (k, v) in ["IRBIS_FAKE_AGENT": repo + "/tests/fake-agent.mjs", "IRBIS_FAKE_NODE": node, "IRBIS_FAKE_DIR": fake, "HOME": home, "SHELL": "/bin/zsh", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"] { setenv(k, v, 1) }
     for a in [["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]] { try Git.text(dir, a) }
     let s = Store(home + "/data"); s.settings.projects = [dir]; s.tools = [Fake(script: "").detect()]; m = Manager(s)
     p = Phone(m, version: "9.9", relay: "ws://127.0.0.1:\(post.port) \(origin)"); clock = Date(); p.now = { [unowned self] in clock }; p.post = { [unowned self] r in sent.append(r); return 201 }

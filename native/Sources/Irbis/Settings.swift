@@ -234,7 +234,7 @@ final class SettingsSheet: Pane {
   private func lost(_ s: String) { noList = s; if adding { build() } }
   private func join() { do { try shell.link.begin() } catch { shell.say("\(error)", bad: true) } }
   func act(_ t: String, _ on: Bool = true, label: String? = nil, _ f: @escaping () -> Void) -> Button { let b = Button(t, go: f); if let label { b.setAccessibilityLabel(label) }; b.on = true; b.enabled = on; return b }
-  #if NOKTO_DRIVER
+  #if IRBIS_DRIVER
   nonisolated private static func away(_ u: URL) throws { try FileManager.default.removeItem(at: u) }
   #else
   nonisolated private static func away(_ u: URL) throws { try FileManager.default.trashItem(at: u, resultingItemURL: nil) }

@@ -8,7 +8,7 @@ extension AppTests {
     let h = NSTemporaryDirectory() + "irbis-far-" + UUID().uuidString, s = "/tmp/irbis-far-" + UUID().uuidString.prefix(8), fm = FileManager.default; for d in [h + "/data", h + "/.ssh", h + "/bin", s] { try fm.createDirectory(atPath: d, withIntermediateDirectories: true) }
     try "PS1='far$ '\n".write(toFile: s + "/.profile", atomically: true, encoding: .utf8); try "Host box\n  HostName box.invalid\nHost *\n".write(toFile: h + "/.ssh/config", atomically: true, encoding: .utf8); try fm.copyItem(atPath: Self.root + "/Tests/ssh", toPath: h + "/bin/ssh"); try "PROMPT='%% '\nexport PATH=\"\(h)/bin:$PATH\" FAR_HOME=\(s)\n".write(toFile: h + "/.zshrc", atomically: true, encoding: .utf8)
     addTeardownBlock { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pkill"); p.arguments = ["-f", s + "/.nokto/keep-2"]; try? p.run(); p.waitUntilExit(); [h, s].forEach { try? fm.removeItem(atPath: $0) } }
-    return (h, s, { try self.run($0, env: ["HOME": h, "NOKTO_DATA": h + "/data", "NOKTO_PROJECT": ""]) })
+    return (h, s, { try self.run($0, env: ["HOME": h, "IRBIS_DATA": h + "/data", "IRBIS_PROJECT": ""]) })
   }
   private var far: [Any] { ["until", "far\\$ ?$"] }; private var connect: [[Any]] { [["wait", 300], ["choose-menu", "Connect to a Server…"], ["palette"], ["type", "box"], ["key", "return"], ["until", "Add it"], ["key", "return"], ["until", "far\\$ ?$"]] }
   private func names(_ s: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: s + "/.nokto/run")) ?? []).filter { !$0.hasPrefix(".") } }

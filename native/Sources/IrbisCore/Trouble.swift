@@ -38,7 +38,7 @@ public enum Trouble {
   /// Irbis and macOS by name. Anything else that was loaded is not our business.
   private static func place(_ i: [String: Any]) -> String {
     let p = i["path"] as? String ?? "", n = (p as NSString).lastPathComponent; if p.hasPrefix("/System/") || p.hasPrefix("/usr/lib/") { return plain(n, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-+", 60) }
-    return ["Irbis", "Sparkle", "nokto-keep"].contains(n) ? n : "(another library)"
+    return ["Irbis", "Sparkle", "irbis-keep"].contains(n) ? n : "(another library)"
   }
 
   /// The version of Irbis and of macOS, and the kind of chip. Nothing that is only yours, like the name of your Mac.

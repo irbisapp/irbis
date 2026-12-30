@@ -7,7 +7,7 @@ try:
   m.prepare(home, 'irbis-native'); os.makedirs(home + '/fake'); json.dump({f'Job {i}': f'[write out{i}.txt x] [flood 24000]' for i in range(4)}, open(home + '/fake/plan.json', 'w'))
   one = lambda i: ([['press', 'Files']] if i else []) + [['cmd', 'k'], ['file-row', f'file{i}.js'], ['type', f'Job {i}'], ['key', 'return'], ['wait', 300]]
   steps = [['until', '% ?$'], ['retina'], ['size', 1412, 850], ['wait', 4000], ['mark', 'idle', 300]] + sum((one(i) for i in range(4)), []) + [['wait', 6000], ['mark', 'four_agents', 6000], ['latency', 40], ['state'], ['wait', 1000], ['card', 'Done, not verified'], ['wait', 9000], ['mark', 'after', 500], ['state'], ['quit']]
-  open(home + '/steps', 'w').write('\n'.join(map(json.dumps, steps))); env = {**m.clean_env(home, 'irbis-native'), 'PATH': os.path.dirname(node) + ':/usr/bin:/bin', 'NOKTO_SCRIPT': home + '/steps', 'NOKTO_OUT': home + '/out', 'NOKTO_FAKE_AGENT': m.ROOT + '/tests/fake-agent.mjs', 'NOKTO_FAKE_NODE': node, 'NOKTO_FAKE_DIR': home + '/fake'}
+  open(home + '/steps', 'w').write('\n'.join(map(json.dumps, steps))); env = {**m.clean_env(home, 'irbis-native'), 'PATH': os.path.dirname(node) + ':/usr/bin:/bin', 'IRBIS_SCRIPT': home + '/steps', 'IRBIS_OUT': home + '/out', 'IRBIS_FAKE_AGENT': m.ROOT + '/tests/fake-agent.mjs', 'IRBIS_FAKE_NODE': node, 'IRBIS_FAKE_DIR': home + '/fake'}
   p = subprocess.Popen([m.exe(b)], env=env, cwd=home, stdout=subprocess.DEVNULL); seen, res, end = 0, {}, time.time() + 85
   while time.time() < end and p.poll() is None:
     ls = open(home + '/out').read().split('\n')[:-1] if os.path.exists(home + '/out') else []

@@ -128,7 +128,7 @@ final class Acp: AgentTool {
   final class Run: AgentRun {
     private let w: Wire, a: Added, o: RunOptions, on: (AgentEvent) -> Void, root: String, lock = NSRecursiveLock(); private var over = false, replay = false, text = "", last = "", cost: Double?, calls: [String: [String: Any]] = [:], said: [String: String] = [:], asks: [String: (Any, [[String: Any]], String?)] = [:], names: [String: String] = [:], fine: Set<String> = [], refused: [String] = [], n = 0
     init(_ c: [String], _ a: Added, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
-      self.a = a; self.o = o; self.on = on; root = o.env["NOKTO_WORKTREE"] ?? o.cwd; if o.far != nil { w = try Wire(c, cwd: o.cwd, env: o.env.merging(Acp.strict) { $1 }, owner: o.owner, far: o) } else { Acp.fence(c[0], root); let c = Fence.direct(a.id, c); w = try Wire(Fence.wrap(c, root: o.env["NOKTO_WORKTREE"], also: o.folders, own: Fence.own(a.id, c[0])), cwd: o.cwd, env: o.env.merging(a.env) { $1 }, owner: o.owner) }
+      self.a = a; self.o = o; self.on = on; root = o.env["IRBIS_WORKTREE"] ?? o.cwd; if o.far != nil { w = try Wire(c, cwd: o.cwd, env: o.env.merging(Acp.strict) { $1 }, owner: o.owner, far: o) } else { Acp.fence(c[0], root); let c = Fence.direct(a.id, c); w = try Wire(Fence.wrap(c, root: o.env["IRBIS_WORKTREE"], also: o.folders, own: Fence.own(a.id, c[0])), cwd: o.cwd, env: o.env.merging(a.env) { $1 }, owner: o.owner) }
       w.notify = { [weak self] m, p in self?.locked { $0.update(m, p) } }; w.ask = { [weak self] i, m, p in self?.locked { $0.asked(i, m, p) } }; Thread.detachNewThread { [weak self] in self?.go() }
     }
     private func locked(_ f: (Run) -> Void) { lock.lock(); defer { lock.unlock() }; f(self) }

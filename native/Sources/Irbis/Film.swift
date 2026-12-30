@@ -1,5 +1,5 @@
 // Only in the test build: ./build.sh driver. The app you use has none of this. ReleaseTests checks that.
-#if NOKTO_DRIVER
+#if IRBIS_DRIVER
 import AppKit
 import AVFoundation
 import ScreenCaptureKit

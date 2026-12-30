@@ -32,7 +32,7 @@ public final class Tracked {
   /// `out` and `err` are called on background threads, one call at a time each. `exit` comes last, after all output.
   public init(_ path: String, _ args: [String], cwd: String, env: [String: String], owner: String, out: @escaping (Data) -> Void, err: @escaping (Data) -> Void, exit: @escaping (Int32) -> Void) throws {
     // Unique per run. A card's next run must survive the cleanup of its last one.
-    let tag = owner + ":" + String(UInt64.random(in: 0...UInt64.max), radix: 36); mark = "NOKTO_OWNER=" + tag; var e = env; e["NOKTO_OWNER"] = tag
+    let tag = owner + ":" + String(UInt64.random(in: 0...UInt64.max), radix: 36); mark = "IRBIS_OWNER=" + tag; var e = env; e["IRBIS_OWNER"] = tag
     var fds = [Int32](repeating: -1, count: 6); for i in 0..<3 { guard pipe(&fds[i * 2]) == 0 else { throw Failed(description: "Too many files are open") }; _ = fcntl(fds[i * 2], F_SETFD, FD_CLOEXEC); _ = fcntl(fds[i * 2 + 1], F_SETFD, FD_CLOEXEC) }
     var argv = ([path] + args).map { strdup($0) } + [nil], envp = e.map { strdup("\($0)=\($1)") } + [nil]; defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
     let r = irbis_spawn(path, &argv, &envp, cwd, fds[0], fds[3], fds[5], &pid); close(fds[0]); close(fds[3]); close(fds[5]); input = fds[1]; _ = fcntl(input, F_SETNOSIGPIPE, 1)
@@ -71,7 +71,7 @@ public final class Tracked {
   /// When Irbis quits: a program that was only being asked something must not stay behind.
   public static func stopAll() { all.lock(); let l = Array(live.values); all.unlock(); let g = DispatchGroup(); for t in l { DispatchQueue.global().async(group: g) { t.stop() } }; _ = g.wait(timeout: .now() + 4) }
   /// After a crash of Irbis itself: ends whatever an earlier run of this card left behind.
-  public static func stop(owner: String) { end([:], group: nil, mark: "NOKTO_OWNER=\(owner):") }
+  public static func stop(owner: String) { for n in ["IRBIS", "NOKTO"] { end([:], group: nil, mark: "\(n)_OWNER=\(owner):") } }
 
   private static func end(_ known: [pid_t: Double], group: pid_t?, mark: String) {
     var family = known, clean = Set<pid_t>() // processes already seen without the mark
@@ -94,7 +94,7 @@ public enum Shell {
   /// Blocks. Never call it on the main thread. `fence` is the copy it may not reach out of, see Fence.
   public static func run(_ cmd: String, cwd: String, env: [String: String], owner: String, shell: String = "/bin/sh", timeout: TimeInterval = 600, fence: String? = nil, started: ((Tracked) -> Void)? = nil) -> Result {
     if let f = Remote.split(cwd) {
-      let c = "cd -- \(Remote.quoted(f.path)) || exit 1; export CI=1 NO_COLOR=1 FORCE_COLOR=0 NOKTO_OWNER=\(Remote.quoted(owner + ":check")) " + env.sorted { $0.key < $1.key }.map { "\($0.key)=\(Remote.quoted($0.value))" }.joined(separator: " ") + "; P=$(\"${SHELL:-/bin/sh}\" -lc 'printf \"NOKTO_PATH=%s\\n\" \"$PATH\"' </dev/null 2>/dev/null | sed -n 's/^NOKTO_PATH=//p' | tail -n 1); PATH=\"${P:-$PATH}\"; exec /bin/sh -c \(Remote.quoted(cmd)) </dev/null 2>&1"
+      let c = "cd -- \(Remote.quoted(f.path)) || exit 1; export CI=1 NO_COLOR=1 FORCE_COLOR=0 IRBIS_OWNER=\(Remote.quoted(owner + ":check")) " + env.sorted { $0.key < $1.key }.map { "\($0.key)=\(Remote.quoted($0.value))" }.joined(separator: " ") + "; P=$(\"${SHELL:-/bin/sh}\" -lc 'printf \"IRBIS_PATH=%s\\n\" \"$PATH\"' </dev/null 2>/dev/null | sed -n 's/^IRBIS_PATH=//p' | tail -n 1); PATH=\"${P:-$PATH}\"; exec /bin/sh -c \(Remote.quoted(cmd)) </dev/null 2>&1"
       do { let r = try Remote.run(f.server, c, timeout: timeout); return Result(code: r.code, output: String(String(decoding: r.out, as: UTF8.self).suffix(300_000)), timedOut: false) } catch { Remote.kill(f.server, owner: owner + ":check"); return Result(code: 124, output: "\(error)", timedOut: true) }
     }
     var e = env; e["CI"] = "1"; e["FORCE_COLOR"] = "0"; e["NO_COLOR"] = "1"; let lock = NSLock(), done = DispatchSemaphore(value: 0); var out = Data(), code: Int32 = 1, late = false

@@ -25,7 +25,7 @@ import WebKit
   }
   /// Where your own pages of one project keep logins and data. Tests keep nothing.
   static func memory(_ project: String) -> WKWebsiteDataStore {
-    #if NOKTO_DRIVER
+    #if IRBIS_DRIVER
     return .nonPersistent()
     #else
     return WKWebsiteDataStore(forIdentifier: id(project))

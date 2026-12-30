@@ -6,7 +6,7 @@ public enum LoginEnv {
   /// Blocks on the first call. Never call it on the main thread.
   public static func get() -> [String: String] {
     lock.lock(); defer { lock.unlock() }; if let saved { return saved }
-    let base = ShellEnv.clean(), mark = "__NOKTO_ENV_\(getpid())__"; var e = base; e["TERM"] = "dumb"
+    let base = ShellEnv.clean(), mark = "__IRBIS_ENV_\(getpid())__"; var e = base; e["TERM"] = "dumb"
     let r = try? Exec.run(base["SHELL"] ?? "/bin/zsh", ["-ilc", "printf %s \(mark); /usr/bin/env -0; printf %s \(mark)"], cwd: base["HOME"] ?? "/", env: e, timeout: 8)
     let parts = String(decoding: r?.out ?? Data(), as: UTF8.self).components(separatedBy: mark); var got: [String: String] = [:]
     if parts.count > 2 { for l in parts[1].split(separator: "\0") { if let i = l.firstIndex(of: "=") { got[String(l[..<i])] = String(l[l.index(after: i)...]) } } }

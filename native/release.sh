@@ -20,11 +20,11 @@ prepare)
   mkdir -p "$BOX" "$OUT"; rm -rf "$BOX.new"; mkdir "$BOX.new"; git -C "$ROOT" archive HEAD native relay tests | tar -x -C "$BOX.new"
   rsync -a --checksum --delete --exclude native/.build --exclude native/build --exclude node_modules "$BOX.new/" "$BOX/"; rm -rf "$BOX.new"
   echo "Building and testing"; "$BOX/native/test.sh" | grep -v ^pass || die "the tests failed"
-  export NOKTO_APP=$BOX/native/build/IrbisDriver.app SPARKLE_BIN=${TOOL%/*}; bad=
+  export IRBIS_APP=$BOX/native/build/IrbisDriver.app SPARKLE_BIN=${TOOL%/*}; bad=
   # The four do not depend on each other.
   for t in noise phone relay update; do node "$ROOT/tests/$t.mjs" "$OUT/shots-$t" > "$OUT/$t.log" 2>&1 & eval "p_$t=$!"; done
   for t in noise phone relay update; do p=p_$t; if wait "${!p}"; then echo "$t: good"; else echo "$t: FAILED, see $OUT/$t.log"; bad=1; fi; done; [ -z "$bad" ] || die "nothing was signed"
-  "$BOX/native/dmg.sh" > "$OUT/dmg.log" 2>&1 || { tail -5 "$OUT/dmg.log"; die "no disk image"; }; tail -1 "$OUT/dmg.log"; cp "$BOX/native/build/Irbis-$V.dmg" "$D"; cp "$D" "$OUT/Irbis.dmg"; cp "$D" "$OUT/Nokto.dmg" # links from before the new name
+  "$BOX/native/dmg.sh" > "$OUT/dmg.log" 2>&1 || { tail -5 "$OUT/dmg.log"; die "no disk image"; }; tail -1 "$OUT/dmg.log"; cp "$BOX/native/build/Irbis-$V.dmg" "$D"; cp "$D" "$OUT/Irbis.dmg"
   # The names of the functions, which the app itself does not have. where.sh reads a crash report with them. They hold folder names of this Mac, so they stay here.
   rm -rf "$OUT/Irbis-$V.dSYM"; cp -R "$BOX/native/build/Irbis.dSYM" "$OUT/Irbis-$V.dSYM"
   echo "Signing. If macOS asks for your Keychain, press Always Allow."; SIG=$("$TOOL" --account nokto "$D")
@@ -37,9 +37,9 @@ X
 publish)
   [ -f "$D" ] && [ -f "$OUT/appcast.xml" ] && [ -d "$OUT/Irbis-$V.dSYM" ] || die "prepare $V first"; grep -q "<title>$V</title>" "$OUT/appcast.xml" || die "the list is for another version"; [ "$(cat "$OUT/commit")" = "$(git rev-parse HEAD)" ] || die "there are new commits, prepare again"
   cat "$OUT/notes.md"; git log --oneline origin/main..HEAD; if [ "${3:-}" != --yes ]; then read -r -p "Push and publish Irbis $V for everyone? Type $V: " a; [ "$a" = "$V" ] || die "nothing was published"; fi
-  git push -q origin main; gh release create "v$V" "$D" "$OUT/Irbis.dmg" "$OUT/Nokto.dmg" "$OUT/appcast.xml" --repo $REPO --target "$(cat "$OUT/commit")" --title "Irbis $V" --notes-file "$OUT/notes.md" --latest
+  git push -q origin main; gh release create "v$V" "$D" "$OUT/Irbis.dmg" "$OUT/appcast.xml" --repo $REPO --target "$(cat "$OUT/commit")" --title "Irbis $V" --notes-file "$OUT/notes.md" --latest
   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; for i in 1 2 3 4 5 6; do curl -sfL -o "$T/appcast.xml" $SITE/latest/download/appcast.xml && cmp -s "$T/appcast.xml" "$OUT/appcast.xml" && break; sleep 5; done
-  curl -sfL -o "$T/a" "$SITE/download/v$V/Irbis-$V.dmg"; curl -sfL -o "$T/b" $SITE/latest/download/Irbis.dmg; curl -sfL -o "$T/c" $SITE/latest/download/Nokto.dmg; for f in a b c; do [ "$(sha "$T/$f")" = "$(sha "$D")" ] || die "the public file is not the one made here"; done; cmp "$T/appcast.xml" "$OUT/appcast.xml" || die "the public list is not the one made here"; echo "Irbis $V is out, and what the public gets is what was made here."
+  curl -sfL -o "$T/a" "$SITE/download/v$V/Irbis-$V.dmg"; curl -sfL -o "$T/b" $SITE/latest/download/Irbis.dmg; for f in a b; do [ "$(sha "$T/$f")" = "$(sha "$D")" ] || die "the public file is not the one made here"; done; cmp "$T/appcast.xml" "$OUT/appcast.xml" || die "the public list is not the one made here"; echo "Irbis $V is out, and what the public gets is what was made here."
   # Homebrew has a list of its own: the same file, by its version and hash.
   git clone -q --depth 1 "https://github.com/$TAP.git" "$T/tap"; C="$T/tap/Casks/irbis.rb"
   sed -i '' -e "s/^  version \".*\"/  version \"$V\"/" -e "s/^  sha256 \".*\"/  sha256 \"$(sha "$D")\"/" "$C"; grep -q "version \"$V\"" "$C" && grep -q "$(sha "$D")" "$C" || die "Homebrew still has the old version"

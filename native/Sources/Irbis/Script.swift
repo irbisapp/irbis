@@ -1,5 +1,5 @@
 // Only in the test build: ./build.sh driver. The app you use has none of this. ReleaseTests checks that.
-#if NOKTO_DRIVER
+#if IRBIS_DRIVER
 import AppKit
 import IrbisCore
 
@@ -10,14 +10,14 @@ private final class Dragged: NSObject, NSDraggingInfo {
   var draggingFormation: NSDraggingFormation = .default, animatesToDestination = false, numberOfValidItemsForDrop = 1; var springLoadingHighlight: NSSpringLoadingHighlight { .none }; func resetSpringLoading() {}
   func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for v: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using b: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
 }
-/// Drives the real window with real key and mouse events, for tests. One JSON array per line, results go to NOKTO_OUT.
+/// Drives the real window with real key and mouse events, for tests. One JSON array per line, results go to IRBIS_OUT.
 @MainActor final class Script {
   private var steps: [[Any]], app: App, out: FileHandle?
   private let awake = film ? ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "film") : nil
-  init(_ file: String, _ app: App) { self.app = app; steps = (try? String(contentsOfFile: file, encoding: .utf8))?.split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] } ?? []; if let o = ProcessInfo.processInfo.environment["NOKTO_OUT"] { FileManager.default.createFile(atPath: o, contents: nil); out = FileHandle(forWritingAtPath: o) }
+  init(_ file: String, _ app: App) { self.app = app; steps = (try? String(contentsOfFile: file, encoding: .utf8))?.split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] } ?? []; if let o = ProcessInfo.processInfo.environment["IRBIS_OUT"] { FileManager.default.createFile(atPath: o, contents: nil); out = FileHandle(forWritingAtPath: o) }
     // The window of a test stands among yours. A real click on it is no part of the test: it is left out and noted. Those of a script have the number 0.
     NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp]) { e in
-      guard e.eventNumber != 0, let o = ProcessInfo.processInfo.environment["NOKTO_OUT"] else { return e }; let f = o + ".stray"; try? (((try? String(contentsOfFile: f, encoding: .utf8)) ?? "") + "\(e.type.rawValue) at \(Int(e.locationInWindow.x)) \(Int(e.locationInWindow.y))\n").write(toFile: f, atomically: true, encoding: .utf8); return nil } }
+      guard e.eventNumber != 0, let o = ProcessInfo.processInfo.environment["IRBIS_OUT"] else { return e }; let f = o + ".stray"; try? (((try? String(contentsOfFile: f, encoding: .utf8)) ?? "") + "\(e.type.rawValue) at \(Int(e.locationInWindow.x)) \(Int(e.locationInWindow.y))\n").write(toFile: f, atomically: true, encoding: .utf8); return nil } }
   private var heard = 0
   private var reel: Film?
   private var v: TermView { app.view }
@@ -26,7 +26,7 @@ private final class Dragged: NSObject, NSDraggingInfo {
 
   // ---- for films: a pointer that glides, and typing at the pace of a person ----
 
-  private static let film = ProcessInfo.processInfo.environment["NOKTO_FILM"] != nil
+  private static let film = ProcessInfo.processInfo.environment["IRBIS_FILM"] != nil
   private var hold = 0.0, spot = NSPoint(x: 720, y: 300), glide: Timer?
   private lazy var arrow: CALayer = { let l = CALayer(), c = NSCursor.arrow, i = c.image; l.contents = i.layerContents(forContentsScale: 2); l.contentsScale = 2; l.bounds = CGRect(origin: .zero, size: i.size); l.anchorPoint = CGPoint(x: c.hotSpot.x / i.size.width, y: c.hotSpot.y / i.size.height); l.zPosition = 10_000; app.shell.layer?.addSublayer(l); return l }()
   /// macOS puts a badge over the window buttons while a window is filmed. In a film they look the way they always do.
@@ -147,8 +147,8 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "page-size": app.shell.browser?.resize(n[0] < 0 ? nil : Int(n[0])); after(300)
     case "console": app.shell.browser?.toggleConsole(); after(200)
     // For the test that drives a real Chromium: hands over the code, then waits for what it sends.
-    case "chrome-code": let c = app.shell.link.code ?? "none"; try? c.write(toFile: (ProcessInfo.processInfo.environment["NOKTO_CHROME"] ?? "") + "/../code", atomically: true, encoding: .utf8); after(0)
-    case "chrome": let end = Date().addingTimeInterval(25); func look() { if str == "paired" ? self.app.shell.link.paired : self.app.shell.point?.labels.contains(where: { $0.contains(str) }) == true { self.after(150) } else if Date() > end { self.say(["failed": "Chrome never came: \(str)", "text": (try? String(contentsOfFile: (ProcessInfo.processInfo.environment["NOKTO_CHROME"] ?? "") + "/../chrome.log", encoding: .utf8)) ?? ""]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
+    case "chrome-code": let c = app.shell.link.code ?? "none"; try? c.write(toFile: (ProcessInfo.processInfo.environment["IRBIS_CHROME"] ?? "") + "/../code", atomically: true, encoding: .utf8); after(0)
+    case "chrome": let end = Date().addingTimeInterval(25); func look() { if str == "paired" ? self.app.shell.link.paired : self.app.shell.point?.labels.contains(where: { $0.contains(str) }) == true { self.after(150) } else if Date() > end { self.say(["failed": "Chrome never came: \(str)", "text": (try? String(contentsOfFile: (ProcessInfo.processInfo.environment["IRBIS_CHROME"] ?? "") + "/../chrome.log", encoding: .utf8)) ?? ""]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
     case "asks": let end = Date().addingTimeInterval(25); func look() { if self.app.shell.details.c?.ask?.command.contains(str) == true { self.after(150) } else if Date() > end { self.say(["failed": "not asked: \(str)", "text": self.app.shell.details.c?.ask?.command ?? "nothing"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { look() } } }; look()
     case "offered": let t0 = Date(); func look() { if self.app.shell.offer != nil { self.say(["offered_ms": Date().timeIntervalSince(t0) * 1000]); self.after(0) } else if Date().timeIntervalSince(t0) > 10 { self.say(["failed": "no offer"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { look() } } }; look()
     case "weigh": // WebKit's helpers are no children of Irbis. The ones it uses are told by the page itself, and remembered.
@@ -253,7 +253,7 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "away": app.base.away = n[0] > 0; after(0)
     case "usage": let sh = app.shell!; say(["panel": sh.panel?.text ?? "", "meter": sh.bar.meter.words, "logos": sh.bar.meter.ids, "chosen": sh.panel?.chosen ?? "", "told": sh.base.told.map { [$0.kind.rawValue, $0.title, $0.body] }, "saver": sh.store.settings.saver, "budget": sh.store.settings.budget, "muted": sh.store.settings.muted, "ask": sh.details.c?.ask?.kind.rawValue ?? ""]); after(0)
     case "listen": // Goes on with lines that are added to the file later.
-      let f = ProcessInfo.processInfo.environment["NOKTO_SCRIPT"] ?? "", had = heard > 0 ? heard : Int(n.first ?? 0); func look() { let l = ((try? String(contentsOfFile: f, encoding: .utf8)) ?? "").components(separatedBy: "\n").dropLast(); if l.count > had { let new = l[had...].compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] }; heard = l.count; steps.append(contentsOf: new + [["listen"]]); after(0) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look) } }; look()
+      let f = ProcessInfo.processInfo.environment["IRBIS_SCRIPT"] ?? "", had = heard > 0 ? heard : Int(n.first ?? 0); func look() { let l = ((try? String(contentsOfFile: f, encoding: .utf8)) ?? "").components(separatedBy: "\n").dropLast(); if l.count > had { let new = l[had...].compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] }; heard = l.count; steps.append(contentsOf: new + [["listen"]]); after(0) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look) } }; look()
     case "phone-link": let end = Date().addingTimeInterval(20); func look() { let p = app.shell.phone; if p.phase == .on, p.pairing == nil { p.newCode() }; if let l = p.pairAddress { say(["link": l]); after(0) } else if Date() > end { say(["failed": "no link, \(p.phase)"]); app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
     case "phone-sleep": app.shell.phone.sleeps(); after(0)
     case "phone-wake": app.shell.phone.wakes(); after(0)

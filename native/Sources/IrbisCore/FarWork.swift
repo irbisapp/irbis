@@ -30,7 +30,7 @@ extension Remote {
   }
   /// Git there the way you would use it: your settings, hooks, name and key on that server. Nothing may ask, because there is nobody to answer.
   static func yours(_ n: String, _ dir: String, _ args: [String], input: Data, limit: TimeInterval) throws -> Exec {
-    try run(n, "cd -- \(quoted(dir)) || exit 128\nunset LC_ALL; export LC_MESSAGES=C GIT_EDITOR=true; unset GIT_OPTIONAL_LOCKS\nP=$(\"${SHELL:-/bin/sh}\" -lc 'printf \"NOKTO_PATH=%s\\n\" \"$PATH\"' </dev/null 2>/dev/null | sed -n 's/^NOKTO_PATH=//p' | tail -n 1); PATH=\"${P:-$PATH}\"\n[ -n \"$GIT_SSH_COMMAND$GIT_SSH$(git config core.sshCommand)\" ] || export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'\nexec git " + args.map { quoted(plain($0)) }.joined(separator: " "), input: input, timeout: limit)
+    try run(n, "cd -- \(quoted(dir)) || exit 128\nunset LC_ALL; export LC_MESSAGES=C GIT_EDITOR=true; unset GIT_OPTIONAL_LOCKS\nP=$(\"${SHELL:-/bin/sh}\" -lc 'printf \"IRBIS_PATH=%s\\n\" \"$PATH\"' </dev/null 2>/dev/null | sed -n 's/^IRBIS_PATH=//p' | tail -n 1); PATH=\"${P:-$PATH}\"\n[ -n \"$GIT_SSH_COMMAND$GIT_SSH$(git config core.sshCommand)\" ] || export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'\nexec git " + args.map { quoted(plain($0)) }.joined(separator: " "), input: input, timeout: limit)
   }
   /// Where a folder or a file there really is, or nil. What does not exist yet counts by the folder it would be in.
   static func real(_ n: String, _ p: String) throws -> String? {
@@ -87,7 +87,7 @@ extension Remote {
   // ---- programs ----
 
   static func kill(_ n: String, owner: String) {
-    let k = "l() { if [ -r /proc/self/environ ]; then for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ 2>/dev/null | grep -q '^NOKTO_OWNER='\(quoted(owner)) && echo ${p#/proc/}; done; else ps -xEww -o pid=,command= 2>/dev/null | grep ' NOKTO_OWNER='\(quoted(owner)) | grep -v grep | sed 's/^ *//;s/ .*//'; fi; }"
+    let k = "l() { if [ -r /proc/self/environ ]; then for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ 2>/dev/null | grep -qE '^(IRBIS|NOKTO)_OWNER='\(quoted(owner)) && echo ${p#/proc/}; done; else ps -xEww -o pid=,command= 2>/dev/null | grep -E ' (IRBIS|NOKTO)_OWNER='\(quoted(owner)) | grep -v grep | sed 's/^ *//;s/ .*//'; fi; }"
     _ = try? run(n, k + "\np=$(l); [ -n \"$p\" ] && kill $p 2>/dev/null; i=0; while [ -n \"$(l)\" ] && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); [ $i -ge 2 ] && kill -9 $(l) 2>/dev/null; done; true", timeout: 25)
   }
   /// What starts there: your own way to find programs, the folder, and only the variables Irbis means to set. The script removes itself.
@@ -95,10 +95,10 @@ extension Remote {
     guard let s = LoginEnv.which("ssh"), fine(n) else { throw Problem("ssh was not found.") }; guard open(n) else { throw gone(n) }
     let name = "run-" + UUID().uuidString.lowercased(), script = """
     rm -f -- "$0"; cd -- \(quoted(plain(cwd))) || exit 1
-    P=$("${SHELL:-/bin/sh}" -lc 'printf "NOKTO_PATH=%s\\n" "$PATH"' </dev/null 2>/dev/null | sed -n 's/^NOKTO_PATH=//p' | tail -n 1)
+    P=$("${SHELL:-/bin/sh}" -lc 'printf "IRBIS_PATH=%s\\n" "$PATH"' </dev/null 2>/dev/null | sed -n 's/^IRBIS_PATH=//p' | tail -n 1)
     PATH="${P:-$PATH}:$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:$HOME/.bun/bin:/usr/local/bin:/opt/homebrew/bin"
     for d in "$HOME"/.nvm/versions/node/*/bin; do [ -x "$d/\((words[0] as NSString).lastPathComponent)" ] && PATH="$d:$PATH"; done
-    export PATH NOKTO_OWNER=\(quoted(owner))
+    export PATH IRBIS_OWNER=\(quoted(owner))
     \(env.sorted { $0.key < $1.key }.map { "export \($0.key)=\(quoted($0.value))" }.joined(separator: "\n"))
     command -v \(quoted(words[0])) >/dev/null 2>&1 || { echo "Irbis: not installed" >&2; exit 127; }
     \(newer.map { "v=$(\(quoted(words[0])) --version 2>/dev/null | grep -oE '[0-9]+[.][0-9]+' | head -n 1); [ \"${v%%.*}\" -ge \($0) ] 2>/dev/null || { echo \"Irbis: too old\" >&2; exit 126; }" } ?? "")

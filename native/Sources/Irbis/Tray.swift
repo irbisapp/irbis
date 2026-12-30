@@ -7,8 +7,10 @@ import IrbisCore
   init(_ b: Base) { base = b; super.init(); menu.delegate = self; menu.autoenablesItems = false }
   /// The leopard of the app icon, in the ink of the menu bar.
   private static let mark: NSImage? = { let i = Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("brand/mark.svg")) }; i?.size = NSSize(width: 21, height: 17); i?.isTemplate = true; return i }()
-  #if NOKTO_DRIVER
-  private static let shown = ProcessInfo.processInfo.environment["NOKTO_TRAY"] != nil
+  /// The mark stays where you put it when it still had its earlier name.
+  private static func place() { let d = UserDefaults.standard, k = "NSStatusItem Preferred Position "; if d.object(forKey: k + "Irbis") == nil, let v = d.object(forKey: k + "Nokto") { d.set(v, forKey: k + "Irbis") } }
+  #if IRBIS_DRIVER
+  private static let shown = ProcessInfo.processInfo.environment["IRBIS_TRAY"] != nil
   var real: [String: Any] { ["there": item != nil, "visible": item?.isVisible ?? false, "title": item?.button?.title ?? "", "says": item?.button?.accessibilityLabel() ?? "", "wide": Double(item?.button?.frame.width ?? 0), "image": item?.button?.image != nil] }
   #else
   private static let shown = false
@@ -16,7 +18,7 @@ import IrbisCore
   /// Shows or takes away the icon, and counts again. Tests build the menu without putting anything in your real menu bar.
   func tick() {
     guard base.store.settings.tray, !base.always || Self.shown else { if let i = item { NSStatusBar.system.removeStatusItem(i); item = nil }; return }
-    if item == nil { let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); i.button?.image = Self.mark; i.button?.imagePosition = .imageLeading; i.menu = menu; i.autosaveName = "Nokto"; item = i }
+    if item == nil { let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); i.button?.image = Self.mark; i.button?.imagePosition = .imageLeading; i.menu = menu; Self.place(); i.autosaveName = "Irbis"; item = i }
     let n = calls, t = n > 0 ? " \(n)" : ""; if let b = item?.button, b.title != t || b.toolTip == nil { b.title = t; b.toolTip = n > 0 ? "\(n) \(n == 1 ? "needs" : "need") you" : "Irbis"; b.setAccessibilityLabel("Irbis" + (n > 0 ? ", \(n) \(n == 1 ? "needs" : "need") you" : "")) }
   }
   var calls: Int { base.manager.every.filter { $0.state == .needsMe }.count + base.shells.reduce(0) { $0 + $1.desk.wishes.count } }
@@ -66,7 +68,7 @@ import IrbisCore
     if let r = risk { add(m, Self.short(r, 90), icon: T.dot(T.orange)) }; m.addItem(.separator())
     if fits { add(m, "Allow Once") { done(true) }; add(m, "Deny") { done(false) } } else { add(m, "Too long to decide here") }; add(m, "Show in Irbis") { show() }; return m
   }
-  #if NOKTO_DRIVER
+  #if IRBIS_DRIVER
   /// What the menu would show, line by line, and a way to choose from it.
   func lines() -> [String] { menuNeedsUpdate(menu); func l(_ m: NSMenu, _ d: String) -> [String] { m.items.flatMap { i -> [String] in if i.isSeparatorItem { return [] }; var n = ""; if #available(macOS 14.4, *) { n = i.subtitle ?? "" }; return [d + i.title + (n.isEmpty ? "" : " | " + n)] + (i.submenu.map { l($0, d + "  ") } ?? []) } }; return l(menu, "") }
   func choose(_ path: [String]) -> Bool { menuNeedsUpdate(menu); var m = menu; for (n, p) in path.enumerated() { guard let i = m.items.first(where: { $0.title.hasPrefix(p) }) else { return false }; if n == path.count - 1 { guard i.isEnabled else { return false }; run(i); return true }; guard let s = i.submenu else { return false }; m = s }; return false }

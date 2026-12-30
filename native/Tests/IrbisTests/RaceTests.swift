@@ -7,7 +7,7 @@ import XCTest
   private func open(_ plan: String, _ more: [String: String] = [:]) throws {
     fake = try tempFolder(["plan.json": plan].merging(more) { $1 }); home = try tempFolder([".zshrc": ""]); dir = try tempFolder(["app.js": "const user = undefined\nconsole.log(user.name)\n", "notes.txt": "hello\n"])
     let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path, node = try XCTUnwrap(["/opt/homebrew/bin/node", "/usr/local/bin/node"].first { Disk.has($0) } ?? LoginEnv.which("node"))
-    for (k, v) in ["NOKTO_FAKE_AGENT": repo + "/tests/fake-agent.mjs", "NOKTO_FAKE_NODE": node, "NOKTO_FAKE_DIR": fake, "HOME": home, "SHELL": "/bin/zsh", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"] { setenv(k, v, 1) }
+    for (k, v) in ["IRBIS_FAKE_AGENT": repo + "/tests/fake-agent.mjs", "IRBIS_FAKE_NODE": node, "IRBIS_FAKE_DIR": fake, "HOME": home, "SHELL": "/bin/zsh", "PATH": (node as NSString).deletingLastPathComponent + ":/usr/bin:/bin"] { setenv(k, v, 1) }
     for a in [["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]] { try Git.text(dir, a) }; m = Manager(Store(home + "/data"))
   }
   private func until(_ what: String, _ f: () -> Bool, line: UInt = #line) async throws { let end = Date().addingTimeInterval(25); while Date() < end { if f() { return }; try await Task.sleep(nanoseconds: 20_000_000) }; XCTFail("never: \(what). \(m.every.map { "\($0.model.name) \($0.state) \($0.failure?.message ?? "")" })", line: line); throw Problem("late") }

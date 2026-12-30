@@ -6,7 +6,7 @@ let c; try {
   const code = await until('code', () => fs.existsSync(home + '/code') && fs.readFileSync(home + '/code', 'utf8')), from = home + '/data/chrome/Irbis for Chrome', ext = home + '/ext'; fs.cpSync(from, ext, { recursive: true });
   // A script cannot press the toolbar button, which is what gives the page to the extension. This copy may read pages without it; the real one may not.
   const m = JSON.parse(fs.readFileSync(ext + '/manifest.json')); m.host_permissions = ['<all_urls>']; fs.writeFileSync(ext + '/manifest.json', JSON.stringify(m));
-  c = await chromium.launchPersistentContext(home + '/chrome-data', { channel: 'chromium', headless: true, viewport: null, args: ['--window-size=1200,900', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`], env: { ...process.env, NOKTO_DATA: home + '/data', NOKTO_SCRIPT: 'none' } });
+  c = await chromium.launchPersistentContext(home + '/chrome-data', { channel: 'chromium', headless: true, viewport: null, args: ['--window-size=1200,900', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`], env: { ...process.env, IRBIS_DATA: home + '/data', IRBIS_SCRIPT: 'none' } });
   const w = c.serviceWorkers()[0] || await c.waitForEvent('serviceworker'); out.id = new URL(w.url()).host; log('worker');
   const go = p => w.evaluate(async u => { const t = (await chrome.tabs.query({})).find(t => t.url === u); await start(t); return (await chrome.storage.session.get('why')).why }, p.url()), popup = async () => { const p = await c.newPage(); await p.setViewportSize({ width: 300, height: 220 }); await p.goto(`chrome-extension://${out.id}/popup.html`); return p };
   const page = await c.newPage(); await page.goto(`http://localhost:${port}/`); out.before = await go(page);

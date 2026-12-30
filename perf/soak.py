@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One busy terminal and four fake agents for MINUTES, memory every 10 seconds.
 
-  perf/soak.py NOKTO_DRIVER_COPY MINUTES OUT.csv
+  perf/soak.py IRBIS_DRIVER_COPY MINUTES OUT.csv
 """
 import json, os, shutil, statistics, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import measure as m
@@ -14,7 +14,7 @@ try:
   open(home + '/busy.sh', 'w').write("i=0; while :; do i=$((i+1)); for c in 1 2 3 4 5 6; do printf '\\033[3%dm%8d\\033[0m src/part%d.ts: the quick brown fox jumps over \\033[1mthe lazy dog\\033[0m\\n' $c $i $c; done; sleep 0.02; done\n")
   one = lambda i: ([['press', 'Files']] if i else []) + [['cmd', 'k'], ['file-row', f'file{i}.js'], ['type', f'Job {i}'], ['key', 'return'], ['wait', 300]]
   steps = [['until', '% ?$'], ['size', 1412, 850], ['wait', 4000]] + sum((one(i) for i in range(4)), []) + [['type', f'sh {home}/busy.sh'], ['key', 'return'], ['wait', int(mins * 60000)], ['state'], ['ctrl', 'c'], ['wait', 20000], ['state'], ['quit']]
-  open(home + '/steps', 'w').write('\n'.join(map(json.dumps, steps))); env = {**m.clean_env(home, 'irbis-native'), 'PATH': os.path.dirname(node) + ':/usr/bin:/bin', 'NOKTO_SCRIPT': home + '/steps', 'NOKTO_OUT': home + '/out', 'NOKTO_FAKE_AGENT': m.ROOT + '/tests/fake-agent.mjs', 'NOKTO_FAKE_NODE': node, 'NOKTO_FAKE_DIR': home + '/fake'}
+  open(home + '/steps', 'w').write('\n'.join(map(json.dumps, steps))); env = {**m.clean_env(home, 'irbis-native'), 'PATH': os.path.dirname(node) + ':/usr/bin:/bin', 'IRBIS_SCRIPT': home + '/steps', 'IRBIS_OUT': home + '/out', 'IRBIS_FAKE_AGENT': m.ROOT + '/tests/fake-agent.mjs', 'IRBIS_FAKE_NODE': node, 'IRBIS_FAKE_DIR': home + '/fake'}
   p = subprocess.Popen([m.exe(b)], env=env, cwd=home, stdout=subprocess.DEVNULL); t0 = time.time(); rows = []; f = open(out, 'w'); f.write('seconds,app_mb,inside_mb,cpu_s,agents\n')
   while p.poll() is None and time.time() - t0 < mins * 60 + 120:
     app, other = m.split(p.pid, b)

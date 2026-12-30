@@ -35,7 +35,7 @@ import XCTest
   /// The socket: right key, wrong key, and gone when Irbis stops.
   func testHub() async throws {
     let h = try XCTUnwrap(Hub { q in .init(q.key == "good", q.args.joined(separator: "|")) }); let mode = (try FileManager.default.attributesOfItem(atPath: h.path))[.posixPermissions] as? Int; XCTAssertEqual(mode, 0o600); XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: (h.path as NSString).deletingLastPathComponent))[.posixPermissions] as? Int, 0o700)
-    setenv("NOKTO_BROWSER", h.path, 1); setenv("NOKTO_BROWSER_KEY", "good", 1); let a = await Task.detached { Hub.client(["open", "/"]) }.value; XCTAssertEqual(a, 0); setenv("NOKTO_BROWSER_KEY", "bad", 1); let b = await Task.detached { Hub.client(["open", "/"]) }.value; XCTAssertEqual(b, 1)
+    setenv("IRBIS_BROWSER", h.path, 1); setenv("IRBIS_BROWSER_KEY", "good", 1); let a = await Task.detached { Hub.client(["open", "/"]) }.value; XCTAssertEqual(a, 0); setenv("IRBIS_BROWSER_KEY", "bad", 1); let b = await Task.detached { Hub.client(["open", "/"]) }.value; XCTAssertEqual(b, 1)
     h.stop(); XCTAssertFalse(FileManager.default.fileExists(atPath: h.path)); let c = await Task.detached { Hub.client(["open"]) }.value; XCTAssertEqual(c, 2); XCTAssertTrue(Hub.unreachable(EPERM).contains("sandbox")); XCTAssertEqual(Hub.unreachable(ECONNREFUSED), "Irbis is not answering.")
   }
   /// What came from a page is marked as data in the prompt, and secrets in it are hidden.

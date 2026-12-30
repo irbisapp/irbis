@@ -1,10 +1,10 @@
-ZDOTDIR="$NOKTO_USER_ZDOTDIR"
+ZDOTDIR="$IRBIS_USER_ZDOTDIR"
 # /etc/zshrc already picked a history file from Irbis's folder. Put it back where yours lives.
-[[ "$HISTFILE" == "$NOKTO_SHELL_DIR"/* ]] && HISTFILE="$ZDOTDIR/.zsh_history"
+[[ "$HISTFILE" == "$IRBIS_SHELL_DIR"/* ]] && HISTFILE="$ZDOTDIR/.zsh_history"
 [[ -r "$ZDOTDIR/.zshrc" ]] && source "$ZDOTDIR/.zshrc"
 
 # The irbis command, after your own programs.
-[[ -n "$NOKTO_BIN" && ":$PATH:" != *":$NOKTO_BIN:"* ]] && PATH="$PATH:$NOKTO_BIN"
+[[ -n "$IRBIS_BIN" && ":$PATH:" != *":$IRBIS_BIN:"* ]] && PATH="$PATH:$IRBIS_BIN"
 if [[ -o interactive ]]; then
   autoload -Uz add-zsh-hook
   __irbis_enc() { local s="$1"; s="${s//\\/\\\\}"; s="${s//$'\n'/\\x0a}"; s="${s//;/\\x3b}"; s="${s//[[:cntrl:]]/ }"; print -rn -- "$s" }
@@ -20,5 +20,5 @@ if [[ -o interactive ]]; then
   precmd_functions=(__irbis_precmd $precmd_functions)
 fi
 # Non-login shells never reach .zlogin, so hand ZDOTDIR back here.
-[[ -o login ]] && ZDOTDIR="$NOKTO_SHELL_DIR"
+[[ -o login ]] && ZDOTDIR="$IRBIS_SHELL_DIR"
 true

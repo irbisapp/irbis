@@ -15,5 +15,6 @@ final class RenameTests: GitCase {
     let h = try tempFolder(["chrome/Nokto for Chrome/worker.js": "old"]); defer { try? FileManager.default.removeItem(atPath: h) }
     XCTAssertEqual(Link(home: h, chrome: nil, program: "", source: "").extensionFolder, h + "/chrome/Nokto for Chrome"); XCTAssertEqual(Link(home: h + "/new", chrome: nil, program: "", source: "").extensionFolder, h + "/new/chrome/Irbis for Chrome")
   }
-  func testTheOldCommandIsStillThere() throws { let bin = (#filePath as NSString).deletingLastPathComponent + "/../../Resources/bin/"; XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: bin + "nokto"), "irbis"); XCTAssertTrue(FileManager.default.isExecutableFile(atPath: bin + "irbis")) }
+  /// The command has one name. Terminals that were open during the update still carry the earlier variables, and it understands them.
+  func testTheCommandHasOneName() throws { let bin = (#filePath as NSString).deletingLastPathComponent + "/../../Resources/bin/"; XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: bin), ["irbis"]); XCTAssertTrue(FileManager.default.isExecutableFile(atPath: bin + "irbis")); XCTAssertTrue(try String(contentsOfFile: bin + "irbis", encoding: .utf8).contains("$IRBIS_TERMINAL$NOKTO_TERMINAL")) }
 }

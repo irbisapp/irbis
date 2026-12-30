@@ -10,6 +10,6 @@ $E/bin/dmgbuild -s Brand/dmg.py -D app=build/Irbis.app -D background="$T/backgro
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$M" "$D"
 codesign --verify --deep --strict "$M/Irbis.app"; otool -L "$M/Irbis.app/Contents/MacOS/Irbis" | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/|@rpath/Sparkle\.framework/)' && { echo "error: the app needs a library that is only on this Mac"; exit 1; }
 # Copied out and started with nothing but a home folder, the way another Mac would.
-cp -R "$M/Irbis.app" "$T/Irbis.app"; env -i HOME="$T/home" USER="$USER" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin NOKTO_DATA="$T/data" NOKTO_PROJECT="$T/home" "$T/Irbis.app/Contents/MacOS/Irbis" > "$T/log" 2>&1 & P=$!
+cp -R "$M/Irbis.app" "$T/Irbis.app"; env -i HOME="$T/home" USER="$USER" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin IRBIS_DATA="$T/data" IRBIS_PROJECT="$T/home" "$T/Irbis.app/Contents/MacOS/Irbis" > "$T/log" 2>&1 & P=$!
 sleep 4; kill -0 $P 2>/dev/null || { cat "$T/log"; echo "error: the app from the disk image did not stay open"; exit 1; }; pgrep -P $P > /dev/null || { kill $P; echo "error: it started no shell"; exit 1; }; kill $P; wait $P 2>/dev/null || true
 echo "$D $(du -h "$D" | cut -f1), starts on its own"

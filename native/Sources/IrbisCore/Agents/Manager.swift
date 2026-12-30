@@ -180,8 +180,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   /// Commands and servers run in the copy of an agent that lives inside the fence stay inside it too. It could have written them.
   func fence(_ a: Agent) -> String? { Tools.find(a.card.model.tool)?.needsCopy != false ? a.own.worktree : nil }
   func environment(_ a: Agent) async throws -> [String: String] {
-    if a.own.project.hasPrefix("ssh://") { return Policy.noPush.merging(["GIT_TERMINAL_PROMPT": "0", "NOKTO_WORKTREE": Remote.plain(a.own.worktree)]) { $1 } }
-    let own = a.own, port = a.card.port, bin = bin, key = a.web.key, at = browser(a) ? hub?.path : nil; return try await background { var e = Checks.environment(LoginEnv.get(), project: own.project); e.merge(Policy.noPush) { $1 }; e["GIT_TERMINAL_PROMPT"] = "0"; e["NOKTO_WORKTREE"] = own.worktree; if let port { e["PORT"] = String(port) }; if let at, let bin { e["PATH"] = bin + ":" + (e["PATH"] ?? "/usr/bin:/bin"); e["NOKTO_BROWSER"] = at; e["NOKTO_BROWSER_KEY"] = key }; return e }
+    if a.own.project.hasPrefix("ssh://") { return Policy.noPush.merging(["GIT_TERMINAL_PROMPT": "0", "IRBIS_WORKTREE": Remote.plain(a.own.worktree)]) { $1 } }
+    let own = a.own, port = a.card.port, bin = bin, key = a.web.key, at = browser(a) ? hub?.path : nil; return try await background { var e = Checks.environment(LoginEnv.get(), project: own.project); e.merge(Policy.noPush) { $1 }; e["GIT_TERMINAL_PROMPT"] = "0"; e["IRBIS_WORKTREE"] = own.worktree; if let port { e["PORT"] = String(port) }; if let at, let bin { e["PATH"] = bin + ":" + (e["PATH"] ?? "/usr/bin:/bin"); e["IRBIS_BROWSER"] = at; e["IRBIS_BROWSER_KEY"] = key }; return e }
   }
   /// True when this agent can use `irbis browser`.
   private func browser(_ a: Agent) -> Bool { guard Remote.server(a.own.project) == nil, makePage != nil, bin != nil, a.card.kind != .explain, a.own.base != nil, Tools.find(a.card.model.tool)?.browser != false else { return false }; if hub == nil { hub = Hub { [weak self] q in await self?.answer(q) ?? .init(false, "Irbis is closing.") } }; return hub != nil }

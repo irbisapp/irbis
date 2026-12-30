@@ -106,7 +106,7 @@ public final class Session {
   /// Starts the program that holds the connection. `folder` is one on the server.
   public func start(link: String, server: String, id: String, folder: String?, env: [String: String]) throws {
     let k = (0..<4).map { _ in String(UInt32.random(in: 0...UInt32.max), radix: 36) }.joined(); locked { away = Far() }; pass = ["NOKTO_LINK_KEY": k]
-    try start(shell: link, words: ["nokto-keep", "link", server, id] + (folder.map { [$0] } ?? []), cwd: NSHomeDirectory(), env: env.merging(pass) { $1 })
+    try start(shell: link, words: ["irbis-keep", "link", server, id] + (folder.map { [$0] } ?? []), cwd: NSHomeDirectory(), env: env.merging(pass) { $1 })
   }
   /// Lets go of a terminal on a server. With `end` it is closed there too, otherwise it goes on.
   public func leave(end: Bool) { pty?.signal(end ? SIGUSR1 : SIGTERM) }

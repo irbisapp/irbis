@@ -9,7 +9,7 @@ public struct Guide {
   static let text = """
   ---
   name: irbis
-  description: Open terminal tabs, splits and projects in the Irbis app with the irbis command. Use it when the environment variable NOKTO_TERMINAL is set and the user wants something in its own tab, such as a dev server, a test watcher, a second agent or another project.
+  description: Open terminal tabs, splits and projects in the Irbis app with the irbis command. Use it when the environment variable IRBIS_TERMINAL is set and the user wants something in its own tab, such as a dev server, a test watcher, a second agent or another project.
   ---
   \(mark)
 

@@ -4,10 +4,10 @@
 # Uses Xcode without changing your xcode-select setting.
 set -e; cd "$(dirname "$0")"; [ -d /Applications/Xcode.app ] && export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 N=Irbis; I=dev.rithik.nokto.native; set -- "$1"; F=""
-if [ "$1" = driver ]; then N=IrbisDriver; I=dev.rithik.nokto.driver; F="--scratch-path .build/driver -Xswiftc -DNOKTO_DRIVER"; fi
+if [ "$1" = driver ]; then N=IrbisDriver; I=dev.rithik.nokto.driver; F="--scratch-path .build/driver -Xswiftc -DIRBIS_DRIVER"; fi
 O=build/$N.app; rm -rf "$O"
 swift build -c release --arch arm64 $F; B="$(swift build -c release --arch arm64 $F --show-bin-path)"; A=$O/Contents
-mkdir -p "$A/MacOS" "$A/Resources"; cp "$B/Irbis" "$A/MacOS/Irbis"; rm -rf "build/$N.dSYM"; cp -R "$B/Irbis.dSYM" "build/$N.dSYM"; strip -x "$A/MacOS/Irbis"; cp "$B/nokto-keep" "$A/MacOS/nokto-keep"; strip "$A/MacOS/nokto-keep"; codesign --force -s - "$A/MacOS/nokto-keep" 2> /dev/null; cp -R Resources/. "$A/Resources/"; cp Resources/web/tools.js "$A/Resources/chrome/tools.js"
+mkdir -p "$A/MacOS" "$A/Resources"; cp "$B/Irbis" "$A/MacOS/Irbis"; rm -rf "build/$N.dSYM"; cp -R "$B/Irbis.dSYM" "build/$N.dSYM"; strip -x "$A/MacOS/Irbis"; cp "$B/irbis-keep" "$A/MacOS/irbis-keep"; strip "$A/MacOS/irbis-keep"; codesign --force -s - "$A/MacOS/irbis-keep" 2> /dev/null; cp -R Resources/. "$A/Resources/"; cp Resources/web/tools.js "$A/Resources/chrome/tools.js"
 # Sparkle, without what only sandboxed apps and Intel Macs need. Everything inside is signed first, the app last.
 W="$A/Frameworks/Sparkle.framework"; mkdir -p "$A/Frameworks"; ditto "$B/Sparkle.framework" "$W"; (cd "$W" && rm -rf XPCServices Headers PrivateHeaders Modules Versions/B/XPCServices Versions/B/Headers Versions/B/PrivateHeaders Versions/B/Modules
 for x in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do lipo "Versions/B/$x" -thin arm64 -output x.thin && cat x.thin > "Versions/B/$x"; rm -f x.thin; done)

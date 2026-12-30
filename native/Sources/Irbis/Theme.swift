@@ -17,8 +17,8 @@ enum T {
   static func mono(_ s: CGFloat = 12) -> NSFont { NSFont(name: "GeistMono-Regular", size: s) ?? .monospacedSystemFont(ofSize: s, weight: .regular) }
   static let fast = 0.14, launch = 0.23, ease = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
   static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-  #if NOKTO_DRIVER
-  static var opaque: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || ProcessInfo.processInfo.environment["NOKTO_OPAQUE"] != nil }
+  #if IRBIS_DRIVER
+  static var opaque: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || ProcessInfo.processInfo.environment["IRBIS_OPAQUE"] != nil }
   #else
   static var opaque: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
   #endif

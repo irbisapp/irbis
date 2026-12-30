@@ -6,7 +6,7 @@ extension AppTests {
   /// A home that stays between two starts, and how to start Irbis in it.
   private func place() -> (String, (String, [[Any]]) throws -> [[String: Any]]) {
     let h = NSTemporaryDirectory() + "irbis-stay-" + UUID().uuidString; for d in ["/data", "/shop"] { try? FileManager.default.createDirectory(atPath: h + d, withIntermediateDirectories: true) }; try? "PROMPT='%% '\n".write(toFile: h + "/.zshrc", atomically: true, encoding: .utf8); addTeardownBlock { try? FileManager.default.removeItem(atPath: h) }
-    return (h, { p, s in try self.run(s, env: ["HOME": h, "NOKTO_DATA": h + "/data", "NOKTO_PROJECT": p]) })
+    return (h, { p, s in try self.run(s, env: ["HOME": h, "IRBIS_DATA": h + "/data", "IRBIS_PROJECT": p]) })
   }
   private static let count = "i=0; while [ $i -lt 400 ]; do i=$((i+1)); echo tick $i; sleep 0.1; done"
   private func last(_ o: [String: Any]) -> Int { let t = o["text"] as? String ?? ""; return t.components(separatedBy: "\n").compactMap { $0.hasPrefix("tick ") ? Int($0.dropFirst(5)) : nil }.max() ?? 0 }

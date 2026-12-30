@@ -42,7 +42,7 @@ def exe(b): return f"{b}/Contents/MacOS/{plistlib.load(open(b + '/Contents/Info.
 def clean_env(home, name):
   e = {k: os.environ[k] for k in ('USER', 'LOGNAME', 'TMPDIR', 'LANG') if k in os.environ}
   e.update(HOME=home, SHELL='/bin/zsh', PATH='/usr/bin:/bin:/usr/sbin:/sbin'); 
-  if name == 'irbis-native': e['NOKTO_PROJECT'] = home + '/project'
+  if name == 'irbis-native': e['IRBIS_PROJECT'] = home + '/project'
   if name == 'cue-electron': e['CUE_DATA_DIR'] = home + '/cue-data'
   return e
 def args(name, home):

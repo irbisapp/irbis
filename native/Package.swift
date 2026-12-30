@@ -13,7 +13,7 @@ let package = Package(
     .target(name: "IrbisCore", dependencies: ["GhosttyVt", "CIrbis"]),
     .executableTarget(name: "Irbis", dependencies: ["IrbisCore", "CIrbis", "Sparkle"], linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
     // Keeps terminals running while Irbis is closed. Plain C, so that it is small.
-    .executableTarget(name: "nokto-keep", path: "Sources/Keep", publicHeadersPath: ".", cSettings: [.headerSearchPath("../CIrbis/include")]),
+    .executableTarget(name: "irbis-keep", path: "Sources/Keep", publicHeadersPath: ".", cSettings: [.headerSearchPath("../CIrbis/include")]),
     .testTarget(name: "IrbisTests", dependencies: ["IrbisCore", "CIrbis"]),
   ],
   swiftLanguageModes: [.v5]

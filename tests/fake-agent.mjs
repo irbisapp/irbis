@@ -4,13 +4,13 @@ const [, , model, resume, mode] = process.argv, out = m => process.stdout.write(
 const rl = readline.createInterface({ input: process.stdin }), waiting = new Map(); let first; const prompt = new Promise(r => first = r)
 rl.on('line', l => { const m = JSON.parse(l); if (m.prompt !== undefined) first(m.prompt); else waiting.get(m.id)?.(m) })
 const ask = (m) => new Promise(r => { waiting.set(m.id, r); out(m) })
-const p = await prompt; fs.writeFileSync(path.join((process.env.NOKTO_FAKE_DIR ?? process.env.CUE_FAKE_DIR) ?? '/tmp', `prompt-${Date.now()}-${process.pid}.txt`), p)
+const p = await prompt; fs.writeFileSync(path.join((process.env.IRBIS_FAKE_DIR ?? process.env.CUE_FAKE_DIR) ?? '/tmp', `prompt-${Date.now()}-${process.pid}.txt`), p)
 out({ type: 'session', id: resume || `fake-${process.pid}` }); out({ type: 'model', id: model })
 if (p.includes('CUE_ONESHOT_COMMAND')) { out({ type: 'done', summary: 'echo drafted-by-cue' }); process.exit() }
 if (p.includes('CUE_ONESHOT_SPLIT')) { out({ type: 'done', summary: '[{"request":"[write s1.txt one] first part","kind":"build"},{"request":"[write s2.txt two] second part","kind":"build"},{"request":"third part","kind":"build"}]' }); process.exit() }
 let req = p.split('# Context I pointed at')[0].split('# How to work')[0]
 // Pictures should show plain requests, so what to do for each can also come from a file.
-try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(path.join((process.env.NOKTO_FAKE_DIR ?? process.env.CUE_FAKE_DIR), 'plan.json'), 'utf8')))) if (k.startsWith(model + '|') ? req.includes(k.slice(model.length + 1)) : req.includes(k)) req += v } catch {}
+try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(path.join((process.env.IRBIS_FAKE_DIR ?? process.env.CUE_FAKE_DIR), 'plan.json'), 'utf8')))) if (k.startsWith(model + '|') ? req.includes(k.slice(model.length + 1)) : req.includes(k)) req += v } catch {}
 let used = 0, n = 0, summary = 'Made the change'
 for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   const [f, ...rest] = a.split(' '), text = rest.join(' ').replaceAll('\\n', '\n'); out({ type: 'action', text: `${d} ${f}` }); out({ type: 'log', kind: 'tool', text: `${d} ${a}` })
@@ -21,10 +21,10 @@ for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   if (d === 'ask') { const r = await ask({ type: 'permission', id: `p${++n}`, command: a }); if (r.decision === 'allow') { fs.writeFileSync('ran.txt', a + '\n') } else summary = 'That was denied, so I skipped it' }
   if (d === 'own') { const [key, ...t] = a.split(' '), r = await ask({ type: 'own', id: `o${++n}`, key, text: t.join(' '), reason: 'It wants to use your MCP server mine:' }); fs.appendFileSync('own.txt', `${t.join(' ')} ${r.decision}\n`) }
   if (d === 'question') { const r = await ask({ type: 'question', id: `q${++n}`, questions: [{ question: a, multi: false, options: [{ label: 'Red' }, { label: 'Blue' }] }] }); fs.writeFileSync('answer.txt', Object.values(r.answers)[0] + '\n') }
-  if (d === 'browse') { const c = `irbis browser ${a.replace(/http:..<(\d+)>(\S*)/, "'http://[::ffff:7f00:1]:$1$2'")}`, r = await ask({ type: 'permission', id: `b${++n}`, command: c }), o = r.decision === 'allow' ? await new Promise(z => execFile('/bin/sh', ['-c', c], (e, out, err) => z(`${e ? `exit ${e.code}: ` : ''}${out}${err}`))) : 'denied\n'; fs.appendFileSync(path.join(process.env.NOKTO_FAKE_DIR ?? '/tmp', 'browse.log'), `$ ${c}\n${o}\n`) }
+  if (d === 'browse') { const c = `irbis browser ${a.replace(/http:..<(\d+)>(\S*)/, "'http://[::ffff:7f00:1]:$1$2'")}`, r = await ask({ type: 'permission', id: `b${++n}`, command: c }), o = r.decision === 'allow' ? await new Promise(z => execFile('/bin/sh', ['-c', c], (e, out, err) => z(`${e ? `exit ${e.code}: ` : ''}${out}${err}`))) : 'denied\n'; fs.appendFileSync(path.join(process.env.IRBIS_FAKE_DIR ?? '/tmp', 'browse.log'), `$ ${c}\n${o}\n`) }
   if (d === 'child') { spawn('/bin/sh', ['-c', `sleep ${f} & sleep ${f}`], { detached: true, stdio: 'ignore' }).unref() }
   if (d === 'say') { summary = a; out({ type: 'text', text: a }) }
-  if (d === 'answer') summary = fs.readFileSync(path.join(process.env.NOKTO_FAKE_DIR ?? process.env.CUE_FAKE_DIR, f), 'utf8')
+  if (d === 'answer') summary = fs.readFileSync(path.join(process.env.IRBIS_FAKE_DIR ?? process.env.CUE_FAKE_DIR, f), 'utf8')
   if (d === 'halves') { const l = JSON.stringify({ type: 'log', kind: 'output', text: a }) + '\n', cut = l.indexOf('hunter') + 4; process.stdout.write(l.slice(0, cut)); await new Promise(r => setTimeout(r, 200)); process.stdout.write(l.slice(cut)) }
   if (d === 'model') out({ type: 'model', id: f })
   if (d === 'flood') for (let i = 0; i < +f; i++) { out({ type: 'log', kind: 'output', text: `line ${i} ${'x'.repeat(80)}` }); if (i % 20 === 0) await new Promise(r => setTimeout(r, 10)) }

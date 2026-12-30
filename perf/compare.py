@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Irbis and another terminal in turns, so both meet the same Mac: burst.py N times each, then N fresh starts each.
 
-  perf/compare.py NOKTO_DRIVER_COPY NOKTO_COPY ghostty 10 OUT.jsonl
+  perf/compare.py IRBIS_DRIVER_COPY IRBIS_COPY ghostty 10 OUT.jsonl
 """
 import json, os, statistics, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import burst, measure as m, shutil, tempfile

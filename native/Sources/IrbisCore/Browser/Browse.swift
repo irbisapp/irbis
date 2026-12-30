@@ -45,7 +45,7 @@ public enum Browse {
       if q == "\"" { if c == "\"" { q = nil } else { cur.append(c) }; continue }
       if c == "'" || c == "\"" { q = c; has = true } else if c == " " || c == "\t" { if has { words.append(cur) }; cur = ""; has = false } else if ";&|<>(){}*?~!\n\r[]".contains(c) { return false } else { cur.append(c); has = true }
     }
-    if has { words.append(cur) }; return q == nil && !back && words.count >= 2 && ["irbis", "nokto"].contains(words[0]) && words[1] == "browser"
+    if has { words.append(cur) }; return q == nil && !back && words.count >= 2 && words[0] == "irbis" && words[1] == "browser"
   }
 }
 

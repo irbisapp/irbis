@@ -227,7 +227,7 @@ final class Page: Rows {
     guard notes, l.kind == .diff, !l.path.isEmpty, let d = l.diff, let s = beside && !right ? d.left : d.right ?? (beside ? nil : d.left) else { return nil }
     if beside, !right, s.kind == .same { return d.right.flatMap { r in r.number.map { Remark(path: l.path, line: $0, code: r.text) } } }; return s.number.map { Remark(path: l.path, line: $0, old: s.kind == .del, code: s.text) }
   }
-  #if NOKTO_DRIVER
+  #if IRBIS_DRIVER
   /// The row of a line, and where its number stands.
   func spot(_ path: String, _ n: Int, old: Bool) -> (Int, CGFloat)? { cells.firstIndex { let l = lines[$0.line], d = l.diff; return $0.part == 0 && l.kind == .diff && l.path == path && (old ? d?.left?.kind == .del && d?.left?.number == n : d?.right?.number == n) }.map { ($0, beside && !old ? half + 20 : 28) } }
   #endif

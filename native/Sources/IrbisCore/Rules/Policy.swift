@@ -100,5 +100,5 @@ public enum Policy {
     }
   }
   /// Makes git itself refuse to push, whatever command line gets there.
-  public static let noPush = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.nokto-push-blocked://.pushInsteadOf", "GIT_CONFIG_VALUE_0": ""]
+  public static let noPush = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.irbis-push-blocked://.pushInsteadOf", "GIT_CONFIG_VALUE_0": ""]
 }

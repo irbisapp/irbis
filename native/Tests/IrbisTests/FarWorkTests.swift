@@ -10,7 +10,7 @@ extension AppTests {
     addTeardownBlock { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pkill"); p.arguments = ["-f", s + "/.nokto/keep-2"]; try? p.run(); p.waitUntilExit(); [h, s].forEach { try? fm.removeItem(atPath: $0) } }
     let sh = { (c: String) throws -> String in let r = try Exec.run("/bin/sh", ["-c", c], cwd: s, env: ["HOME": s, "PATH": "/usr/bin:/bin"]); XCTAssertEqual(r.code, 0, r.err); return String(decoding: r.out, as: UTF8.self) }
     _ = try sh("mkdir -p \"my shop\" && cd \"my shop\" && printf 'one\ntwo\nthree\n' > app.js && printf 'check:\n\t@grep -q TWO app.js && echo fine\n' > Makefile && echo 'API_KEY=1234' > .env && git init -q -b trunk && git add app.js Makefile && git -c user.name=t -c user.email=t@t commit -qm x && echo 'mine, not committed' > draft.txt")
-    return Far(home: h, server: s, go: { try self.run($0, agent: true, env: ["HOME": h, "NOKTO_DATA": h + "/data", "NOKTO_PROJECT": "", "NOKTO_FAKE_DIR": h]) }, sh: sh)
+    return Far(home: h, server: s, go: { try self.run($0, agent: true, env: ["HOME": h, "IRBIS_DATA": h + "/data", "IRBIS_PROJECT": "", "IRBIS_FAKE_DIR": h]) }, sh: sh)
   }
   private var enter: [[Any]] { [["wait", 300], ["choose-menu", "Connect to a Server…"], ["type", "box"], ["key", "return"], ["until", "Add it"], ["key", "return"], ["until", "far\\$ ?$"], ["type", "cd my*"], ["key", "return"], ["wait", 2500]] }
   private var back: [[Any]] { [["wait", 300], ["choose-menu", "Connect to a Server…"], ["type", "box"], ["key", "return"], ["until", "far\\$ ?$"], ["wait", 2500]] }
@@ -29,7 +29,7 @@ extension AppTests {
   func testAConflictOnAServer() throws {
     let f = try farm(), o = try f.go(enter + on("app.js", "[sub app.js two=>TWO]", 1) + [["card", "Needs you"], ["agent", ""], ["wait", 300], ["press", "Do not run it"], ["card", "Done, not verified"], ["wait", 300], ["shell", "printf 'one\nother\nthree\n' > '\(f.server)/my shop/app.js'"], ["press", "Keep"], ["wait", 2000], ["details"], ["notes"], shotUI("far-conflict"), ["press", "Toss"], ["wait", 200], ["press", "Really toss?"], ["wait", 1500], ["state"]])
     XCTAssertFalse(o.contains { $0["failed"] != nil }, "\(o)"); XCTAssertEqual(try f.sh("cat 'my shop/app.js'"), "one\nother\nthree\n"); XCTAssertTrue((o.first { $0["notes"] != nil }!["buttons"] as! [String]).contains { $0.hasPrefix("Resolve with an agent") }, "\(o)"); XCTAssertEqual(copies(f), [], "Toss takes the copy away")
-    XCTAssertEqual(try f.sh("cd 'my shop' && git for-each-ref refs/nokto | wc -l | tr -d ' '; git worktree list | wc -l | tr -d ' '"), "0\n1\n", "nothing of it stays in the repository")
+    XCTAssertEqual(try f.sh("cd 'my shop' && git for-each-ref refs/irbis | wc -l | tr -d ' '; git worktree list | wc -l | tr -d ' '"), "0\n1\n", "nothing of it stays in the repository")
   }
   /// Without a connection an agent says so and nothing is lost. When it is back, a new run first ends what the earlier one left there.
   func testALostConnectionAndAnAgent() throws {

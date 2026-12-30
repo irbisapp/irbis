@@ -5,7 +5,7 @@
 - **Keep** puts the change in your folder, without staging or committing. If any file no longer fits, nothing changes at all.
 - **Undo Keep** restores the earlier files byte for byte, unless one of them changed since.
 - **Toss** removes only that agent's copy. The diff stays in Irbis's data folder for 7 days. Bring it back from Settled.
-- Starting an agent never touches your branch, index, stash or files. Irbis adds refs under `refs/nokto/`.
+- Starting an agent never touches your branch, index, stash or files. Irbis adds refs under `refs/irbis/`.
 
 ## Race
 
@@ -98,7 +98,7 @@ Choose a key for it in Settings, Shortcuts. It works in every app and needs no p
 
 ## Terminals that keep running
 
-A small helper, `nokto-keep`, holds your terminals while Irbis is closed. It is part of the app, runs only as you, and opens no network port. After an update or a crash the terminals go on by themselves. When you quit while something runs, Irbis asks: Keep Running, Stop, or Cancel. Settings has a fixed answer if you want one.
+A small helper, `irbis-keep`, holds your terminals while Irbis is closed. It is part of the app, runs only as you, and opens no network port. After an update or a crash the terminals go on by themselves. When you quit while something runs, Irbis asks: Keep Running, Stop, or Cancel. Settings has a fixed answer if you want one.
 
 While Irbis is closed, the helper keeps the last 4 MB each terminal prints. Older output is left out, and the program is never held up. Terminals end when you log out or restart the Mac.
 

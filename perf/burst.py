@@ -21,7 +21,7 @@ def one(name):
     with open(home + '/big', 'w') as f:
       for i in range(120000): f.write(f'\033[3{i % 8}m{i:>8}\033[0m src/part{i % 97}.ts: the quick brown fox jumps over \033[1mthe lazy dog\033[0m {i * 7919 % 100003}\n')
     mb = os.path.getsize(home + '/big') / 1048576; env = m.clean_env(home, name)
-    if name == 'irbis-native': open(home + '/steps', 'w').write('["retina"]\n["size",1412,850]\n'); env['NOKTO_SCRIPT'] = home + '/steps'
+    if name == 'irbis-native': open(home + '/steps', 'w').write('["retina"]\n["size",1412,850]\n'); env['IRBIS_SCRIPT'] = home + '/steps'
     p = subprocess.Popen([m.exe(b)] + m.args(name, home), env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try: return watch(p, b, home, name, mb)
     finally: m.quit_(p)

@@ -12,7 +12,7 @@ extension AppTests {
   }
   /// After a crash there is one quiet line, once.
   func testACrashIsMentionedOnce() throws {
-    let h = NSTemporaryDirectory() + "irbis-crash-" + UUID().uuidString; try FileManager.default.createDirectory(atPath: h + "/data", withIntermediateDirectories: true); try "PROMPT='%% '\n".write(toFile: h + "/.zshrc", atomically: true, encoding: .utf8); addTeardownBlock { try? FileManager.default.removeItem(atPath: h) }; let env = ["HOME": h, "NOKTO_DATA": h + "/data", "NOKTO_PROJECT": h]
+    let h = NSTemporaryDirectory() + "irbis-crash-" + UUID().uuidString; try FileManager.default.createDirectory(atPath: h + "/data", withIntermediateDirectories: true); try "PROMPT='%% '\n".write(toFile: h + "/.zshrc", atomically: true, encoding: .utf8); addTeardownBlock { try? FileManager.default.removeItem(atPath: h) }; let env = ["HOME": h, "IRBIS_DATA": h + "/data", "IRBIS_PROJECT": h]
     _ = try run([prompt, ["wait", 2500], ["crash"]], env: env); try crashed(h, "6B1C9A52-0000-4000-8000-1234567890AB")
     let b = try run([prompt, ["offered"], ["report"], ["press", "See the report: Irbis closed unexpectedly"], ["wait", 300], shotUI("report-crash"), ["report"], ["press", "Add the crash"], ["wait", 100], ["report"], ["key", "escape"], ["wait", 100], ["crash"]], env: env)
     XCTAssertEqual(b[1]["offer"] as? Bool, true); XCTAssertEqual(b[2]["title"] as? String, "Irbis closed unexpectedly"); XCTAssertTrue((b[2]["all"] as! String).contains("EXC_BREAKPOINT, SIGTRAP")); XCTAssertFalse((b[2]["all"] as! String).contains("someone")); XCTAssertFalse((b[3]["all"] as! String).contains("EXC_"), "left out")

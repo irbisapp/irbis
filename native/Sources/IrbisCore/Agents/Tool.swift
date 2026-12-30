@@ -37,17 +37,17 @@ public enum Tools {
   /// Whether it can work on a server.
   public static func far(_ m: Model) -> Bool { find(m.tool)?.far == true }
   public static func photos(_ m: Model) -> Bool { [.claude, .openai, .gemini].contains(m.maker) }
-  #if NOKTO_DRIVER
-  /// A scripted agent, only in the test build and only when NOKTO_FAKE_AGENT points at its script.
-  private static let own: [AgentTool] = ProcessInfo.processInfo.environment["NOKTO_FAKE_AGENT"].map { [Fake(script: $0)] } ?? real
+  #if IRBIS_DRIVER
+  /// A scripted agent, only in the test build and only when IRBIS_FAKE_AGENT points at its script.
+  private static let own: [AgentTool] = ProcessInfo.processInfo.environment["IRBIS_FAKE_AGENT"].map { [Fake(script: $0)] } ?? real
   #else
   private static let own: [AgentTool] = real
   #endif
   private static let real: [AgentTool] = [Claude(), Codex()]
   /// False with the scripted agent, which must stay alone.
   public static var looks: Bool {
-    #if NOKTO_DRIVER
-    return ProcessInfo.processInfo.environment["NOKTO_FAKE_AGENT"] == nil
+    #if IRBIS_DRIVER
+    return ProcessInfo.processInfo.environment["IRBIS_FAKE_AGENT"] == nil
     #else
     return true
     #endif
@@ -73,12 +73,12 @@ final class JSONLines {
 func shorten(_ s: String, _ n: Int = 100) -> String { let o = Secrets.redact(s).split(whereSeparator: \.isWhitespace).joined(separator: " "); return o.count > n ? String(o.prefix(n - 1)) + "…" : o }
 func json(_ o: Any) -> Data { ((try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)) + Data("\n".utf8) }
 
-#if NOKTO_DRIVER
+#if IRBIS_DRIVER
 final class Fake: AgentTool {
   let id = "fake", name = "Fake agent", script: String; init(script: String) { self.script = script }
   func detect() -> ToolStatus {
     // Holds the answer back until a test lets it go, like tools that take their time.
-    if let f = ProcessInfo.processInfo.environment["NOKTO_FAKE_GATE"] { let end = Date().addingTimeInterval(25); while !FileManager.default.fileExists(atPath: f), Date() < end { usleep(20_000) } }
+    if let f = ProcessInfo.processInfo.environment["IRBIS_FAKE_GATE"] { let end = Date().addingTimeInterval(25); while !FileManager.default.fileExists(atPath: f), Date() < end { usleep(20_000) } }
     let m = [("claude-test-1", "Claude Test 1", nil), ("gpt-test-2", "GPT Test 2", nil), ("deepseek/deepseek-test", "DeepSeek Test", "OpenCode"), ("mystery-9", "Mystery 9", nil)] as [(String, String, String?)]
     return ToolStatus(id: id, name: name, signedIn: true, models: m.map { Model(tool: id, id: $0.0, name: $0.1, via: $0.2) }, at: Date().timeIntervalSince1970)
   }
@@ -87,8 +87,8 @@ final class Fake: AgentTool {
   final class Run: AgentRun {
     private var t: Tracked!, over = false, err = ""; private let lock = NSLock()
     init(_ script: String, _ o: RunOptions, _ on: @escaping (AgentEvent) -> Void) throws {
-      let lines = JSONLines({ [weak self] m in if let self, !self.over { self.got(m, on) } }, other: { _ in }); var env = o.env; if let d = ProcessInfo.processInfo.environment["NOKTO_FAKE_DIR"] { env["NOKTO_FAKE_DIR"] = d }
-      t = try Tracked.at(o, [ProcessInfo.processInfo.environment["NOKTO_FAKE_NODE"] ?? LoginEnv.which("node") ?? "/usr/bin/false", script, o.model, o.resume ?? "", o.readOnly ? "ro" : "rw"], env: env, out: { d in lines.feed(d) }, err: { [weak self] d in self?.err += String(decoding: d, as: UTF8.self) }, exit: { [weak self] c in guard let self, !self.over else { return }; self.over = true; on(.failed(.far(o.far, self.err, "Fake agent", c))) })
+      let lines = JSONLines({ [weak self] m in if let self, !self.over { self.got(m, on) } }, other: { _ in }); var env = o.env; if let d = ProcessInfo.processInfo.environment["IRBIS_FAKE_DIR"] { env["IRBIS_FAKE_DIR"] = d }
+      t = try Tracked.at(o, [ProcessInfo.processInfo.environment["IRBIS_FAKE_NODE"] ?? LoginEnv.which("node") ?? "/usr/bin/false", script, o.model, o.resume ?? "", o.readOnly ? "ro" : "rw"], env: env, out: { d in lines.feed(d) }, err: { [weak self] d in self?.err += String(decoding: d, as: UTF8.self) }, exit: { [weak self] c in guard let self, !self.over else { return }; self.over = true; on(.failed(.far(o.far, self.err, "Fake agent", c))) })
       t.send(json(["prompt": o.prompt]))
     }
     private func got(_ m: [String: Any], _ on: (AgentEvent) -> Void) {

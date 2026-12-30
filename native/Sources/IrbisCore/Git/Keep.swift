@@ -99,7 +99,7 @@ public enum Keep {
   /// Returns the files that changed in the meantime, in which case nothing was done.
   private static func swap(_ root: String, _ backup: String, undo: Bool, _ files: [(String, Entry?, Entry?)], contents: (String, Entry) -> String, done: () throws -> Void) throws -> [String]? {
     if files.isEmpty { try done(); return nil }
-    let fm = FileManager.default, tag = ".nokto-" + UUID().uuidString.prefix(8).lowercased(); var folders: [String] = [], known = Set<String>()
+    let fm = FileManager.default, tag = ".irbis-" + UUID().uuidString.prefix(8).lowercased(); var folders: [String] = [], known = Set<String>()
     // One hidden folder in the project, so moving a file there is always a rename on the same disk.
     let work = root + "/" + tag, items = files.enumerated().map { i, f in Item(path: f.0, from: f.1, to: f.2, aside: "\(work)/\(i)-old", fresh: "\(work)/\(i)-new") }
     for f in files where f.2 != nil { var d = up(f.0), chain: [String] = []; while !d.isEmpty, !known.contains(d), try entry(root + "/" + d)?.kind != .folder { chain.append(d); known.insert(d); d = up(d) }; folders += chain.reversed() }

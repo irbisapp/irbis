@@ -10,8 +10,8 @@ import IrbisCore
   var changed: () -> Void = {}, say: (String) -> Void = { _ in }, asks: (Wish) -> Void = { _ in }, opened: (String) -> Void = { _ in }, /// Open in another window.
     taken: (String) -> Bool = { _ in false }
   /// How long an agent waits for you. Its own tools give up after two minutes, and a yes must never come after that.
-  #if NOKTO_DRIVER
-  let patience = Double(ProcessInfo.processInfo.environment["NOKTO_PATIENCE"] ?? "") ?? 100
+  #if IRBIS_DRIVER
+  let patience = Double(ProcessInfo.processInfo.environment["IRBIS_PATIENCE"] ?? "") ?? 100
   #else
   let patience = 100.0
   #endif
@@ -26,13 +26,13 @@ import IrbisCore
   private var old: [String: Hub] = [:]
   /// A terminal that went on without Irbis keeps its key and its way to Irbis.
   private func rejoin(_ id: String, _ pass: [String: String]) {
-    guard let p = pass["NOKTO_TERMINAL"], let k = pass["NOKTO_TERMINAL_KEY"], !k.isEmpty else { return }; _ = name(id); keys[k] = id; guard hub?.path != p, old[p] == nil else { return }
+    guard let p = pass["IRBIS_TERMINAL"], let k = pass["IRBIS_TERMINAL_KEY"], !k.isEmpty else { return }; _ = name(id); keys[k] = id; guard hub?.path != p, old[p] == nil else { return }
     if let h = Hub(again: p, leaves: true, { [weak self] q in await self?.answer(q) ?? .init(false, "Irbis is closing.") }) { old[p] = h }
   }
   /// What a new terminal gets, so that Irbis knows who asks. The key ends with the terminal.
   private func pass(_ id: String) -> [String: String] {
     _ = name(id); if hub == nil { hub = Hub(leaves: true) { [weak self] q in await self?.answer(q) ?? .init(false, "Irbis is closing.") } }; guard let hub else { return [:] }
-    let k = (0..<4).map { _ in String(UInt64.random(in: 0...UInt64.max), radix: 36) }.joined(); keys = keys.filter { $0.value != id }; keys[k] = id; return ["NOKTO_TERMINAL": hub.path, "NOKTO_TERMINAL_KEY": k]
+    let k = (0..<4).map { _ in String(UInt64.random(in: 0...UInt64.max), radix: 36) }.joined(); keys = keys.filter { $0.value != id }; keys[k] = id; return ["IRBIS_TERMINAL": hub.path, "IRBIS_TERMINAL_KEY": k]
   }
 
   private func answer(_ q: Hub.Ask) async -> Hub.Reply {

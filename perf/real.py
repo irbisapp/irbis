@@ -13,7 +13,7 @@ if 'pause' in sys.argv: # the window size is made up, so that the offer to compa
   os.makedirs(D + '/data'); json.dump({'budget': 15000, 'windows': {sys.argv[3]: 15000}}, open(D + '/data/settings.json', 'w'))
   steps = steps[:steps.index(['card', 'Fixed', 150])] + [['card', 'Budget used', 100], ['agent', 'Fix'], ['wait', 300], ['usage'], ['ui', OUT + '/real-paused.png'], ['press', 'Compact'], ['card', 'Working'], ['card', 'Budget used', 100], ['wait', 300], ['ui', OUT + '/real-compacted.png'], ['state'], ['press', 'Stop here'], ['ready', 1], ['state'], ['shell', 'cat "%s"/data/cards/*/log.jsonl | tail -4 | cut -c1-300' % D], ['quit']]
 open(D + '/steps', 'w').write('\n'.join(map(json.dumps, steps)))
-subprocess.run([R + '/native/build/IrbisDriver.app/Contents/MacOS/Irbis'], env={**os.environ, 'NOKTO_DATA': D + '/data', 'NOKTO_PROJECT': P, 'NOKTO_SCRIPT': D + '/steps', 'NOKTO_OUT': D + '/out'}, cwd=D, timeout=200)
+subprocess.run([R + '/native/build/IrbisDriver.app/Contents/MacOS/Irbis'], env={**os.environ, 'IRBIS_DATA': D + '/data', 'IRBIS_PROJECT': P, 'IRBIS_SCRIPT': D + '/steps', 'IRBIS_OUT': D + '/out'}, cwd=D, timeout=200)
 for l in open(D + '/out'):
   d = json.loads(l); print(json.dumps({k: d[k] for k in ('cards', 'covers', 'changes', 'failed', 'text', 'shell', 'panel', 'meter', 'ask') if k in d}))
 print(D)

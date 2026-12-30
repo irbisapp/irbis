@@ -7,7 +7,7 @@ def ws(): t = m.sh('/bin/ps', '-axo', 'time=,comm=').splitlines(); t = next(l fo
 clean = m.clean_env
 for r in range(2):
   for mode in ('on', 'off'):
-    home = tempfile.mkdtemp(prefix='irbis-glass-'); m.clean_env = lambda h, n: {**clean(h, n), **({'NOKTO_OPAQUE': '1'} if mode == 'off' else {})}
+    home = tempfile.mkdtemp(prefix='irbis-glass-'); m.clean_env = lambda h, n: {**clean(h, n), **({'IRBIS_OPAQUE': '1'} if mode == 'off' else {})}
     try:
       m.prepare(home, 'irbis-native'); p, *_ = m.launch(b, home, 'irbis-native'); time.sleep(4); e0, w0 = float(m.probe('energy', p.pid)), ws(); s = m.sample(p.pid, b, 9); e1, w1 = float(m.probe('energy', p.pid)), ws(); m.quit_(p)
       res[mode].append(dict(memory_mb=round(s['memory'] / 1048576, 1), cpu_percent=s['cpu_percent'], milliwatts=round((e1 - e0) / 9 / 1e6, 2), window_server_cpu_percent=round((w1 - w0) / 9 * 100, 1)))

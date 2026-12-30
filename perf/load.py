@@ -19,7 +19,7 @@ try:
   def take(name, pid): app, other = m.split(pid, b); res[name + '_mb'] = round(m.mem(app) / 1048576, 1)
   if which == 'native':
     steps = [['until', '% ?$'], ['retina'], ['size', 1412, 850], ['wait', 5000], ['mark', 'idle', 400], ['latency', 60], ['ctrl', 'c'], ['type', 'zsh ~/b.sh'], ['key', 'return'], ['file', home + '/took'], ['mark', 'after_output', 400], ['wait', 8000], ['mark', 'after_output_settled', 2000], ['quit']]
-    open(home + '/steps', 'w').write('\n'.join(map(json.dumps, steps))); env.update(NOKTO_SCRIPT=home + '/steps', NOKTO_OUT=home + '/out')
+    open(home + '/steps', 'w').write('\n'.join(map(json.dumps, steps))); env.update(IRBIS_SCRIPT=home + '/steps', IRBIS_OUT=home + '/out')
     p = subprocess.Popen([m.exe(b)], env=env, cwd=home, stdout=subprocess.DEVNULL); seen = 0; end = time.time() + 80
     while time.time() < end:
       lines = open(home + '/out').read().split('\n')[:-1] if os.path.exists(home + '/out') else []

@@ -128,7 +128,7 @@ import IrbisCore
     NSAccessibility.post(element: v, notification: .announcementRequested, userInfo: [.announcement: t.replacingOccurrences(of: "**", with: ""), .priority: NSAccessibilityPriorityLevel.medium.rawValue])
   }
   private func putSigns() { for (id, h) in signs { guard let v = terms[id], v.superview === self else { h.isHidden = true; continue }; h.isHidden = false; let f = v.frame, s = h.wanted, w = min(s.width, f.width - 24); h.frame = NSRect(x: (f.midX - w / 2).rounded(), y: f.maxY - s.height - 12, width: w, height: s.height) } }
-  static let helper = (Bundle.main.executableURL?.deletingLastPathComponent().path ?? "") + "/nokto-keep"
+  static let helper = (Bundle.main.executableURL?.deletingLastPathComponent().path ?? "") + "/irbis-keep"
   /// A command started or ended, or the folder changed. Tab titles and saved folders follow.
   private func told(_ id: String) {
     guard let v = terms[id], let p = room(id), var all = tabs(p), let i = all.at(id) else { return }; var t = all.list[i]; let f = v.session.cwd; hold(id, v.session); if let n = Remote.name(p) { sign(id, v.session.far?.sign(n)); v.back() }

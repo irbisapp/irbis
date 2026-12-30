@@ -42,7 +42,7 @@ extension AppTests {
     XCTAssertEqual((o[6]["titles"] as! [String]).count, 2, "only the new keys open a tab"); XCTAssertEqual(o[6]["panes"] as? Int, 2); XCTAssertEqual(o[6]["found"] as? String, ""); XCTAssertEqual(o[7]["home"] as? Bool, false, "turned off"); XCTAssertEqual(keys(o[8]), [:]); XCTAssertEqual((o[9]["titles"] as! [String]).count, 3)
   }
   func testYourShortcutsAreThereAtTheNextStart() throws {
-    let o = try run([prompt, ["chord", "cmd+e"], prompt, ["chord", "cmd+k"], ["state"], ["tabs"], ["palette"], ["chord", "cmd+p"], ["wait", 100], ["palette"]], setup: { h in let d = h + "/Library/Application Support/dev.rithik.nokto.native"; try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); try #"{"keys":{"New Tab":"cmd+e","Point":"nonsense","Search":"cmd+p"}}"#.write(toFile: d + "/settings.json", atomically: true, encoding: .utf8) })
+    let o = try run([prompt, ["chord", "cmd+e"], prompt, ["chord", "cmd+k"], ["state"], ["tabs"], ["palette"], ["chord", "cmd+p"], ["wait", 100], ["palette"]], setup: { h in let d = h + "/Library/Application Support/Irbis"; try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); try #"{"keys":{"New Tab":"cmd+e","Point":"nonsense","Search":"cmd+p"}}"#.write(toFile: d + "/settings.json", atomically: true, encoding: .utf8) })
     XCTAssertEqual(o[0]["point"] as? Bool, false, "what cannot be read is off"); XCTAssertEqual((o[1]["titles"] as! [String]).count, 2); XCTAssertEqual(o.last?["open"] as? Bool, false, "yours win over what Irbis came with")
   }
 
@@ -74,11 +74,11 @@ extension AppTests {
   // ---- old conversations ----
 
   func testAnOldConversationIsFoundAndGoesOn() throws {
-    let base = NSTemporaryDirectory() + "nokto-app-" + UUID().uuidString, shop = base + "/shop", data = base + "/data", fm = FileManager.default, id = "55555555-aaaa-4000-8000-000000000006", gone = "55555555-aaaa-4000-8000-000000000007"; defer { try? fm.removeItem(atPath: base) }
+    let base = NSTemporaryDirectory() + "irbis-app-" + UUID().uuidString, shop = base + "/shop", data = base + "/data", fm = FileManager.default, id = "55555555-aaaa-4000-8000-000000000006", gone = "55555555-aaaa-4000-8000-000000000007"; defer { try? fm.removeItem(atPath: base) }
     let talk = { (dir: String, said: String) in ["user", "assistant"].map { r in String(decoding: try! JSONSerialization.data(withJSONObject: ["type": r, "cwd": dir, "message": ["role": r, "content": [["type": "text", "text": said + " " + r]]]] as [String: Any]), as: UTF8.self) }.joined(separator: "\n") + "\n" }
     for (n, t) in [("bin/claude", "#!/bin/sh\necho \"claude started [$*] in $(basename $PWD)\"\ncat\n"), (".zshrc", "PROMPT='%% '\npath=($HOME/bin $path)\n"), ("shop/a.txt", ""), ("blog/b.txt", ""), ("data/claude/projects/p/\(id).jsonl", talk(base + "/blog", "purple parrots")), ("data/claude/projects/p/\(gone).jsonl", talk(base + "/away", "green geese"))] { let f = base + "/" + n; try fm.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try t.write(toFile: f, atomically: true, encoding: .utf8) }
     chmod(base + "/bin/claude", 0o755)
-    let o = try run([prompt, ["chord", "opt+cmd+f"], ["talks"], ["type", "geese"], ["talks"], ["key", "return"], ["wait", 100], ["update-state"], ["cmd", "p"], ["type", "purple parrots"], ["wait", 200], ["key", "return"], ["talks"], ["key", "return"], ["until", "claude started \\[--resume \(id)\\] in blog"], ["state"]], env: ["HOME": base, "NOKTO_DATA": data, "NOKTO_PROJECT": shop])
+    let o = try run([prompt, ["chord", "opt+cmd+f"], ["talks"], ["type", "geese"], ["talks"], ["key", "return"], ["wait", 100], ["update-state"], ["cmd", "p"], ["type", "purple parrots"], ["wait", 200], ["key", "return"], ["talks"], ["key", "return"], ["until", "claude started \\[--resume \(id)\\] in blog"], ["state"]], env: ["HOME": base, "IRBIS_DATA": data, "IRBIS_PROJECT": shop])
     let t = { (i: Int) in o[i]["talks"] as! [[String]] }; XCTAssertEqual(t(0).count, 2); XCTAssertEqual(t(1).map { $0[0] }, ["green geese user"]); XCTAssertTrue((o[2]["toast"] as? String ?? "").hasPrefix("Its folder is gone"), "\(o[2])"); XCTAssertEqual(t(3).map { $0[1] }, ["purple parrots user"]); XCTAssertEqual(o[4]["project"] as? String, "blog")
   }
 }

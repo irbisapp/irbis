@@ -10,7 +10,7 @@ if [ "$1" = --one ]; then
 fi
 built=; [ "$1" = --built ] && { built=1; shift; }
 cd "$(dirname "$0")"; mkdir -p build; [ -d /Applications/Xcode.app ] && export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-F="--scratch-path .build/driver -Xswiftc -DNOKTO_DRIVER"
+F="--scratch-path .build/driver -Xswiftc -DIRBIS_DRIVER"
 if [ -z "$built" ]; then
 ./build.sh > build/app.log 2>&1 & a=$!
 ./build.sh driver > build/driver.log 2>&1 && swift build --build-tests $F > build/tests-build.log 2>&1; d=$?

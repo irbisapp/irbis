@@ -29,7 +29,7 @@ extension Manager {
   private enum Holder { case mine, other, free }
   private nonisolated static func holder(_ port: Int, _ mark: String) -> Holder? {
     guard taken(port) else { return .free }; guard let r = try? Exec.run("/usr/sbin/lsof", ["-nP", "-a", "-u", String(getuid()), "-iTCP:\(port)", "-sTCP:LISTEN", "-t"], cwd: "/", env: [:], timeout: 5) else { return nil }
-    let pids = String(decoding: r.out, as: UTF8.self).split(separator: "\n").compactMap { pid_t($0) }; return pids.contains { Procs.carries($0, "NOKTO_OWNER=" + mark) } ? .mine : pids.contains { Procs.carries($0, "NOKTO_OWNER=") } ? .other : nil
+    let pids = String(decoding: r.out, as: UTF8.self).split(separator: "\n").compactMap { pid_t($0) }; return pids.contains { Procs.carries($0, "IRBIS_OWNER=" + mark) } ? .mine : pids.contains { Procs.carries($0, "IRBIS_OWNER=") } ? .other : nil
   }
   /// This agent's own web server answers on its port when this returns, and nobody else's.
   func serve(_ a: Agent, asked: Bool = false) async throws {
