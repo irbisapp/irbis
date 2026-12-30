@@ -168,7 +168,7 @@ import Foundation
   private var projects: [String] { store.settings.projects.filter(Disk.exists) }
   private var models: [Model] { store.tools.filter(\.signedIn).flatMap(\.models) }
   /// Everything open, and the last ones that are done with.
-  private var shown: [Card] { let all = manager.all, old = all.filter { [.kept, .tossed].contains($0.state) }.sorted { ($0.decidedAt ?? 0) > ($1.decidedAt ?? 0) }.prefix(20); return all.filter { ![.kept, .tossed].contains($0.state) }.sorted { ($0.doneAt ?? $0.createdAt) > ($1.doneAt ?? $1.createdAt) } + old }
+  private var shown: [Card] { let all = manager.all.filter(manager.shows), old = all.filter { [.kept, .tossed].contains($0.state) }.sorted { ($0.decidedAt ?? 0) > ($1.decidedAt ?? 0) }.prefix(20); return all.filter { ![.kept, .tossed].contains($0.state) }.sorted { ($0.doneAt ?? $0.createdAt) > ($1.doneAt ?? $1.createdAt) } + old }
   /// What a Keep would put in your folder. It changes with every new result.
   private func stamp(_ c: Card) -> String { let r = manager.agents[c.id]?.own.result ?? ""; return String(Self.hash("\(r) \(c.doneAt ?? 0) \(c.state.rawValue)").prefix(16)) }
   private func place(_ c: Card) -> String { (manager.agents[c.id].map { $0.own.base == nil ? $0.own.project : manager.folder($0) } ?? c.project).replacingOccurrences(of: LoginHome.path + "/", with: "~/") }
@@ -178,9 +178,9 @@ import Foundation
   private func onMac(_ a: Manager.Agent, _ q: Ask) throws { if let w = macOnly(a, q) { throw No(code: 403, why: "Only on your Mac. " + w, more: ["mac": w]) } }
   nonisolated static func title(_ c: Card) -> String { String((c.request.components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "").prefix(200)) }
   nonisolated static func row(_ c: Card, _ mark: String?) -> [String: Any] {
-    let (tone, word) = c.status, group = [.needsMe: "needs", .done: "ready", .failed: "ready", .working: "working", .queued: "working"][c.state] ?? "done"
+    let (tone, word) = c.status, group = [.needsMe: "needs", .done: "ready", .failed: "ready", .working: "working", .queued: "working"][c.trying ? .working : c.state] ?? "done"
     var o: [String: Any] = ["id": c.id, "title": title(c), "project": (c.project as NSString).lastPathComponent, "model": model(c.model), "group": group, "word": word, "tone": tone.rawValue, "files": c.files.count, "add": c.files.reduce(0) { $0 + $1.additions }, "del": c.files.reduce(0) { $0 + $1.deletions }, "state": c.state.rawValue, "action": c.state == .queued ? "Waiting for a free place" : c.action ?? "", "cub": c.face.rawValue, "pose": c.pose.rawValue]
-    if let s = c.startedAt { o["start"] = s }; if let d = c.decidedAt ?? c.doneAt { o["end"] = d }; if let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "text": a.command.isEmpty ? a.questions.first?.question ?? a.reason ?? "" : a.command] }; return o
+    if let s = c.startedAt { o["start"] = s }; if let d = c.decidedAt ?? c.doneAt { o["end"] = d }; if c.state == .needsMe, let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "text": a.command.isEmpty ? a.questions.first?.question ?? a.reason ?? "" : a.command] }; return o
   }
   nonisolated private static func runs(_ r: RunFacts?) -> Any { r.map { ["exit": Int($0.exitCode), "late": $0.timedOut] as [String: Any] } ?? NSNull() }
   nonisolated static func detail(_ c: Card, _ log: [LogLine], _ stamp: String, _ folder: String, _ mark: String?, _ only: String? = nil) -> [String: Any] {
@@ -188,7 +188,7 @@ import Foundation
     if let p = c.proof, p.state != .waiting { o["proof"] = ["state": p.state.rawValue, "command": p.command, "note": p.note ?? "", "before": runs(p.before), "after": runs(p.after)] as [String: Any] }
     if c.checks.status != .none || c.checks.note != nil { o["check"] = ["state": c.checks.status.rawValue, "command": c.checks.command ?? "", "note": c.checks.note ?? "", "before": c.checks.failedBefore] as [String: Any] }
     if let f = c.failure { o["failure"] = f.message }
-    if let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "command": a.command, "reason": a.reason ?? "", "risk": a.risk ?? "", "mac": only ?? "", "questions": a.questions.map { q in ["question": q.question, "options": q.options.map { ["label": $0.label, "note": $0.description ?? ""] }] as [String: Any] }] as [String: Any] }
+    if c.state == .needsMe, let a = c.ask { o["ask"] = ["id": mark ?? "", "kind": a.kind.rawValue, "command": a.command, "reason": a.reason ?? "", "risk": a.risk ?? "", "mac": only ?? "", "questions": a.questions.map { q in ["question": q.question, "options": q.options.map { ["label": $0.label, "note": $0.description ?? ""] }] as [String: Any] }] as [String: Any] }
     o["chat"] = ChatLine.of(c, log).suffix(150).map { l in var x: [String: Any] = ["k": l.kind.rawValue, "t": String(l.text.prefix(8000))]; if let m = l.mail { x["mail"] = m.rawValue }; if let i = l.id { x["id"] = i }; return x }
     let steps = LogStep.of(log, request: c.request), from = max(0, steps.count - 200); o["steps"] = steps[from...].enumerated().map { n, s in ["n": from + n, "k": "\(s.kind)", "t": String(s.text.prefix(300)), "bad": s.bad, "more": s.more] as [String: Any] }; return o
   }
@@ -305,7 +305,7 @@ import Foundation
   static let words = ["needs": ("Needs you", "An agent has a question for you"), "ready": ("Ready", "A result is ready to look at"), "failed": ("Failed", "An agent could not finish")]
   static func payload(_ kind: String, _ card: String, _ origin: String) -> Data { let (t, b) = words[kind]!; return (try? JSONSerialization.data(withJSONObject: ["web_push": 8030, "notification": ["title": t, "body": b, "navigate": origin + "/#a=" + card, "tag": card]] as [String: Any], options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data() }
   private func news(_ c: Card, _ a: Manager.Attention) {
-    let kind: String; switch a { case .needsMe, .stuck: kind = "needs"; case .done, .raced: kind = "ready"; case .failed: kind = "failed"; case .budget: return }
+    let kind: String; switch a { case .needsMe, .stuck, .ways: kind = "needs"; case .done, .raced: kind = "ready"; case .failed: kind = "failed"; case .budget: return }
     for d in saved.devices where d.ok && !d.mute.contains(kind) { guard let p = d.push, Push.fine(p), let u = URL(string: p.endpoint), let sealed = try? Push.seal(Self.payload(kind, c.id, place.origin), p), let t = try? token(u) else { continue }
       var r = URLRequest(url: u); r.httpMethod = "POST"; r.httpBody = sealed; for (k, v) in ["TTL": "3600", "Urgency": "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "Topic": Self.short(c.id), "Authorization": "vapid t=\(t), k=\(vapid.publicKey.x963Representation.url64)"] { r.setValue(v, forHTTPHeaderField: k) }
       Task { [post] in if let n = try? await post(r), n == 404 || n == 410 { self.change(d.id) { if $0.push == p { $0.push = nil } } } } }

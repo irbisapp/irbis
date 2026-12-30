@@ -2,7 +2,7 @@ import Foundation
 
 /// Claude Code, driven through its streamed JSON in both directions.
 final class Claude: AgentTool {
-  let id = "claude", name = "Claude Code", far = true
+  let id = "claude", name = "Claude Code", far = true, forks = true
   private static let tools = "Bash,Read,Edit,Write,NotebookEdit,WebFetch,WebSearch,AskUserQuestion,TodoWrite", readTools = "Read,Grep,Glob"
   // Settings files are not loaded, so an allow rule or hook in one cannot get around Irbis's approvals.
   static let common = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--strict-mcp-config", "--permission-prompt-tool", "stdio"]
@@ -14,7 +14,7 @@ final class Claude: AgentTool {
     let memory = o.far.map { Remote.memory($0, o.cwd) } ?? ["CLAUDE.md", ".claude/CLAUDE.md"].compactMap { read(o.cwd + "/" + $0) }.joined(separator: "\n\n"), own = o.personal ? read(home + "/CLAUDE.md") ?? "" : ""
     var a = mine ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--settings", guarded, "--permission-prompt-tool", "stdio"] : o.far != nil ? common + ["--settings", guarded] : common // On a server nothing else stands around its copy, so no command goes without Irbis.
     a += ["--tools", o.readOnly ? readTools : tools + (mine ? ",Skill" : ""), "--permission-mode", o.readOnly ? "manual" : "acceptEdits", "--disallowedTools", "Bash(git push *)"]
-    if !o.model.isEmpty, o.model != "default" { a += ["--model", o.model] }; if let r = o.resume { a += ["--resume", r] }; if !o.folders.isEmpty { a += ["--add-dir"] + o.folders }
+    if !o.model.isEmpty, o.model != "default" { a += ["--model", o.model] }; if let r = o.resume { a += ["--resume", r] + (o.fork ? ["--fork-session"] : []) }; if !o.folders.isEmpty { a += ["--add-dir"] + o.folders }
     let say = [own.isEmpty ? nil : "The user's own instructions from ~/.claude/CLAUDE.md:\n\n" + own, memory.isEmpty ? nil : "Project instructions from CLAUDE.md:\n\n" + memory].compactMap { $0 }.joined(separator: "\n\n"); return say.isEmpty ? a : a + ["--append-system-prompt", say]
   }
   /// Who asks, when it is something of your own setup: what "Allow for this agent" remembers, what you read, and why.
@@ -23,7 +23,7 @@ final class Claude: AgentTool {
     guard tool.hasPrefix("mcp__") else { return nil }; let p = tool.dropFirst(5).components(separatedBy: "__"); return (tool, (p.count > 1 ? p.dropFirst().joined(separator: "__") : tool) + (i.isEmpty ? "" : " " + all), "It wants to use your MCP server \(p[0]):")
   }
   static let hello: [String: Any] = ["type": "control_request", "request_id": "init", "request": ["subtype": "initialize"]]
-  static func question(_ q: [String: Any]) -> Question { Question(question: q["question"] as? String ?? "", options: (q["options"] as? [[String: Any]] ?? []).map { .init(label: $0["label"] as? String ?? "", description: $0["description"] as? String) }) }
+  static func question(_ q: [String: Any]) -> Question { Question(question: q["question"] as? String ?? "", options: (q["options"] as? [[String: Any]] ?? []).map { .init(label: $0["label"] as? String ?? "", description: $0["description"] as? String) }, multiple: q["multiSelect"] as? Bool == true ? true : nil) }
 
   func detect() -> ToolStatus {
     var s = ToolStatus(id: id, name: name, at: Date().timeIntervalSince1970)

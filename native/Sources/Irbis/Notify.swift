@@ -20,6 +20,7 @@ final class Banner: NSObject, UNUserNotificationCenterDelegate {
 extension Note {
   init(_ c: Card, _ a: Manager.Attention) {
     let why = c.ask?.reason ?? ""; switch a {
+    case .ways: self.init(.needsMe, c.fork?.note == nil ? "Both answers are ready" : "Neither answer passed", "\(c.name). \(c.ask?.questions.first?.question ?? "")", card: c.id)
     case .raced: self.init(.done, "The race is over", c.name, card: c.id)
     case .done: self.init(.done, c.look.1, c.name, card: c.id); case .failed: self.init(.failed, "Failed", "\(c.name). \(c.failure?.message ?? "")", card: c.id)
     case .needsMe: self.init(.needsMe, "Needs you", c.ask?.command.isEmpty == false ? "\(c.name): \(c.ask!.command)" : why.isEmpty ? c.name : "\(c.name). \(why)", card: c.id)

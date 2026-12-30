@@ -36,6 +36,6 @@ extension Manager {
   }
   /// One word for a whole race, once nobody works anymore. True when this card is in one, so it says nothing by itself.
   func finished(_ a: Agent) -> Bool {
-    guard a.card.race != nil else { return false }; let l = racers(a.card.id).filter { $0.state != .tossed }; guard l.count > 1 else { return false }; if l.allSatisfy(\.over) { tell(a, .raced) }; return true
+    if !shows(a.card) { return true }; guard a.card.race != nil else { return false }; let l = racers(a.card.id).filter { $0.state != .tossed }; guard l.count > 1 else { return false }; if l.allSatisfy(\.over) { tell(a, .raced) }; return true
   }
 }

@@ -129,6 +129,27 @@ extension Manager {
     await endWeb(a); try fresh(a, token); set(a) { $0.visual = v }
   }
 
+  // ---- a picture of each way ----
+
+  /// How the page looks with this answer. It asks nothing: without your earlier yes to this project's web server there is no picture.
+  func portray(_ a: Agent, _ token: Int) async throws {
+    guard a.card.trail != nil, a.card.kind != .explain, makePage != nil, !a.card.files.isEmpty else { return }; let dir = folder(a), s = store.settings, p = a.card.project
+    guard try await background({ Self.serve(s, p, in: dir).map { s.served[p]?.contains(Serve.key($0, dir)) == true } }) == true else { return }; try fresh(a, token); try await sit(a, token)
+  }
+  private func sit(_ a: Agent, _ token: Int) async throws {
+    set(a) { $0.action = "Taking a picture of its page" }; var i = pointed(a.card) ?? Item(kind: .element, label: ""); if i.url == nil { i.url = home(a).absoluteString; i.size = [1200, 800] }; i.kind = .element
+    do { try await serve(a, asked: true); try fresh(a, token); let r = try await shoot(a, i, "way"); try fresh(a, token); set(a) { $0.picture = r.file } } catch let e as Problem { try fresh(a, token); log(a, .error, e.description) }
+    await endWeb(a); try fresh(a, token)
+  }
+  /// You asked to see them. That is your yes to this web server, for these ways and the next ones.
+  public func portrayAll(_ ids: [String]) async throws {
+    for id in ids { guard let a = agents[id], a.card.state == .done, !a.busy, a.card.picture == nil, FileManager.default.fileExists(atPath: a.own.worktree) else { continue }
+      let dir = folder(a), s = store.settings, p = a.card.project, res = a.own.result, keep = a.card.leftOut.map(\.path), tree = a.own.worktree; guard let c = try await background({ Self.serve(s, p, in: dir) }) else { throw Problem("Irbis found no command that starts this project's web server. Set one in Settings, Browser.") }
+      let key = Serve.key(c, dir); if store.settings.served[p]?.contains(key) != true { store.settings.served[p, default: []].append(key) }; a.busy = true; let t = a.token; defer { if a.token == t { a.busy = false } }
+      do { if a.web.server?.alive != true { _ = try await reservePort(a, t) }; try await sit(a, t); if let res { try await background { try Self.reset(tree, to: res, keep: keep) } } } catch is Problem {} catch { if a.token != t { return } }; if a.token == t { set(a) { $0.action = nil } }
+    }
+  }
+
   // ---- Try it ----
 
   /// Starts the server of a finished agent's copy and says where it is. It runs until `endTry`, or until you decide.

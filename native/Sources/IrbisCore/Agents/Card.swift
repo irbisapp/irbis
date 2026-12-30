@@ -19,12 +19,13 @@ public struct Item: Codable, Equatable {
   public init(kind: Kind, label: String, text: String = "", path: String? = nil, dir: Bool = false) { self.kind = kind; self.label = label; self.text = text; self.path = path; self.dir = dir }
 }
 public struct CheckResult: Codable, Equatable { public enum Status: String, Codable { case none, running, passed, failed }; public var status = Status.none, command: String?, exitCode: Int32?, output: String?, failedBefore = false, warnings: [String] = [], note: String?; public init() {} }
-public struct Question: Codable, Equatable { public struct Option: Codable, Equatable { public var label: String, description: String? = nil }; public var question: String, options: [Option] }
+public struct Question: Codable, Equatable { public struct Option: Codable, Equatable { public var label: String, description: String? = nil }; public var question: String, options: [Option], multiple: Bool? = nil }
 /// Something only you can decide.
 public struct Ask: Codable, Equatable { public enum Kind: String, Codable { case permission, rerun, question, stuck, budget, site }; public var id: String, kind: Kind, command = "", reason: String? = nil, risk: String? = nil, canAlwaysAllow = false, questions: [Question] = [], /// Something of your own setup asks, not a command.
-    own: Bool? = nil
+    own: Bool? = nil, /// Its answers are being tried, so the agent that asked rests. And why Irbis tries none.
+    parked: Bool? = nil, alone: String? = nil
   /// Irbis stopped the agent between two steps. Nothing runs until you choose.
-  public var paused: Bool { kind == .stuck || kind == .budget } }
+  public var paused: Bool { kind == .stuck || kind == .budget }; public var rests: Bool { paused || parked == true } }
 public struct Usage: Codable, Equatable { public var input = 0, output = 0, cost: Double? = nil, context: Int? = nil, window: Int? = nil; public var total: Int { input + output }
   /// How full the agent's memory is, when both numbers are known.
   public var full: Double? { guard let c = context, let w = window, w > 0 else { return nil }; return Double(c) / Double(w) } }
@@ -55,6 +56,10 @@ public struct Card: Codable, Equatable {
   public var ended: String? = nil
   /// The race it is in with other models, and what another model said about its change.
   public var race: String? = nil, opinion: Opinion? = nil
+  /// The answer it tries, and the answers that are tried for it.
+  public var trail: Trail? = nil, fork: Fork? = nil
+  /// A picture of its page, when it is one of several ways.
+  public var picture: String? = nil
   /// Its cub, as it was when the agent started. Changing the cub later changes nothing about a running agent.
   public var cub: Cub? = nil
 }
@@ -63,7 +68,7 @@ extension Card {
   public enum Tone: String { case green, red, orange, yellow, blue, gray }
   public var status: (tone: Tone, word: String) {
     if [.kept, .tossed].contains(state), pull != nil, let e = ended { return (.gray, e == "merged" ? "Merged" : "Closed") }
-    switch state { case .needsMe: return (.yellow, ask?.kind == .stuck ? "May be stuck" : ask?.kind == .budget ? "Budget used" : "Needs you"); case .failed: return (.red, failure?.kind == .stopped ? "Stopped" : "Failed"); case .working: return (.blue, "Working"); case .queued: return (.gray, "Queued"); case .kept: return (.gray, pull != nil ? "Pull request" : commit != nil ? "Committed" : "Kept"); case .tossed: return (.gray, pull != nil ? "Pull request" : commit != nil ? "Pushed" : kind == .explain ? "Read" : "Tossed"); case .done: break }
+    switch state { case .needsMe: if trying { return (.blue, "Trying both answers") }; if forked, fork?.needs == nil { return (.yellow, "Choose a way") }; return (.yellow, ask?.kind == .stuck ? "May be stuck" : ask?.kind == .budget ? "Budget used" : "Needs you"); case .failed: return (.red, failure?.kind == .stopped ? "Stopped" : "Failed"); case .working: return (.blue, "Working"); case .queued: return (.gray, "Queued"); case .kept: return (.gray, pull != nil ? "Pull request" : commit != nil ? "Committed" : "Kept"); case .tossed: return (.gray, pull != nil ? "Pull request" : commit != nil ? "Pushed" : kind == .explain ? "Read" : "Tossed"); case .done: break }
     if conflicts != nil { return (.orange, "Conflict") }; if kind == .explain { return (.gray, "Answered") }; if proof?.state == .broken { return (.red, "Still broken") }; if proof?.state == .partly { return (.orange, "Partly fixed") }; if visual?.state == .broken { return (.red, "Still broken") }
     if checks.status == .failed { return (.red, "Check failed") }; if proof?.state == .fixed || visual?.state == .fixed { return (.green, "Fixed") }; if visual?.state == .changed { return (.blue, "Check the look") }; return checks.status == .passed ? (.green, "Done") : (.gray, "Done, not verified")
   }

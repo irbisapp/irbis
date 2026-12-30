@@ -1,10 +1,11 @@
 // Scripted agent for repeatable tests. Directives live in the request, e.g. [write a.txt hello] [sleep 500].
 import fs from 'node:fs'; import path from 'node:path'; import readline from 'node:readline'; import { spawn, execFile } from 'node:child_process'
-const [, , model, resume, mode] = process.argv, out = m => process.stdout.write(JSON.stringify(m) + '\n')
+const [, , model, from, mode] = process.argv, resume = from.startsWith('fork:') ? '' : from, out = m => process.stdout.write(JSON.stringify(m) + '\n')
 const rl = readline.createInterface({ input: process.stdin }), waiting = new Map(); let first; const prompt = new Promise(r => first = r)
 rl.on('line', l => { const m = JSON.parse(l); if (m.prompt !== undefined) first(m.prompt); else waiting.get(m.id)?.(m) })
 const ask = (m) => new Promise(r => { waiting.set(m.id, r); out(m) })
 const p = await prompt; fs.writeFileSync(path.join((process.env.IRBIS_FAKE_DIR ?? process.env.CUE_FAKE_DIR) ?? '/tmp', `prompt-${Date.now()}-${process.pid}.txt`), p)
+if (from.startsWith('fork:')) fs.writeFileSync(path.join(process.env.IRBIS_FAKE_DIR ?? '/tmp', `fork-${process.pid}.txt`), `${from}\n${process.cwd()}\n`)
 out({ type: 'session', id: resume || `fake-${process.pid}` }); out({ type: 'model', id: model })
 if (p.includes('CUE_ONESHOT_COMMAND')) { out({ type: 'done', summary: 'echo drafted-by-cue' }); process.exit() }
 if (p.includes('CUE_ONESHOT_SPLIT')) { out({ type: 'done', summary: '[{"request":"[write s1.txt one] first part","kind":"build"},{"request":"[write s2.txt two] second part","kind":"build"},{"request":"third part","kind":"build"}]' }); process.exit() }
@@ -20,7 +21,7 @@ for (const [, d, a = ''] of req.matchAll(/\[(\w+) ?([^\]]*)\]/g)) {
   if (d === 'sleep') await new Promise(r => setTimeout(r, +f))
   if (d === 'ask') { const r = await ask({ type: 'permission', id: `p${++n}`, command: a }); if (r.decision === 'allow') { fs.writeFileSync('ran.txt', a + '\n') } else summary = 'That was denied, so I skipped it' }
   if (d === 'own') { const [key, ...t] = a.split(' '), r = await ask({ type: 'own', id: `o${++n}`, key, text: t.join(' '), reason: 'It wants to use your MCP server mine:' }); fs.appendFileSync('own.txt', `${t.join(' ')} ${r.decision}\n`) }
-  if (d === 'question') { const r = await ask({ type: 'question', id: `q${++n}`, questions: [{ question: a, multi: false, options: [{ label: 'Red' }, { label: 'Blue' }] }] }); fs.writeFileSync('answer.txt', Object.values(r.answers)[0] + '\n') }
+  if (d === 'question') { const r = await ask({ type: 'question', id: `q${++n}`, questions: a.split(' && ').map(q => { const [t, ...o] = q.split('|'); return { question: t, multiSelect: t.startsWith('Any '), options: (o.length ? o : ['Red', 'Blue']).map(x => ({ label: x.split(':')[0], description: x.split(':')[1] })) } }) }); fs.writeFileSync('answer.txt', Object.values(r.answers)[0] + '\n') }
   if (d === 'browse') { const c = `irbis browser ${a.replace(/http:..<(\d+)>(\S*)/, "'http://[::ffff:7f00:1]:$1$2'")}`, r = await ask({ type: 'permission', id: `b${++n}`, command: c }), o = r.decision === 'allow' ? await new Promise(z => execFile('/bin/sh', ['-c', c], (e, out, err) => z(`${e ? `exit ${e.code}: ` : ''}${out}${err}`))) : 'denied\n'; fs.appendFileSync(path.join(process.env.IRBIS_FAKE_DIR ?? '/tmp', 'browse.log'), `$ ${c}\n${o}\n`) }
   if (d === 'child') { spawn('/bin/sh', ['-c', `sleep ${f} & sleep ${f}`], { detached: true, stdio: 'ignore' }).unref() }
   if (d === 'say') { summary = a; out({ type: 'text', text: a }) }
