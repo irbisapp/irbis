@@ -101,10 +101,11 @@ extension Manager {
 
   private func pointed(_ c: Card) -> Item? { c.items.first { [.element, .console].contains($0.kind) && $0.url.flatMap(URL.init(string:)).map(Address.local) == true } }
   /// Opens the page you pointed at in the agent's copy, does what you did there, and looks. The page is new every time.
-  private func shoot(_ a: Agent, _ i: Item, _ name: String?) async throws -> (file: String?, same: Bool, found: Bool, lines: [PageLine]) {
+  private func shoot(_ a: Agent, _ i: Item, _ name: String?, whole: Bool = false) async throws -> (file: String?, same: Bool, found: Bool, lines: [PageLine]) {
     guard let was = i.url.flatMap(URL.init(string:)), var c = URLComponents(url: was, resolvingAgainstBaseURL: false), let p = makePage?() else { throw Problem("Irbis's browser is not available.") }; defer { p.close() }
     c.scheme = "http"; c.host = "localhost"; c.port = a.card.port; p.places = [Address.place(home(a))]; p.asks = { _, _ in false }; if let s = i.size, s.count == 2 { p.size(s[0], s[1]) } else { p.size(a.web.size.0, a.web.size.1) }
     _ = try await p.open(c.url!); try await p.replay(i.steps ?? [], scroll: i.scroll ?? 0); guard let name else { try await Task.sleep(nanoseconds: 700_000_000); return (nil, true, true, p.console) }
+    if whole { if let s = i.selector { _ = try? await p.scroll(s) }; let f = store.folder(a.card.id) + "/output/\(name).png"; try await Self.save(try await p.picture(nil), f); return (f, true, true, p.console) }
     var found = true, d: Data; do { d = try await p.picture(i.selector) } catch { found = false; d = try await p.picture(nil) }
     // A second look tells whether the page moves by itself.
     try await Task.sleep(nanoseconds: 700_000_000); let again = try? await p.picture(found ? i.selector : nil), f = store.folder(a.card.id) + "/output/\(name).png"; try await Self.save(d, f); return (f, again == d, found, p.console)
@@ -137,8 +138,10 @@ extension Manager {
     guard try await background({ Self.serve(s, p, in: dir).map { s.served[p]?.contains(Serve.key($0, dir)) == true } }) == true else { return }; try fresh(a, token); try await sit(a, token)
   }
   private func sit(_ a: Agent, _ token: Int) async throws {
-    set(a) { $0.action = "Taking a picture of its page" }; var i = pointed(a.card) ?? Item(kind: .element, label: ""); if i.url == nil { i.url = home(a).absoluteString; i.size = [1200, 800] }; i.kind = .element
-    do { try await serve(a, asked: true); try fresh(a, token); let r = try await shoot(a, i, "way"); try fresh(a, token); set(a) { $0.picture = r.file } } catch let e as Problem { try fresh(a, token); log(a, .error, e.description) }
+    set(a) { $0.action = "Taking a picture of its page" }; var i = pointed(a.card) ?? Item(kind: .element, label: ""); if i.url == nil { i.url = home(a).absoluteString }; i.kind = .element
+    // The whole page, as wide as on a desk, unless you looked at it as a phone. An answer often changes something beside the thing you pointed at.
+    if (i.size?.first ?? 1200) > 440 { i.size = [1200, 800] }; i.scroll = nil
+    do { try await serve(a, asked: true); try fresh(a, token); let r = try await shoot(a, i, "way", whole: true); try fresh(a, token); set(a) { $0.picture = r.file } } catch let e as Problem { try fresh(a, token); log(a, .error, e.description) }
     await endWeb(a); try fresh(a, token)
   }
   /// You asked to see them. That is your yes to this web server, for these ways and the next ones.

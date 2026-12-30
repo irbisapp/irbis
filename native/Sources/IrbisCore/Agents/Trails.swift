@@ -11,8 +11,14 @@ public struct Fork: Codable, Equatable { public enum State: String, Codable { ca
 /// How a way starts, so that it can start again.
 struct Way: Codable { var message: String, session: String, from: String }
 
+extension Question {
+  /// Agents like to explain first and ask at the end. The part that asks, and what comes before it.
+  public static func short(_ question: String) -> (lead: String, ask: String) { let t = question.trimmingCharacters(in: .whitespacesAndNewlines); guard t.count > 60, let r = t.range(of: #"[.!?:]\s+(?=[^.!?]*\?$)"#, options: .regularExpression) else { return ("", t) }; return (t[..<r.upperBound].trimmingCharacters(in: .whitespaces), String(t[r.upperBound...])) }
+}
 extension Card {
   /// Nobody waits for you yet: its answers are being tried.
+  /// What Irbis saw for one of several ways: 2 it passed, 1 nothing could be run, 0 it did not pass. That the page looks different is what you asked for, and no doubt about the tests.
+  public var sure: Int { standing == 1 && checks.status == .passed ? 2 : standing }
   public var trying: Bool { state == .needsMe && fork?.state == .trying && fork?.picked == nil && fork?.needs == nil }
   /// Its question is answered in more than one way, and you have not chosen.
   public var forked: Bool { state == .needsMe && fork != nil && ask?.parked == true }
@@ -101,7 +107,7 @@ extension Manager {
     Task {
       let done = l.count == f.ways.count && l.allSatisfy { $0.state == .done }, r = a.compactMap(\.own.result), same = done && r.count == l.count ? (try? await background { Set(try r.map { try Git.text(root, ["rev-parse", $0 + "^{tree}"]) }).count == 1 }) ?? false : false
       guard agents[id] === p, p.card.fork?.picked == nil, p.card.fork?.state == .trying, a.map(\.token) == stamp, a.allSatisfy({ !$0.busy || $0.parking != nil }), !closed else { return }
-      let good = l.filter { $0.state == .done && $0.standing == 2 }, bad = l.filter { $0.state == .done && $0.standing == 0 }, name = { (c: Card) in "“\(self.answer(of: c, under: id))”" }
+      let good = l.filter { $0.state == .done && $0.sure == 2 }, bad = l.filter { $0.state == .done && $0.sure == 0 }, name = { (c: Card) in "“\(self.answer(of: c, under: id))”" }
       if same { return went(a[0], "Both answers came out the same, so Irbis went on with \(name(l[0])).") }
       if done, good.count == 1, bad.count == l.count - 1, let g = agents[good[0].id] { return went(g, "\(name(bad[0])) did not pass, so Irbis went on with \(name(good[0])).") }
       set(p) { $0.fork?.state = .ready; $0.fork?.note = done && bad.count == l.count ? "Irbis tried both answers, and neither passed." : nil }; tell(p, .ways)
@@ -128,7 +134,8 @@ extension Manager {
       // What Irbis settles by itself is this one question. The one before it stays yours.
       if let why { log(p, .info, why); if let t = p.card.trail { weigh(t.parent) }; break }
     }
-    save(w)
+    // Another one may stand for all of them in the list now, so each is told.
+    for x in tree(w.card.id) { if let a = agents[x] { save(a) } }
   }
   /// Stops an agent and every way under it, because you went another way.
   private func halt(_ id: String, whole: Bool = true) {

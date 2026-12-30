@@ -114,6 +114,14 @@ import XCTest
     m.pick(s[0].id); XCTAssertEqual(m.seen.map(\.status.word), ["Needs you"]); m.answer(s[0].id, s[0].ask!.id, ["Which font?": "Sans"]); try await until("the third question") { m.card(s[0].id)?.state == .done }
     m.pick(s[1].id); _ = try await m.keep(s[1].id); XCTAssertEqual(Disk.read(dir + "/large.txt"), "x\n"); XCTAssertEqual(Disk.read(dir + "/red.txt"), "x\n"); XCTAssertNil(Disk.read(dir + "/blue.txt")); try await until("the rest to go") { m.every.filter { $0.state == .tossed }.count == 4 }; Worktree.dropRefs(dir, id: s[1].id); try await clean()
   }
+  func testTheShortQuestion() {
+    let q = Question.short("The spike in the Response time chart is checkout and webhooks slowing down together, and the board doesn't say so. How should it tell you?"); XCTAssertEqual(q.ask, "How should it tell you?"); XCTAssertTrue(q.lead.hasSuffix("doesn't say so."))
+    for whole in ["Which color?", "Red. Or blue?", "One long question without any full stop in it that goes on and on, and still is only one question?", "It is not even a question. It is only a very long statement that ends with a full stop."] { XCTAssertEqual(Question.short(whole).ask, whole); XCTAssertEqual(Question.short(whole).lead, "") }
+  }
+  /// The page looks different, as asked, and the tests pass. That is proven, not a doubt.
+  func testANewLookWithPassingTestsCounts() {
+    var c = Card(id: "a", project: "/p", kind: .fix, request: "x", items: [], model: Model(tool: "fake", id: "m", name: "m"), requested: "m", createdAt: 0); c.state = .done; c.visual = Visual(state: .changed); XCTAssertEqual(c.sure, 1); c.checks.status = .passed; XCTAssertEqual(c.standing, 1); XCTAssertEqual(c.sure, 2); c.checks.status = .failed; XCTAssertEqual(c.sure, 0); c.checks.status = .passed; c.visual = Visual(state: .broken); XCTAssertEqual(c.sure, 0)
+  }
   func testAnInnerQuestionThatSettlesItselfLeavesTheOuterOneToYou() async throws {
     try open(plan: ["this answer: Red": "[write red.txt x] [question Which size?|Small|Large]", "this answer: Blue": "[write blue.txt x] [sleep 1500]", "this answer: Small": "[sub sum.js a + b=>a - b]", "this answer: Large": "[write large.txt x]"]); let id = try await ask("Color it [question Which color?]"), l = try await ready(id)
     XCTAssertNil(m.card(id)?.fork?.picked); XCTAssertEqual(l[0].fork?.note, "“Small” did not pass, so Irbis went on with “Large”."); XCTAssertEqual(l[1].state, .done); XCTAssertEqual(m.seen.map(\.id), [id]); XCTAssertEqual(news.map(\.1), [.ways]); m.pick(l[0].id); XCTAssertEqual(m.seen.map { $0.trail?.answer }, ["Large"], "the way you took goes on where it already is")

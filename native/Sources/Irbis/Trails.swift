@@ -6,7 +6,7 @@ final class TrailSheet: Pane {
   private struct Leaf { var card: Card, rect: NSRect }
   let id: String; private let manager: Manager
   private var leaves: [Leaf] = [], box = NSRect.zero, words: [(NSAttributedString, NSRect)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], shots: [(NSImage, NSRect)] = [], tiles: [(NSRect, Bool)] = [], wells: [NSRect] = []
-  private var buttons: [Button] = [], faces: [String: CubView] = [:], paws: [CAShapeLayer] = [], loaded: [String: (Date, NSImage)] = [:], at: String?, full = false, every = false, walked = false, waiting = false, line: NSRect?, timer: Timer?
+  private var buttons: [Button] = [], faces: [String: CubView] = [:], paws: [CAShapeLayer] = [], loaded: [String: (Date, NSImage)] = [:], at: String?, full = false, every = false, walked = false, waiting = false, lift: CGFloat = 0, room: CGFloat = 0, line: NSRect?, timer: Timer?
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Later") { [weak self] in self?.close() }; private let own = Field("Your own answer", label: "Your own answer"); private var typing = false
   var close: () -> Void = {}, take: (String) -> Void = { _ in }, open: (String) -> Void = { _ in }, answer: (String) -> Void = { _ in }, show: ([String]) -> Void = { _ in }
   init(_ i: String, _ m: Manager) {
@@ -25,7 +25,7 @@ final class TrailSheet: Pane {
     case .queued: return (T.gray, nil, "Waits in line"); case .working: return (T.blue, nil, c.action ?? "Working")
     case .needsMe: return c.trying ? (T.blue, nil, "Trying both answers") : c.ask?.kind == .budget ? (T.orange, "circle-question-mark", "Stopped at its limit") : c.ask?.kind == .question ? (T.yellow, "circle-question-mark", "Asks one more thing") : (T.yellow, "circle-question-mark", "Needs a yes from you")
     case .failed: return (c.failure?.kind == .stopped ? T.gray : T.red, "x", c.failure?.kind == .stopped ? "Stopped" : "Did not finish")
-    default: return c.standing == 2 ? (T.green, "check", "Proven") : c.standing == 0 ? (T.red, "x", "Did not pass") : (T.gray, "circle-question-mark", "Could not check") }
+    default: return c.sure == 2 ? (T.green, "check", "Proven") : c.sure == 0 ? (T.red, "x", "Did not pass") : (T.gray, "circle-question-mark", "Could not check") }
   }
   private func picture(_ f: String?) -> NSImage? {
     guard let f, let d = (try? FileManager.default.attributesOfItem(atPath: f))?[.modificationDate] as? Date else { return nil }; if let l = loaded[f], l.0 == d { return l.1 }; guard let i = NSImage(contentsOfFile: f), i.size.width > 0 else { return nil }; loaded[f] = (d, i); return i
@@ -36,12 +36,13 @@ final class TrailSheet: Pane {
 
   func build() {
     guard let root = manager.card(id), root.fork != nil, bounds.width > 0 else { return }; let cards = ends(id); guard !cards.isEmpty else { return }; let shown = manager.face(id)?.id, had = buttons.firstIndex { window?.firstResponder === $0 }
-    if at == nil || !cards.contains(where: { $0.id == at }) { at = cards.first { $0.id == shown }?.id ?? cards.max { ($0.over ? $0.standing : -1) < ($1.over ? $1.standing : -1) }.flatMap { best in cards.first { $0.standing == best.standing && $0.over == best.over } }?.id ?? cards[0].id }
+    if at == nil || !cards.contains(where: { $0.id == at }) { at = cards.first { $0.id == shown }?.id ?? cards.max { ($0.over ? $0.sure : -1) < ($1.over ? $1.sure : -1) }.flatMap { best in cards.first { $0.sure == best.sure && $0.over == best.over } }?.id ?? cards[0].id }
     words = []; pics = []; shots = []; tiles = []; wells = []; line = nil; buttons.forEach { $0.removeFromSuperview() }; buttons = []; paws.forEach { $0.removeFromSuperlayer() }; paws = []
-    let W = min(bounds.width - 48, 1280), H = min(bounds.height - 72, 860); box = NSRect(x: ((bounds.width - W) / 2).rounded(), y: max(40, ((bounds.height - H) / 2).rounded()), width: W, height: H); let L = box.minX + 24, cubs = manager.store.settings.showsCubs, q = root.ask?.questions.first?.question ?? cards[0].trail?.question ?? "", extra = manager.extra(id)
+    let W = min(bounds.width - 48, 1280), H = min(bounds.height - 72, 860); box = NSRect(x: ((bounds.width - W) / 2).rounded(), y: max(40, ((bounds.height - H) / 2).rounded()), width: W, height: H); let L = box.minX + 24, cubs = manager.store.settings.showsCubs, (lead, q) = Question.short(root.ask?.questions.first?.question ?? cards[0].trail?.question ?? ""), extra = manager.extra(id)
     x.frame = NSRect(x: box.maxX - 42, y: box.minY + 16, width: 26, height: 24); words.append((T.str(q, T.ui(20, medium: true), T.text, line: 26), NSRect(x: L, y: box.minY + 18, width: W - 110, height: 26)))
+    lift = lead.isEmpty ? 0 : 20; if lift > 0 { words.append((T.str(lead, T.ui(), T.dim), NSRect(x: L, y: box.minY + 46, width: W - 110, height: 20))) }
     let f = root.fork!, busy = cards.contains { [.queued, .working].contains($0.state) }, say = f.note ?? (f.picked != nil ? "The others stay until you keep or toss." : f.needs != nil ? "One of them needs a yes from you." : busy ? "Irbis is trying both. You can take one at any time." : cards.count == 2 ? "Both are ready. Nothing is in your project until you keep one." : "They are ready. Nothing is in your project until you keep one.")
-    words.append((T.str(say + (extra > 0 ? "   \(tokens(extra)) tokens extra" : ""), T.ui(), T.dim), NSRect(x: L, y: box.minY + 46, width: W - 110, height: 20)))
+    words.append((T.str(say + (extra > 0 ? "   \(tokens(extra)) tokens extra" : ""), T.ui(), lift > 0 ? T.quiet : T.dim), NSRect(x: L, y: box.minY + 46 + lift, width: W - 110, height: 20)))
     if full, let c = cards.first(where: { $0.id == at }) { large(c, L, W) } else { map(root, cards, L, W, H, cubs, shown) }; foot(root, cards, L, W, H)
     for (k, v) in faces where full || !cubs || !(k == id || cards.contains { $0.id == k } || cards.contains { $0.trail?.parent == k }) { v.removeFromSuperview(); faces[k] = nil }
     if let had, buttons.indices.contains(had) { window?.makeFirstResponder(buttons[had]) }; walked = true; needsDisplay = true
@@ -51,12 +52,13 @@ final class TrailSheet: Pane {
   // ---- the trails ----
 
   private func map(_ root: Card, _ cards: [Card], _ L: CGFloat, _ W: CGFloat, _ H: CGFloat, _ cubs: Bool, _ shown: String?) {
-    let deep = cards.contains { $0.trail?.parent != id }, n = CGFloat(cards.count), gap: CGFloat = 20, one = min(520, ((W - 48 - gap * (n - 1)) / n).rounded(.down)), all = one * n + gap * (n - 1), start = NSPoint(x: box.midX, y: box.minY + 104), top = start.y + (deep ? 128 : 74), low = box.maxY - 62
+    let deep = cards.contains { $0.trail?.parent != id }, n = CGFloat(cards.count), gap: CGFloat = 20, one = min(520, ((W - 48 - gap * (n - 1)) / n).rounded(.down)), all = one * n + gap * (n - 1), start = NSPoint(x: box.midX, y: box.minY + 104 + lift), top = start.y + (deep ? 128 : 74), low = box.maxY - 62
     if cubs { face(root, 44, start.x - 22, start.y - 22) }
+    room = cards.map { under($0, one - 28).reduce(0) { $0 + $1.1 + 6 } }.max() ?? 0
     for (i, c) in cards.enumerated() { let r = NSRect(x: (box.midX - all / 2 + CGFloat(i) * (one + gap)).rounded(), y: top, width: one, height: low - top); leaves = i == 0 ? [] : leaves; leaves.append(Leaf(card: c, rect: r)); leaf(c, r, cubs, shown == c.id) }
     // An answer that led to a question of its own stands halfway.
     var from: [String: NSPoint] = [id: NSPoint(x: start.x, y: start.y + (cubs ? 30 : 0))]
-    for w in manager.ways(id) { let mine = leaves.filter { $0.card.trail?.parent == w.id }; guard !mine.isEmpty else { continue }; let m = NSPoint(x: (mine.first!.rect.minX + mine.last!.rect.maxX) / 2, y: start.y + 58), name = T.str(w.trail?.name ?? "", T.ui(13, medium: true), T.text), ask = T.str(w.fork?.note ?? w.ask?.questions.first?.question ?? mine[0].card.trail?.question ?? "", T.ui(12), T.dim), tw = min(mine.last!.rect.maxX - mine.first!.rect.minX - 50, max(T.size(name, 900).width, T.size(ask, 900).width) + 2), bx = m.x - (tw + (cubs ? 42 : 0)) / 2
+    for w in manager.ways(id) { let mine = leaves.filter { $0.card.trail?.parent == w.id }; guard !mine.isEmpty else { continue }; let m = NSPoint(x: (mine.first!.rect.minX + mine.last!.rect.maxX) / 2, y: start.y + 58), name = T.str(w.trail?.name ?? "", T.ui(13, medium: true), T.text), ask = T.str(w.fork?.note ?? Question.short(w.ask?.questions.first?.question ?? mine[0].card.trail?.question ?? "").ask, T.ui(12), T.dim), tw = min(mine.last!.rect.maxX - mine.first!.rect.minX - 50, max(T.size(name, 900).width, T.size(ask, 900).width) + 2), bx = m.x - (tw + (cubs ? 42 : 0)) / 2
       if cubs { face(w, 32, bx, m.y - 16) }; words.append((name, NSRect(x: bx + (cubs ? 42 : 0), y: m.y - 20, width: tw, height: 20))); words.append((ask, NSRect(x: bx + (cubs ? 42 : 0), y: m.y, width: tw, height: 18))); walk(from[id]!, NSPoint(x: m.x, y: m.y - 24), w, on: mine.contains { $0.card.id == at }); from[w.id] = NSPoint(x: m.x, y: m.y + 20) }
     for l in leaves { walk(from[l.card.trail?.parent ?? id] ?? from[id]!, NSPoint(x: l.rect.midX, y: l.rect.minY - 8), l.card, on: l.card.id == at) }
   }
@@ -75,17 +77,22 @@ final class TrailSheet: Pane {
 
   // ---- what came out ----
 
+  /// What stands below the picture: what Irbis ran, what the agent says, how much it changed.
+  private func under(_ c: Card, _ w: CGFloat) -> [(NSAttributedString, CGFloat, NSImage?)] {
+    var under: [(NSAttributedString, CGFloat, NSImage?)] = []
+    if let p = c.proof, let a = p.after { under.append((T.str("\(p.command)  Exit \(p.before?.exitCode ?? 1) → \(a.exitCode)", T.mono(12), T.dim), 18, T.icon(p.state == .fixed ? "check" : "x", p.state == .fixed ? T.green : T.red, 14))) }
+    if [.passed, .failed].contains(c.checks.status), let k = c.checks.command, k != c.proof?.command { let ok = c.checks.status == .passed; under.append((T.str(k, T.mono(12), T.dim), 18, T.icon(ok ? "check" : "x", ok ? T.green : T.red, 14))) }
+    let said = c.state == .failed ? c.failure?.message : c.state == .needsMe ? c.ask.map { $0.command.isEmpty ? $0.questions.first?.question ?? $0.reason ?? "" : $0.command } : c.state == .done ? c.summary : c.trail?.detail; if let said, !said.isEmpty { let s = T.str(said, T.ui(12), c.state == .needsMe ? T.yellow : T.text, line: 17, wrap: true); under.append((s, min(51, T.size(s, w).height), nil)) }
+    if c.state == .done { let m = NSMutableAttributedString(attributedString: T.str("+\(c.added)", T.mono(11), T.green, line: 16)); m.append(T.str(" −\(c.gone)", T.mono(11), T.red, line: 16)); m.append(T.str("   \(c.files.count == 1 ? "1 file" : "\(c.files.count) files")", T.ui(11), T.dim, line: 16)); under.append((m, 16, nil)) }
+    return under
+  }
   private func leaf(_ c: Card, _ r: NSRect, _ cubs: Bool, _ followed: Bool) {
     let on = c.id == at, X = r.minX + 14, w = r.width - 28, v = Self.verdict(c), nest: CGFloat = cubs ? 42 : 0; var y = r.minY + 14; tiles.append((r, on)); if cubs { face(c, 32, X, y) }
     func put(_ s: NSAttributedString, _ h: CGFloat, x: CGFloat = 0, max: CGFloat = 1e4) { let t = min(max, h == 0 ? T.size(s, w - x).height : h); words.append((s, NSRect(x: X + x, y: y, width: w - x, height: t))); y += t }
     put(T.str(c.trail?.name ?? "", T.ui(14, medium: true), T.text), 18, x: nest); var vx = nest; if let i = v.1.flatMap({ T.icon($0, v.0, 14) }) { pics.append((i, X + nest, y + 2)); vx += 20 } else { if cubs { vx = nest } }; put(T.str(followed ? v.2 + ", you follow this one" : v.2, T.ui(12), v.1 == nil ? T.dim : v.0), 18, x: vx); y += 12
     // From below: what you can do, what the agent says, and what Irbis ran.
-    let end = r.maxY - 12 - 28 - 10; var under: [(NSAttributedString, CGFloat, NSImage?)] = []
-    if let p = c.proof, let a = p.after { under.append((T.str("\(p.command)  Exit \(p.before?.exitCode ?? 1) → \(a.exitCode)", T.mono(12), T.dim), 18, T.icon(p.state == .fixed ? "check" : "x", p.state == .fixed ? T.green : T.red, 14))) }
-    if [.passed, .failed].contains(c.checks.status), let k = c.checks.command, k != c.proof?.command { let ok = c.checks.status == .passed; under.append((T.str(k, T.mono(12), T.dim), 18, T.icon(ok ? "check" : "x", ok ? T.green : T.red, 14))) }
-    let said = c.state == .failed ? c.failure?.message : c.state == .needsMe ? c.ask.map { $0.command.isEmpty ? $0.questions.first?.question ?? $0.reason ?? "" : $0.command } : c.state == .done ? c.summary : c.trail?.detail; if let said, !said.isEmpty { let s = T.str(said, T.ui(12), c.state == .needsMe ? T.yellow : T.text, line: 17, wrap: true); under.append((s, min(51, T.size(s, w).height), nil)) }
-    if c.state == .done { let m = NSMutableAttributedString(attributedString: T.str("+\(c.added)", T.mono(11), T.green, line: 16)); m.append(T.str(" −\(c.gone)", T.mono(11), T.red, line: 16)); m.append(T.str("   \(c.files.count == 1 ? "1 file" : "\(c.files.count) files")", T.ui(11), T.dim, line: 16)); under.append((m, 16, nil)) }
-    let need = under.reduce(0) { $0 + $1.1 + 6 }, high = end - need - y - 8
+    let end = r.maxY - 12 - 28 - 10, under = self.under(c, w)
+    let need = under.reduce(0) { $0 + $1.1 + 6 }, high = end - max(need, room) - y - 8
     if high > 60 {
       let well = NSRect(x: X, y: y, width: w, height: high); wells.append(well); if let i = picture(c.picture) { shots.append((i, well)) }
       else { rows(c, well) }
@@ -111,8 +118,8 @@ final class TrailSheet: Pane {
   }
   /// One of them over the whole sheet, to see details.
   private func large(_ c: Card, _ L: CGFloat, _ W: CGFloat) {
-    let v = Self.verdict(c), r = NSRect(x: L, y: box.minY + 116, width: W - 48, height: box.maxY - 62 - box.minY - 116); if let i = v.1.flatMap({ T.icon($0, v.0, 14) }) { pics.append((i, L, box.minY + 87)) }
-    let s = NSMutableAttributedString(attributedString: T.str(c.trail?.name ?? "", T.ui(14, medium: true), T.text)); s.append(T.str("   \(v.2)", T.ui(), v.0)); words.append((s, NSRect(x: L + (v.1 == nil ? 0 : 22), y: box.minY + 84, width: W - 80, height: 20))); wells.append(r); if let i = picture(c.picture) { shots.append((i, r)) } else { words.append((T.str(c.checks.output ?? c.summary ?? "", T.mono(12), T.dim, line: 18, wrap: true), r.insetBy(dx: 14, dy: 12))) }
+    let v = Self.verdict(c), r = NSRect(x: L, y: box.minY + 116 + lift, width: W - 48, height: box.maxY - 62 - box.minY - 116 - lift); if let i = v.1.flatMap({ T.icon($0, v.0, 14) }) { pics.append((i, L, box.minY + 87 + lift)) }
+    let s = NSMutableAttributedString(attributedString: T.str(c.trail?.name ?? "", T.ui(14, medium: true), T.text)); s.append(T.str("   \(v.2)", T.ui(), v.0)); words.append((s, NSRect(x: L + (v.1 == nil ? 0 : 22), y: box.minY + 84 + lift, width: W - 80, height: 20))); wells.append(r); if let i = picture(c.picture) { shots.append((i, r)) } else { words.append((T.str(c.checks.output ?? c.summary ?? "", T.mono(12), T.dim, line: 18, wrap: true), r.insetBy(dx: 14, dy: 12))) }
   }
   private func foot(_ root: Card, _ cards: [Card], _ L: CGFloat, _ W: CGFloat, _ H: CGFloat) {
     let y = box.maxY - 42; own.isHidden = !typing; if typing { let r = NSRect(x: L, y: y - 4, width: W - 48, height: 32); line = r; own.frame = NSRect(x: r.minX + 12, y: r.minY + 8, width: r.width - 24, height: 18); return }
@@ -143,7 +150,7 @@ final class TrailSheet: Pane {
   override func draw(_ d: NSRect) {
     let p = box.insetBy(dx: 0.5, dy: 0.5).round(14); T.float.setFill(); p.fill(); T.line.setStroke(); p.stroke()
     for (r, on) in full ? [] : tiles { T.white(on ? 0.075 : 0.035).setFill(); r.round(10).fill() }; for r in wells { T.sunk.setFill(); r.round(6).fill() }
-    for (i, r) in shots { NSGraphicsContext.saveGraphicsState(); r.round(6).addClip(); let s = i.size, a = r.width / s.width, b = r.height / s.height, near = max(a, b) / min(a, b) < 1.4, k = full ? min(a, b) : near ? max(a, b) : min(a, max(b, a * 0.4)), w = s.width * k, h = s.height * k, y = full || h < r.height - 1 ? r.midY - h / 2 : r.minY; i.draw(in: NSRect(x: !full && near ? r.minX : r.midX - w / 2, y: y, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)]); NSGraphicsContext.restoreGraphicsState() }
+    for (i, r) in shots { NSGraphicsContext.saveGraphicsState(); r.round(6).addClip(); let s = i.size, k = full ? min(r.width / s.width, r.height / s.height) : r.width / s.width, w = s.width * k, h = s.height * k, y = full || h < r.height ? r.midY - h / 2 : r.minY; i.draw(in: NSRect(x: r.midX - w / 2, y: y, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)]); NSGraphicsContext.restoreGraphicsState() }
     for (r, on) in full ? [] : tiles where on { Head.mark(r) }; if let l = line { T.white(0.07).setFill(); l.round(8).fill() }; for (i, a, b) in pics { i.at(a, b) }; for (s, r) in words { T.draw(s, r) }
   }
   override func accessibilityChildren() -> [Any]? { words.map { (s, r) -> Any in let e = NSAccessibilityElement(); e.setAccessibilityRole(.staticText); e.setAccessibilityValue(s.string); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)); return e } + subviews.filter { !$0.isHidden } }
