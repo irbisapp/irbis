@@ -13,7 +13,7 @@ final class Head: Pane {
   private(set) var c: Card?; private let manager: Manager
   private var parts: [(NSAttributedString, NSRect)] = [], boxes: [(NSRect, NSColor)] = [], dots: [(NSColor, CGFloat, CGFloat)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], links: [(NSRect, Details.What)] = [], kids: [NSView] = [], over: Int?, answers: [String: String] = [:], fields: [(String, Field)] = []
   private var corners: [NSRect] = [], more = false; private func short(_ n: Int) -> String { n < 1000 ? "\(n)" : n < 1_000_000 ? "\(n / 1000)k" : String(format: "%.1fM", Double(n) / 1e6) }
-  var side: (String) -> Void = { _ in }; var waiting = false, redo: () -> Void = {}, act: (@escaping @MainActor () async throws -> Void) -> Void = { _ in }, open: (Details.What) -> Void = { _ in }
+  var side: (String) -> Void = { _ in }, trails: (String) -> Void = { _ in }; var waiting = false, redo: () -> Void = {}, act: (@escaping @MainActor () async throws -> Void) -> Void = { _ in }, open: (Details.What) -> Void = { _ in }
   private lazy var face = CubView(44) { [weak self] in self?.dress() }
   init(_ m: Manager) { manager = m; super.init(); setAccessibilityElement(true); setAccessibilityRole(.group); addSubview(face) }
   required init?(coder: NSCoder) { fatalError() }
@@ -55,7 +55,7 @@ final class Head: Pane {
     let going = [.queued, .working, .needsMe].contains(c.state) || c.near == true && !settled; var room = W; if going { let v = Button("Budget", .ghost) { [unowned self] in budgets(c) }; v.toolTip = "Change how many tokens this agent may use"; let s = v.wanted; v.frame = NSRect(x: L + W - s.width + 8, y: y - 2, width: s.width, height: 24); v.enabled = !waiting; addSubview(v); kids.append(v); room -= s.width }
     if let i = T.logo(c.model, 14) { pics.append((i, L + nest, y + 3)) }; let own = cubs ? c.cub?.name ?? "" : "", who = NSMutableAttributedString(attributedString: T.str(own.isEmpty ? "" : own + "  ", T.ui(12, medium: true), T.text)); who.append(T.str(c.model.name, T.ui(12), own.isEmpty ? T.text : T.dim)); if let v = c.model.via { who.append(T.str("  via \(v)\(m.store.settings.experimental(c.model.tool) ? ", experimental" : "")", T.ui(12), T.dim)) }
     if let u = c.usage, u.total > 0 { let b = c.budget ?? 0; who.append(T.str("   \(short(u.total))" + (b > 0 && going ? " of \(Budget.name(b))" : "") + " tokens", T.ui(12), c.near == true && !settled ? T.orange : T.quiet)) }
-    parts.append((who, NSRect(x: L + nest + 22, y: y, width: room - nest - 22, height: 20))); y = max(y + 22, cubs ? 60 : 0); let rivals = m.racers(id); if rivals.count > 1 { race(rivals) }
+    parts.append((who, NSRect(x: L + nest + 22, y: y, width: room - nest - 22, height: 20))); y = max(y + 22, cubs ? 60 : 0); let rivals = m.racers(id); if rivals.count > 1 { race(rivals) }; if let r = m.root(id), !settled, r.fork != nil, r.state != .kept { path(c, r) }
 
     // What came of it, in the agent's words. Long ones open on a click.
     if let s = c.summary, c.state != .working, c.state != .needsMe, c.answer == nil { y += 10; let r = Self.rich(s), h = T.size(r, W).height; text(r, max: more ? 1200 : 60); if h > 60 { y += 4; let b = Button(more ? "Show less" : "Show more", .ghost) { [unowned self] in more.toggle(); redo() }; b.frame = NSRect(x: L - 8, y: y, width: b.wanted.width, height: 24); addSubview(b); kids.append(b); y += 24 } }
@@ -106,6 +106,13 @@ final class Head: Pane {
         let e = T.str([r.files.isEmpty ? "" : "+\(r.added) −\(r.gone)", word].filter { !$0.isEmpty }.joined(separator: "   "), T.ui(12), r.over && tone != T.gray ? tone : T.dim), ew = min(W * 0.6, e.size().width.rounded(.up) + 1); parts.append((e, NSRect(x: L + W - 14 - ew, y: y + 8, width: ew, height: 20))); parts.append((T.str(r.model.name, T.ui(12), me ? T.text : T.dim), NSRect(x: L + 34, y: y + 8, width: max(20, W - 34 - ew - 24), height: 20))); y += 28; _ = n }
       y += 8; boxes.insert((NSRect(x: L, y: top, width: W, height: y - top), T.white(0.04)), at: 0); let b = Button("Side by side") { [unowned self] in side(id) }; row([b])
     }
+    /// Which answer this is, for as long as you can take another.
+    func path(_ c: Card, _ r: Card) {
+      var way: [String] = [], x = c; while let t = x.trail, let up = m.card(t.parent) { way.insert(t.name, at: 0); x = up }; if c.fork?.picked == c.id { way.append("Your own answer") }; y += 10; let top = y; y += 10
+      text(T.str(c.trail?.question ?? c.fork.map { _ in c.trail?.question ?? "You answered it yourself" } ?? "", T.ui(12), T.dim, line: 16, wrap: true), x: L + 12, w: W - 24); y += 2; text(T.str(way.joined(separator: ", then "), T.ui(13, medium: true), T.text, wrap: true), x: L + 12, w: W - 24)
+      if let n = r.fork?.note, m.shows(c) { y += 2; text(T.str(n, T.ui(12), T.dim, line: 16, wrap: true), x: L + 12, w: W - 24) }; let b = Button(m.shows(c) ? "Change my mind" : "Back to the answers", .ghost) { [unowned self] in trails(r.id) }, s = b.wanted; y += 6; b.frame = NSRect(x: L + 2, y: y, width: s.width, height: 26); b.enabled = !waiting; addSubview(b); kids.append(b); y += 32
+      boxes.insert((NSRect(x: L, y: top, width: W, height: y - top), T.white(0.04)), at: 0)
+    }
     /// What another model said. Its notes stand on the lines below.
     func opinion(_ o: Opinion) {
       y += 16; if let i = o.state == .working ? T.logo(o.model, 14) : T.icon("eye", T.dim, 14) { pics.append((i, L, y + 3)) }
@@ -142,6 +149,7 @@ final class Head: Pane {
       case .stuck, .budget: gap(); text(T.str(a.reason ?? "Paused", T.ui(), T.text, wrap: true)); let go = { (n: Manager.Next) in { [unowned self] in self.act { await m.unpause(id, n) } } }
         row([Button(a.kind == .stuck ? "Try another way" : "Continue", .main, go: go(.go)), Button("Wrap up", go: go(.wrap)), Button("Stop here", go: go(.stop))])
       case .question:
+        if let w = a.alone { small("Irbis waits for you with this one, because \(w).") }
         for q in a.questions { gap(); text(T.str(q.question, T.ui(), T.text, wrap: true)); let f = fields.first { $0.0 == q.question }?.1 ?? { let f = Field("Or write your own", label: "Your answer"); fields.append((q.question, f)); f.typed = { [weak self, weak f] in self?.answers[q.question] = f?.stringValue; self?.ready() }; return f }()
           row(q.options.map { o in let b = Button(o.label) { [unowned self] in answers[q.question] = o.label; f.stringValue = o.label; redo() }; b.on = answers[q.question] == o.label; b.toolTip = o.description; return b }); y += 8; field(f) }
         let b = Button("Answer", .main) { [unowned self] in m.answer(id, a.id, answers) }; row([b]); send = b; ready() }
@@ -297,7 +305,7 @@ final class Details: Pane {
   private(set) var what: What?; private(set) var c: Card?; let manager: Manager, page: Page, head: Head; private let store: Store, clock = Clock(), foot = Pane(), box = Pane(); private weak var project: Project?
   private var turn = 0, note = "", reading = false, again = false, diffs: [DiffRow] = [], opened: Set<Int> = [], steps: [LogStep] = [], folds: [String: Bool] = [:], body: [Page.Line] = [], buttons: [Button] = [], sure = false, waiting = false, redirect: Field?, title = "", loaded: Card.State?
   /// The note you are writing, and those on your own files. The agents in your terminals can get them, or a new one.
-  var cubs: () -> Void = {}; var race: (String) -> Void = { _ in }, win: (String) async -> Bool = { _ in false }; var ship: (String) -> Void = { _ in }, see: (String) -> Void = { _ in }
+  var cubs: () -> Void = {}; var race: (String) -> Void = { _ in }, trails: (String) -> Void = { _ in }, win: (String) async -> Bool = { _ in false }; var ship: (String) -> Void = { _ in }, see: (String) -> Void = { _ in }
   private var writing: Remark?, loose: (project: String, list: [Remark])?; var visitors: () -> [AgentList.Visitor] = { [] }, hand: (String, String) -> Bool = { _, _ in false }, begin: (String) async -> Bool = { _ in false }
   var close: () -> Void = {}, toast: (String, Bool) -> Void = { _, _ in }, go: (What) -> Void = { _ in }, decided: (String) -> Void = { _ in }, tryIt: (String, Bool) -> Void = { _, _ in }, wide: () -> Void = {}
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Close details") { [weak self] in self?.close() }
@@ -310,7 +318,7 @@ final class Details: Pane {
   var chatWords: [String] { talking ? talk.words : [] }
   init(_ m: Manager) {
     manager = m; store = m.store; head = Head(m); page = Page(head); super.init(); fill = T.panel; layer?.cornerRadius = 10; layer?.masksToBounds = true; [page, talk, foot, x, back, view, chat, clock].forEach(addSubview); chat.toolTip = "Show the chat"; talk.result = { [weak self] in self?.toggleTalk() }; talk.post = { [weak self] t in guard let self, let id = c?.id else { return }; Task { @MainActor in do { try await m.send(id, t) } catch { self.toast("\(error)", true) } } }; talk.now = { [weak self] in guard let self, let id = c?.id else { return }; do { try m.sendHeld(id) } catch { toast("\(error)", true) } }; foot.addSubview(box); box.fill = T.white(0.07); box.layer?.cornerRadius = 6; page.clipsToBounds = true; page.beside = store.settings.beside; page.leave = { [weak self] in self?.leave() }; page.unfold = { [weak self] in self?.opened.insert($0); self?.draw() }; page.toggle = { [weak self] in guard let self else { return }; if fed_ != nil { if $0.hasPrefix("https://") { see($0) } } else { fold($0) } }
-    head.side = { [weak self] in self?.race($0) }; head.den = { [weak self] in self?.cubs() }; head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
+    head.side = { [weak self] in self?.race($0) }; head.trails = { [weak self] in self?.trails($0) }; head.den = { [weak self] in self?.cubs() }; head.redo = { [weak self] in self?.layOut() }; head.act = { [weak self] in self?.act($0) }; head.open = { [weak self] in self?.go($0) }; look(); setAccessibilityElement(true); setAccessibilityRole(.group)
     page.write = { [weak self] in self?.write($0) }; page.drop = { [weak self] r in var r = r; r.text = ""; self?.put(r) }; page.writer.cancel = { [weak self] in self?.stopWriting() }; page.writer.done = { [weak self] t in guard let self, var r = writing else { return }; if r.text != t { r.by = nil }; r.text = t; if put(r) { stopWriting() } }
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -455,7 +463,7 @@ final class Details: Pane {
     let toss = Button(sure ? "Really toss?" : "Toss") { [unowned self] in if sure { act { [unowned self] in try await m.toss(id); decided(id) } } else { sure = true; layOut(); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if let self, sure { sure = false; layOut() } } } }
     switch c.state {
     case .queued: return [Button("Start now") { m.startNow(id) }] + other(c, c.hold?.reached == true) + [Button("Remove") { [unowned self] in act { try await m.toss(id) } }]
-    case .needsMe where c.ask?.paused == true: return [toss]
+    case .needsMe where c.ask?.rests == true: return [toss]
     case .working, .needsMe: return [Button("Stop") { [unowned self] in act { await m.stop(id) } }]
     case .done:
       if c.kind == .explain { return [Button("Done", .main) { [unowned self] in act { [unowned self] in try await m.toss(id); decided(id) } }, again] }

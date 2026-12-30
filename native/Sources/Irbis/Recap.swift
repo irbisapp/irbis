@@ -37,16 +37,16 @@ extension Base {
   /// Shorter than this is no absence worth a word.
   static let absent = 600.0
   /// You are in another app, or the Mac sleeps or is locked.
-  func leaves() { if left == nil { left = Date().timeIntervalSince1970; heard = []; before = Set(manager.every.filter { $0.state == .needsMe }.map(\.id)) } }
+  func leaves() { if left == nil { left = Date().timeIntervalSince1970; heard = []; before = Set(manager.seen.filter { $0.group == .needsYou }.map(\.id)) } }
   func returns() {
     guard let at = left else { return }; left = nil; let now = Date().timeIntervalSince1970, l = missed(since: at); heard = []; guard now - at >= Self.absent, !l.isEmpty, let s = front, !s.closed else { return }; s.recap(l, gone: now - at)
   }
   /// How things stand now, not every step on the way.
   func missed(since at: Double) -> [Recap.Row] {
-    var seen = Set<String>(), l: [Recap.Row] = manager.every.compactMap { c -> Recap.Row? in
+    var seen = Set<String>(), l: [Recap.Row] = manager.seen.compactMap { c -> Recap.Row? in
       if let r = c.race { guard manager.racers(c.id).allSatisfy(\.over), c.state == .done || c.state == .failed, seen.insert(r).inserted else { return nil } }
       let place = Shell.called(c.project); switch c.state {
-      case .needsMe: return before.contains(c.id) ? nil : .init(card: c.id, tone: T.yellow, name: c.name, place: place, word: "Needs you", rank: 0)
+      case .needsMe: return before.contains(c.id) || c.trying ? nil : .init(card: c.id, tone: T.yellow, name: c.name, place: place, word: c.forked ? c.look.1 : "Needs you", rank: 0)
       case .failed: return (c.doneAt ?? 0) > at ? .init(card: c.id, tone: T.red, name: c.name, place: place, word: "Failed", rank: 1) : nil
       case .done: return (c.doneAt ?? 0) > at ? .init(card: c.id, tone: c.look.0, name: c.name, place: place, word: c.race == nil ? c.look.1 : "Race is over", rank: 2) : nil
       default: return nil } }

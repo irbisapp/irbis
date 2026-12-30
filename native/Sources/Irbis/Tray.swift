@@ -21,7 +21,7 @@ import IrbisCore
     if item == nil { let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); i.button?.image = Self.mark; i.button?.imagePosition = .imageLeading; i.menu = menu; Self.place(); i.autosaveName = "Irbis"; item = i }
     let n = calls, t = n > 0 ? " \(n)" : ""; if let b = item?.button, b.title != t || b.toolTip == nil { b.title = t; b.toolTip = n > 0 ? "\(n) \(n == 1 ? "needs" : "need") you" : "Irbis"; b.setAccessibilityLabel("Irbis" + (n > 0 ? ", \(n) \(n == 1 ? "needs" : "need") you" : "")) }
   }
-  var calls: Int { base.manager.every.filter { $0.state == .needsMe }.count + base.shells.reduce(0) { $0 + $1.desk.wishes.count } }
+  var calls: Int { base.manager.seen.filter { $0.group == .needsYou }.count + base.shells.reduce(0) { $0 + $1.desk.wishes.count } }
 
   // ---- the menu, made new each time it opens ----
 
@@ -35,8 +35,8 @@ import IrbisCore
   private func open(_ s: Shell?) { if !base.always { NSApp.activate() }; if let s { base.show(s) } else if base.shells.allSatisfy(\.closed) { base.reopen() } else if let f = base.front { base.show(f) } }
 
   func menuNeedsUpdate(_ m: NSMenu) {
-    guard m === menu else { return }; menu.removeAllItems(); let all = base.manager.every, called = { (c: Card) in Shell.called(c.project) }
-    let asks = all.filter { $0.state == .needsMe }.sorted { $0.createdAt < $1.createdAt }, wishes = base.shells.flatMap { s in s.desk.wishes.map { (s, $0) } }
+    guard m === menu else { return }; menu.removeAllItems(); let all = base.manager.seen, called = { (c: Card) in Shell.called(c.project) }
+    let asks = all.filter { $0.group == .needsYou }.sorted { $0.createdAt < $1.createdAt }, wishes = base.shells.flatMap { s in s.desk.wishes.map { (s, $0) } }
     if !asks.isEmpty || !wishes.isEmpty { head("Needs you") }
     for c in asks { let i = add(menu, Self.short(c.request), "\(called(c)). \(c.ask.map(Self.what) ?? "Waits for you")", icon: T.dot(T.yellow)) { [weak self] in self?.show(c) }; if let a = c.ask, [.permission, .site, .rerun].contains(a.kind) { i.submenu = decide(a.command, a.reason, a.risk, show: { [weak self] in self?.show(c) }) { [weak self] yes in self?.base.manager.decide(c.id, a.id, yes ? .once : .deny) } } }
     for (s, w) in wishes { let i = add(menu, "\(w.who) wants to run a command", "In \(w.place)", icon: T.dot(T.yellow)) {}; i.submenu = decide(w.command, nil, w.risk, show: { [weak self] in self?.open(s) }) { [weak s] yes in s?.desk.settle(w.id, yes, always: false) } }

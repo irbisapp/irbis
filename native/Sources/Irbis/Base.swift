@@ -14,7 +14,7 @@ import IrbisCore
   init(_ s: Store, clip c: NSPasteboard, always a: Bool) {
     store = s; manager = Manager(s); history = History(s.home + "/history.jsonl"); clip = c; always = a
     manager.changed = { [unowned self] c in shells.forEach { $0.changed(c) }; tray.tick(); save(); chaser.tick() }; manager.removed = { [unowned self] id in shells.forEach { $0.removed(id) }; tray.tick() }; manager.filesChanged = { [unowned self] in shells.forEach { $0.beside?.refresh() } }; manager.limitsChanged = { [unowned self] in limits() }
-    manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.note = { [unowned self] n in if NSApp.isActive || always { front?.say("\(n.title). \(n.body)") }; notes.add(n) }
+    manager.attention = { [unowned self] c, a in notes.add(Note(c, a)) }; manager.away = { NSApp.isActive == false }; manager.note = { [unowned self] n in if NSApp.isActive || always { front?.say("\(n.title). \(n.body)") }; notes.add(n) }
     if let r = Bundle.main.resourceURL { manager.bin = r.path + "/bin"; manager.makePage = { Site(mine: false) } }
     watch = Watch(line.limits) { [unowned self] d, at in manager.terminal(d, at: at) }
     let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let self, self.store.settings.bars, NSApp.isActive { self.look("codex", after: 600) } } }; t.tolerance = 10; RunLoop.main.add(t, forMode: .common); minute = t
@@ -136,7 +136,7 @@ import IrbisCore
     let was = store.settings; var n = was; f(&n); guard n != was else { return }; store.settings = n; if n.agents != was.agents { manager.setLimit(n.agents) }; if n.saver != was.saver { manager.setSaver(n.saver) }; if n.light != was.light { Shell.wear(n.light) }; if n.see != was.see || n.light != was.light { shells.forEach { $0.glass() }; quick.glass() }; if n.updates != was.updates { updates?.auto(n.updates) }; if n.keys != was.keys { Shortcuts.apply(n.keys) }
     let style = { (s: Settings) in [s.theme, s.font, "\(s.safeSize)", "\(s.safeLine)", s.colors, "\(s.looks)", s.cursor, "\(s.blink)", "\(s.scrollback)", s.optionKey, "\(s.copyOnSelect)", "\(s.pasteWarning)", "\(s.history)"] }; if style(n) != style(was) { shells.forEach { $0.restyle() }; quick.restyle() }
     if n.quick != was.quick || n.quickCode != was.quickCode, !quick.listen() { front?.say("macOS does not allow these keys here. Try others.", bad: true) }
-    if n.showsCubs != was.showsCubs { shells.forEach { $0.agents.restyle(); $0.details.layOut(); $0.racing?.build() } }
+    if n.showsCubs != was.showsCubs { shells.forEach { $0.agents.restyle(); $0.details.layOut(); $0.racing?.build(); $0.trailing?.build() } }
     if n.follow != was.follow { following.on = n.follow }; if n.tray != was.tray { tray.tick() }; if n.bars != was.bars { limits(); if n.bars { look("codex", after: 600) } }
   }
 

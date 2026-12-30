@@ -242,6 +242,9 @@ private final class Dragged: NSObject, NSDraggingInfo {
     case "look-away": app.base.leaves(); after(0)
     case "look-back": app.base.left = Date().timeIntervalSince1970 - n[0]; app.base.returns(); after(250)
     case "recap": say(app.shell.recapped?.state ?? ["none": true]); after(0)
+    case "trails": say(app.shell.trailing?.state ?? ["closed": true]); after(0)
+    case "forked": // Waits until both answers are there.
+      let end = Date().addingTimeInterval(n.first ?? 30); func look() { if self.cards.contains(where: { $0.forked && $0.fork?.state == .ready }) { self.after(250) } else if Date() > end { self.say(["failed": "nothing to choose", "text": self.app.base.manager.every.map { "\($0.trail?.name ?? "root") \($0.look.1) \($0.ask?.alone ?? "") \($0.failure?.message ?? "")" }.joined(separator: "\n")]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()
     case "race-sheet": say(app.shell.racing?.state ?? ["closed": true]); after(0)
     // The menu of the button is macOS's own, so the driver says which model it would have been.
     case "opine": let end = Date().addingTimeInterval(20); if let m = app.shell.store.tools.flatMap(\.models).first(where: { $0.name == str }) { app.shell.details.opine(m) }; func look() { if let o = self.app.shell.details.c?.opinion, o.state != .working { self.after(200) } else if Date() > end { self.say(["failed": "no opinion of \(str)"]); self.app.quit(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } }; look()

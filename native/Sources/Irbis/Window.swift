@@ -5,7 +5,7 @@ import IrbisCore
 @MainActor final class Shell: Pane {
   let base: Base, store: Store, manager: Manager, bar = TopBar(), side: Side, details: Details, back = NSVisualEffectView(), tint = Pane(), ground = Pane(), welcome = Welcome(), clip: NSPasteboard, always: Bool
   let deck: Deck, grips = [Grip(), Grip(), Grip()]; private(set) var browser: Browser?, offer: Offer?; var term: TermView? { deck.term }; var agents: AgentList { side.agents }
-  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); let updateButton = Button("", .main) {}, news = News(); var palette: Palette?, talks: TalkSearch?, search: Talks?, ship: ShipSheet?, racing: RaceSheet?, /// The pull request you are about to hand over.
+  private(set) var project: Project?, loose = false, point: Point?, sheet: SettingsSheet?, panel: UsagePanel?; var asking: Knock?, want: Want?; private(set) lazy var desk = Desk(deck, store); let updateButton = Button("", .main) {}, news = News(); var palette: Palette?, talks: TalkSearch?, search: Talks?, ship: ShipSheet?, racing: RaceSheet?, trailing: TrailSheet?, /// The pull request you are about to hand over.
     arming: String?, tour: Tour?, touring = false, recapped: Recap?; var clash: ClashSheet?, reporting: ReportSheet?, looking = false; private var toastView: Hint?, toastEnd: DispatchWorkItem?, gitless = false
   /// The first screen is in front. `loose` is a terminal without a project. `here` is the project you are looking at.
   var home = true; /// The folder on a server, and what asks there again.
@@ -25,7 +25,7 @@ import IrbisCore
     details.begin = { [unowned self] t in
       guard let p = workplace else { return false }; let all = able(store.tools.filter(\.signedIn).flatMap(\.models)); guard let m = all.first(where: { $0.key == store.settings.defaultModel ?? store.settings.model }) ?? all.first else { say(store.tools.first { !$0.signedIn }?.hint ?? (p.far.map { _ in "Servers need Claude Code, Codex or OpenCode" } ?? "No agent is ready"), bad: true); return false }
       do { let c = try await manager.start(project: p.path, request: t, items: [], model: m); agents.put(manager.card(c.id) ?? c); side.show(.agents); open(.agent(c.id)); count(); return true } catch { say("\(error)", bad: true); return false } }
-    details.ship = { [unowned self] in ship($0) }; details.race = { [unowned self] in compare($0) }; details.cubs = { [unowned self] in settings(.cubs) }; details.win = { [unowned self] in await winner($0) }; details.see = { [unowned self] in deck.outside($0) }; side.ship = { [unowned self] in ship() }
+    details.ship = { [unowned self] in ship($0) }; details.race = { [unowned self] in compare($0) }; details.trails = { [unowned self] in trails($0) }; details.cubs = { [unowned self] in settings(.cubs) }; details.win = { [unowned self] in await winner($0) }; details.see = { [unowned self] in deck.outside($0) }; side.ship = { [unowned self] in ship() }
     details.tryIt = { [unowned self] in tryIt($0, compare: $1) }; grips[2].moved = { [unowned self] x, end in store.settings.browserWidth = Double(max(280, (browser?.frame.maxX ?? 0) - x)); place(live: !end) }
     agents.show = { [unowned self] in open(.agent($0)) }; agents.recheck = { [unowned self] in base.findTools(force: true) }; side.tree.show = { [unowned self] in open($1 ? .change($0) : .file($0)) }; agents.leave = { [unowned self] in leave() }; side.tree.leave = { [unowned self] in leave() }
     details.close = { [unowned self] in closeDetails() }; details.go = { [unowned self] in open($0) }; details.decided = { [unowned self] id in if details.what == .agent(id) { if let n = upNext { open(.agent(n)) } else { closeDetails() } } }; details.wide = { [unowned self] in if details.bounds.width < 640 { width = 640; place() } }
@@ -41,7 +41,7 @@ import IrbisCore
 
   // ---- what the shared part tells ----
 
-  func changed(_ c: Card) { if holds(c) { let first = agents.cards.isEmpty; agents.put(c); details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; if racing?.about(c) == true { racing?.build() }; count() }
+  func changed(_ c: Card) { if holds(c) { let first = agents.cards.isEmpty; if manager.shows(c) { agents.put(c) } else { agents.remove(c.id); if details.what?.card == c.id, let n = manager.face(c.id), n.id != c.id, manager.shows(n) { open(.agent(n.id)) } }; details.update(c); if c.state != .done, let b = browser, let s = b.sights.first(where: { $0.card == c.id }) { b.drop(s) }; if first { side.show(.agents) } }; if racing?.about(c) == true { racing?.build() }; if trailing?.about(c) == true { trailing?.build() }; count() }
   func removed(_ id: String) { agents.remove(id); if details.what?.card == id { closeDetails() }; count() }
   func refill() { if let p = project { fill(p) } else if let r = room { agents.reset(manager.cards(r)) }; count(); followed() }
   func change(_ f: (inout Settings) -> Void) { base.change(f) }; func findTools(force: Bool = false) { base.findTools(force: force) }; func add(_ a: Added, icon: String? = nil) { base.add(a, icon: icon) }; func drop(_ id: String) { base.drop(id) }
@@ -80,7 +80,7 @@ import IrbisCore
     // The browser stands between them. Without room for all three it waits until the details close.
     if !on { browser?.isHidden = true }; if on, let v = browser { if c > 0 { c = min(c, max(280, (room - 2 * g) * 0.32)) }; b = min(max(280, CGFloat(store.settings.browserWidth)), room - (c > 0 ? c + g : 0) - g - 280); if b < 280 { b = 0 }; v.isHidden = b == 0; if b > 0 { v.frame = NSRect(x: w - g - (c > 0 ? c + g : 0) - b, y: 40, width: b, height: H) } }
     back.frame = bounds; tint.frame = bounds; bar.frame = NSRect(x: 0, y: 0, width: w, height: 40); side.isHidden = s == 0; details.isHidden = c == 0; if s > 0 { side.frame = NSRect(x: g, y: 40, width: s, height: H) }; if c > 0 { details.frame = NSRect(x: w - g - c, y: 40, width: c, height: H) }
-    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; asking?.frame = bounds; putWish(); panel?.frame = bounds; palette?.frame = bounds; talks?.frame = bounds; ship?.frame = bounds; racing?.frame = bounds; tour?.frame = bounds; placeRecap(); offerTour(); reporting?.frame = bounds
+    let mid = NSRect(x: x, y: 40, width: max(100, room - (c > 0 ? c + g : 0) - (b > 0 ? b + g : 0)), height: H); ground.frame = mid; ground.isHidden = home; if !live, !home, deck.frame != mid { deck.frame = mid }; deck.isHidden = home; welcome.isHidden = !home; welcome.frame = NSRect(x: 0, y: 40, width: w, height: H); point?.frame = bounds; sheet?.frame = bounds; asking?.frame = bounds; putWish(); panel?.frame = bounds; palette?.frame = bounds; talks?.frame = bounds; ship?.frame = bounds; racing?.frame = bounds; trailing?.frame = bounds; tour?.frame = bounds; placeRecap(); offerTour(); reporting?.frame = bounds
     grips[0].isHidden = s == 0; grips[0].frame = NSRect(x: x - g, y: 40, width: g, height: H); grips[2].isHidden = b == 0; grips[2].frame = NSRect(x: mid.maxX, y: 40, width: g, height: H); grips[1].isHidden = c == 0; grips[1].frame = NSRect(x: w - g - c - g, y: 40, width: g, height: H); grips.forEach { window?.invalidateCursorRects(for: $0) }; putToast(); bar.panels(s > 0, c > 0, any: !agents.cards.isEmpty)
     // Bottom left. With the panel closed you type there, so it waits at the top.
     let z = updateButton.wanted, low = s > 0 || home, pop = !news.isHidden && !updateButton.isHidden
@@ -102,7 +102,7 @@ import IrbisCore
   var toastText: String { toastView?.text ?? "" }
   private func putToast() { if let v = toastView { let s = v.wanted; v.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) }; if let o = offer { let s = o.wanted; o.frame = NSRect(x: (bounds.width - s.width) / 2, y: 2, width: s.width, height: s.height) } }
   func count() { let all = room.map(manager.cards) ?? []; if home { greet() }; bar.show(here, all, loose: loose && !home ? away.flatMap { $0.ready ? $0.name : nil } ?? Self.called(deck.front) : nil, away: home ? nil : away, full: window?.styleMask.contains(.fullScreen) == true)
-    bar.others = home ? [] : deck.rooms.filter { $0 != deck.front }.map { p in let c = manager.cards(p), g = deck.guests(p); return .init(path: p, name: Self.called(p), calls: c.contains { $0.state == .needsMe } || g.contains { !$0.working }, works: c.contains { $0.state == .working } || g.contains(where: \.working)) }; side.calls = all.contains { $0.state == .needsMe }; bar.panels(!side.isHidden, !details.isHidden, any: !agents.cards.isEmpty) }
+    bar.others = home ? [] : deck.rooms.filter { $0 != deck.front }.map { p in let c = manager.cards(p), g = deck.guests(p); return .init(path: p, name: Self.called(p), calls: c.contains { $0.group == .needsYou } || g.contains { !$0.working }, works: c.contains { $0.state == .working || $0.trying } || g.contains(where: \.working)) }; side.calls = all.contains { $0.state == .needsMe }; bar.panels(!side.isHidden, !details.isHidden, any: !agents.cards.isEmpty) }
 
   // ---- project and terminal ----
 
@@ -170,7 +170,7 @@ import IrbisCore
     do { let p = try Project(path); letGo(); project = p; loose = false; home = false; deck.runStrip.hint = !store.settings.pointed; store.settings.visited[p.path] = Date().timeIntervalSince1970; closeBrowser(); hideOffer(); closeDetails(); store.settings.projects = Array(([p.path] + store.settings.projects.filter { $0 != p.path }).prefix(12)); p.changed = { [weak self] in guard let self else { return }; side.refresh(); count(); if case .change? = details.what { details.show(details.what!, project) } }; side.open(p); fill(p); place(); deck.open(p.path); count(); p.refresh() }
     catch { store.settings.projects.removeAll { $0 == path }; count(); say("\(error)", bad: true) }
   }
-  func focusTerm() { if let r = reporting { r.focus() } else if let s = ship { s.focus() } else if let r = racing { window?.makeFirstResponder(r) } else if home { welcome.focus() } else { deck.focus() } }
+  func focusTerm() { if let r = reporting { r.focus() } else if let s = ship { s.focus() } else if let r = racing { window?.makeFirstResponder(r) } else if let t = trailing { window?.makeFirstResponder(t) } else if home { welcome.focus() } else { deck.focus() } }
 
   // ---- browser ----
 
@@ -210,7 +210,8 @@ import IrbisCore
   // ---- details ----
 
   private var upNext: String?
-  func open(_ w: Details.What) {
+  func open(_ w: Details.What, plain: Bool = false) {
+    if !plain, case .agent(let id) = w, manager.card(id)?.forked == true { return trails(id) }
     let new = details.what == nil, list = window?.firstResponder === side.list; if case .agent(let id) = w { upNext = agents.next(after: id) }; details.show(w, beside); agents.chosen = w.card; agents.seen = w.link; side.tree.chosen = w.path; if case .change = w { side.tree.changes = true } else { side.tree.changes = false }
     if new { place(); details.appear() } else { count() }; if !list { window?.makeFirstResponder(details.page) }
   }

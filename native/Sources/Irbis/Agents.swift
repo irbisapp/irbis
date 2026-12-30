@@ -4,7 +4,7 @@ import IrbisCore
 extension Card {
   var look: (NSColor, String) { let (t, w) = status; switch t { case .green: return (T.green, w); case .red: return (T.red, w); case .orange: return (T.orange, w); case .yellow: return (T.yellow, w); case .blue: return (T.blue, w); case .gray: return (T.gray, w) } }
   enum Group: Int, CaseIterable { case needsYou, ready, working, settled; var title: String { ["Needs you", "Ready to review", "Working", "Settled"][rawValue] } }
-  var group: Group { switch state { case .needsMe: return .needsYou; case .done, .failed: return .ready; case .working, .queued: return .working; case .kept, .tossed: return .settled } }
+  var group: Group { switch state { case .needsMe: return trying ? .working : .needsYou; case .done, .failed: return .ready; case .working, .queued: return .working; case .kept, .tossed: return .settled } }
   /// What the row and the details panel are called: the last thing you asked for.
   var name: String { (redirects.last ?? request).components(separatedBy: "\n")[0] }
   var time: String { startedAt.map { span((doneAt ?? Date().timeIntervalSince1970) - $0) } ?? "" }
@@ -95,7 +95,7 @@ final class AgentList: Rows {
       l.contentsScale = window?.backingScaleFactor ?? 2; l.position = CGPoint(x: 20, y: r.minY + 16) } }
     for (id, l) in rings where !live.contains(id) { l.removeFromSuperlayer(); rings[id] = nil }
   }
-  private func busy(_ i: Int) -> String? { switch cells[i] { case .card(let id): return cards[id]?.state == .working ? id : nil; case .guest(let id): return guests.contains { $0.id == id && $0.working } ? id : nil; default: return nil } }
+  private func busy(_ i: Int) -> String? { switch cells[i] { case .card(let id): return cards[id].map { $0.state == .working || $0.trying } == true ? id : nil; case .guest(let id): return guests.contains { $0.id == id && $0.working } ? id : nil; default: return nil } }
   /// The clock runs only while someone works and the list can be seen.
   func wake() {
     let live = !isHiddenOrHasHiddenAncestor && cards.values.contains { $0.state == .working }
@@ -121,7 +121,7 @@ final class AgentList: Rows {
   }
   override func back(_ i: Int, _ r: NSRect) {
     if case .pull(let l) = cells[i], l == seen { T.white(0.1).setFill(); return r.insetBy(dx: 6, dy: 1).round(8).fill() }
-    guard case .card(let id) = cells[i], id != arriving, let c = cards[id] else { return super.back(i, r) }; let b = r.insetBy(dx: 6, dy: 1).round(8), me = c.state == .needsMe, here = i == cursor && window?.firstResponder === self
+    guard case .card(let id) = cells[i], id != arriving, let c = cards[id] else { return super.back(i, r) }; let b = r.insetBy(dx: 6, dy: 1).round(8), me = c.group == .needsYou, here = i == cursor && window?.firstResponder === self
     if me { NSColor(srgbRed: 0.96, green: 0.77, blue: 0.26, alpha: id == chosen || i == over || here ? 0.26 : 0.18).setFill(); b.fill() } else if id == chosen || here { T.white(0.1).setFill(); b.fill() } else if i == over { T.hover.setFill(); b.fill() }
     if here { T.line.setStroke(); r.insetBy(dx: 6.5, dy: 1.5).round(8).stroke() }
   }
@@ -140,10 +140,10 @@ final class AgentList: Rows {
     case .search: T.white(0.07).setFill(); NSRect(x: 12, y: r.minY + 3, width: w - 24, height: 28).round(6).fill()
     case .nothing: T.draw(T.str("Nothing found", T.ui(12), T.dim), NSRect(x: 16, y: r.minY + 5, width: w - 32, height: 20))
     case .card(let id):
-      guard let c = cards[id], id != arriving else { return }; let set = c.group == .settled, y = r.minY + 6; if !cubs, c.state != .working { c.look.0.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
+      guard let c = cards[id], id != arriving else { return }; let set = c.group == .settled, y = r.minY + 6; if !cubs, c.state != .working, !c.trying { c.look.0.setFill(); NSBezierPath(ovalIn: NSRect(x: 17, y: y + 7, width: 6, height: 6)).fill() }
       let hint = (i == over || i == cursor && window?.firstResponder === self) ? listed.firstIndex(of: id).flatMap { $0 < 9 ? Shortcuts.text("Jump to Agent \($0 + 1)") : nil } : nil; T.draw(T.str(c.name, T.ui(), set && id != chosen && i != over ? T.dim : T.text), NSRect(x: lead, y: y, width: w - lead - (hint == nil ? 16 : 44), height: 20)); if let hint { T.draw(T.str(hint, T.ui(12), T.dim), NSRect(x: w - 38, y: y, width: 26, height: 20)) }
       T.logo(c.model, 14)?.at(lead, y + 22); var x = lead + 22; func word(_ s: String, _ col: NSColor = T.dim) { let t = T.str(s, T.ui(12), col), tw = t.size().width.rounded(.up) + 1; if x < w - 20 { T.draw(t, NSRect(x: x, y: y + 19, width: min(tw, w - x - 12), height: 20)) }; x += tw + 10 }
-      if cubs, let n = c.cub?.name, !n.isEmpty { word(n, T.text) }; word(c.state == .queued ? c.hold?.reached == true ? "Waits for the limit" : c.position.map { "Number \($0) in line" } ?? "Queued" : c.time); if !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }; if c.race != nil { if c.state != .queued { T.icon("trophy", T.quiet, 12)?.at(x, y + 23); x += 16 }; word(c.model.name) }
+      if cubs, let n = c.cub?.name, !n.isEmpty { word(n, T.text) }; word(c.state == .queued ? c.hold?.reached == true ? "Waits for the limit" : c.position.map { "Number \($0) in line" } ?? "Queued" : c.forked ? manager.ways(id).compactMap { $0.trail?.name }.joined(separator: " or ") : c.time); if !c.forked, !c.files.isEmpty { word(c.files.count == 1 ? "1 file" : "\(c.files.count) files", c.overlaps.isEmpty ? T.dim : T.orange) }; if c.race != nil { if c.state != .queued { T.icon("trophy", T.quiet, 12)?.at(x, y + 23); x += 16 }; word(c.model.name) }
     }
   }
   /// A pull request is no agent and has no cub, but stands in line with them.
