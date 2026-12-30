@@ -23,6 +23,15 @@ final class AppTests: XCTestCase {
   func shot(_ n: String) -> [Any] { try? FileManager.default.createDirectory(atPath: Self.root + "/build/shots", withIntermediateDirectories: true); return ["shot", Self.root + "/build/shots/\(n).png"] }
   let prompt: [Any] = ["until", "% ?$"]
 
+  /// The first start after the update: the folder with the earlier name comes along, and nothing of it is left behind.
+  func testTheFirstStartWithTheNewName() throws {
+    var seen: [String: Any] = [:], left: [String] = []; let o = try run([["wait", 200], ["voice-home"], ["shell", "ls -1 \"$HOME/Library/Application Support\"; cat \"$HOME/Library/Application Support/Irbis/settings.json\""]], env: ["IRBIS_PROJECT": ""]) { h in
+      let d = h + "/Library/Application Support/" + Move.before; for x in ["/one", "/Library/Application Support/" + Move.before] { try FileManager.default.createDirectory(atPath: h + x, withIntermediateDirectories: true) }
+      try JSONSerialization.data(withJSONObject: ["projects": [h + "/one"], "see": 40]).write(to: URL(fileURLWithPath: d + "/settings.json")) }
+    XCTAssertEqual(o[0]["home"] as? Bool, true); XCTAssertEqual((o[0]["rows"] as? [String])?.count, 1, "the project you had"); let t = o[1]["shell"] as! String, b = try XCTUnwrap(t.firstIndex(of: "{")); left = t[..<b].split(separator: "\n").map(String.init); seen = try JSONSerialization.jsonObject(with: Data(t[b...].utf8)) as! [String: Any]
+    XCTAssertTrue(left.contains("Irbis")); XCTAssertFalse(left.contains(Move.before), "\(left)"); XCTAssertEqual(seen["see"] as? Int, 40)
+  }
+
   /// The first screen: Return opens the project you had last, going back keeps its terminal, and a terminal needs no project.
   func testTheFirstScreen() throws {
     var home = ""; let o = try run([["wait", 200], ["voice-home"], ["cmd", "k"], ["cmd", "b"], ["key", "return"], prompt, ["state"], ["type", "echo still"], ["key", "return"], ["until", "still\n"], ["cmd", "H"], ["wait", 80], ["voice-home"], ["key", "escape"], ["until", "still\n"], ["cmd", "H"], ["key", "up"], ["key", "return"], prompt, ["type", "pwd"], ["key", "return"], ["until", "irbis-app-[^/]*\n"], ["cmd", "k"], ["state"], ["cmd", "H"], ["press", "New terminal, In your home folder"], ["until", "irbis-app-[^/]*\n"], ["cmd", "H"], ["cmd", "t"], ["tabs"]], env: ["IRBIS_PROJECT": ""]) { h in
