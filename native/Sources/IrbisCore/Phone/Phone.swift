@@ -231,7 +231,7 @@ import Foundation
     used = used.filter { now().timeIntervalSince($0.value) < 700 }; guard used.updateValue(now(), forKey: d.id + n) == nil else { throw No(code: 409, why: "This was already sent once.", more: ["again": true]) }
   }
   private func waits(_ id: String, _ ask: String) throws -> (Manager.Agent, Ask) {
-    guard let a = manager.agents[id] else { throw No(code: 404, why: "This agent is gone.") }; if let q = a.card.ask, manager.mark(a, q) == ask { return (a, q) }
+    guard let a = manager.agents[id] else { throw No(code: 404, why: "This agent is gone.") }; if let q = a.card.ask, manager.mark(a, q) == ask, a.card.fork?.picked == nil { return (a, q) }
     if let s = manager.settled[ask] { throw No(code: 409, why: s.yes == nil ? "It was answered." : s.yes! ? "It was allowed." : "It was denied.", more: ["answered": mine[ask] == nil ? "mac" : "phone", "when": s.at]) }; throw No(code: 409, why: "This question is over.", more: ["answered": "over"])
   }
   private var mine: [String: Bool] = [:]

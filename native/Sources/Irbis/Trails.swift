@@ -6,7 +6,9 @@ final class TrailSheet: Pane {
   private struct Leaf { var card: Card, rect: NSRect }
   let id: String; private let manager: Manager
   private var leaves: [Leaf] = [], box = NSRect.zero, words: [(NSAttributedString, NSRect)] = [], pics: [(NSImage, CGFloat, CGFloat)] = [], shots: [(NSImage, NSRect)] = [], tiles: [(NSRect, Bool)] = [], wells: [NSRect] = []
-  private var buttons: [Button] = [], faces: [String: CubView] = [:], paws: [CAShapeLayer] = [], loaded: [String: (Date, NSImage)] = [:], at: String?, full = false, every = false, walked = false, waiting = false, lift: CGFloat = 0, room: CGFloat = 0, line: NSRect?, timer: Timer?
+  /// True while the pictures are being taken.
+  private(set) var waiting = false
+  private var buttons: [Button] = [], faces: [String: CubView] = [:], paws: [CAShapeLayer] = [], loaded: [String: (Date, NSImage)] = [:], at: String?, full = false, every = false, walked = false, lift: CGFloat = 0, room: CGFloat = 0, line: NSRect?, timer: Timer?
   private lazy var x = Button("", .ghost, picture: T.icon("x", T.dim), label: "Later") { [weak self] in self?.close() }; private let own = Field("Your own answer", label: "Your own answer"); private var typing = false
   var close: () -> Void = {}, take: (String) -> Void = { _ in }, open: (String) -> Void = { _ in }, answer: (String) -> Void = { _ in }, show: ([String]) -> Void = { _ in }
   init(_ i: String, _ m: Manager) {
@@ -83,7 +85,8 @@ final class TrailSheet: Pane {
     if let p = c.proof, let a = p.after { under.append((T.str("\(p.command)  Exit \(p.before?.exitCode ?? 1) → \(a.exitCode)", T.mono(12), T.dim), 18, T.icon(p.state == .fixed ? "check" : "x", p.state == .fixed ? T.green : T.red, 14))) }
     if [.passed, .failed].contains(c.checks.status), let k = c.checks.command, k != c.proof?.command { let ok = c.checks.status == .passed; under.append((T.str(k, T.mono(12), T.dim), 18, T.icon(ok ? "check" : "x", ok ? T.green : T.red, 14))) }
     let said = c.state == .failed ? c.failure?.message : c.state == .needsMe ? c.ask.map { $0.command.isEmpty ? $0.questions.first?.question ?? $0.reason ?? "" : $0.command } : c.state == .done ? c.summary : c.trail?.detail; if let said, !said.isEmpty { let s = T.str(said, T.ui(12), c.state == .needsMe ? T.yellow : T.text, line: 17, wrap: true); under.append((s, min(51, T.size(s, w).height), nil)) }
-    if c.state == .done { let m = NSMutableAttributedString(attributedString: T.str("+\(c.added)", T.mono(11), T.green, line: 16)); m.append(T.str(" −\(c.gone)", T.mono(11), T.red, line: 16)); m.append(T.str("   \(c.files.count == 1 ? "1 file" : "\(c.files.count) files")", T.ui(11), T.dim, line: 16)); under.append((m, 16, nil)) }
+    let far = c.state == .done || c.ask?.kind == .budget, used = c.usage?.total ?? 0, cost = used > 0 ? "\(tokens(used)) tokens" : ""
+    if far { let m = NSMutableAttributedString(attributedString: T.str("+\(c.added)", T.mono(11), T.green, line: 16)); m.append(T.str(" −\(c.gone)", T.mono(11), T.red, line: 16)); m.append(T.str("   \(c.files.count == 1 ? "1 file" : "\(c.files.count) files")" + (cost.isEmpty ? "" : "   " + cost), T.ui(11), T.dim, line: 16)); under.append((m, 16, nil)) } else if used > 0 { under.append((T.str(cost, T.ui(11), T.dim, line: 16), 16, nil)) }
     return under
   }
   private func leaf(_ c: Card, _ r: NSRect, _ cubs: Bool, _ followed: Bool) {
@@ -106,7 +109,7 @@ final class TrailSheet: Pane {
   /// Without a picture: the lines that changed, or the last steps while it is still at work. Always the real ones.
   private func rows(_ c: Card, _ r: NSRect) {
     let n = max(1, Int((r.height - 20) / 18)); var l: [(String, NSColor)] = []
-    if c.state == .done { l = changed(c, n) } else { l = manager.store.readLog(c.id, max: 20_000).filter { [.tool, .text, .info].contains($0.kind) }.suffix(n).map { ($0.text.components(separatedBy: "\n")[0], $0.kind == .text ? T.text : T.dim) } }
+    if c.state == .done || c.ask?.kind == .budget && !c.files.isEmpty { l = changed(c, n) } else { l = manager.store.readLog(c.id, max: 20_000).filter { [.tool, .text, .info].contains($0.kind) }.suffix(n).map { ($0.text.components(separatedBy: "\n")[0], $0.kind == .text ? T.text : T.dim) } }
     for (i, (t, col)) in l.enumerated() { words.append((T.str(String(t.prefix(200)), T.mono(11), col, line: 18), NSRect(x: r.minX + 12, y: r.minY + 10 + CGFloat(i) * 18, width: r.width - 24, height: 18))) }
   }
   private var diffs: [String: (Double, [(String, NSColor)])] = [:]
@@ -161,7 +164,7 @@ extension Shell {
   func trails(_ id: String) {
     guard trailing == nil, let r = manager.root(id), r.fork != nil else { return }; closePalette(); closePoint(); let v = TrailSheet(r.id, manager); v.frame = bounds; v.autoresizingMask = [.width, .height]; trailing = v; v.close = { [unowned self] in closeTrails() }
     v.open = { [unowned self] in closeTrails(); open(.agent($0), plain: true) }; v.take = { [unowned self] in took($0) }
-    v.answer = { [unowned self] t in guard let c = manager.card(r.id), let a = c.ask, let q = a.questions.first else { return }; closeTrails(); manager.answer(r.id, a.id, [q.question: t]); if let n = manager.face(r.id) { open(.agent(n.id)) } }
+    v.answer = { [unowned self] t in guard let c = manager.card(r.id), let a = c.ask, let q = a.questions.first else { return }; closeTrails(); manager.answer(r.id, a.id, [q.question: t], again: true); if let n = manager.face(r.id) { open(.agent(n.id)) } }
     v.show = { [unowned self, weak v] l in v?.wait(true); Task { do { try await manager.portrayAll(l) } catch { say("\(error)", bad: true) }; v?.wait(false) } }; addSubview(v); v.build(); v.appear(); window?.makeFirstResponder(v)
   }
   private func took(_ id: String) { closeTrails(); let n = manager.card(id)?.trail?.name ?? ""; manager.pick(id); if let c = manager.face(id) { open(.agent(c.id)) }; say("“\(n)” it is. You can change your mind until you keep or toss.") }

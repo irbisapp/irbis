@@ -21,7 +21,8 @@ public struct Settings: Codable, Equatable { public var see = 50, sidebar = true
   /// Tokens per task, Saver mode, notifications with the kinds you turned off, and how much each model can keep in mind.
   public var budget = 2_000_000, saver = false, notify = true, muted: [String] = [], windows: [String: Int] = [:]; public init() {}
   /// What happens when an agent asks you something: its answers are tried at once (Always), only while you are in another app (Away), or never (Off).
-  public var trails = "Always"
+  public var trails = "Always", /// Tokens for trying the answers to one question, all together. 0 is no limit.
+    extra = 1_000_000
   /// Dark, as Irbis always was, or Light.
   public var theme = "Dark"; public var light: Bool { theme == "Light" }
   // The terminal. Flat, because a saved file is laid over these defaults one key at a time.

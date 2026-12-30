@@ -57,6 +57,10 @@ public enum Budget {
   public static func name(_ n: Int) -> String { n == 0 ? "No limit" : n >= 1_000_000 ? (n % 1_000_000 == 0 ? "\(n / 1_000_000)" : String(format: "%.1f", Double(n) / 1e6)) + "M" : "\(n / 1000)k" }
   /// Saver mode uses 40% of the normal budget.
   static func size(_ s: Settings) -> Int { s.saver ? (s.budget == 0 ? 1_000_000 : s.budget) * 2 / 5 : s.budget }
+  /// What both answers to one question may use together, with the questions inside them.
+  static func extra(_ s: Settings) -> Int { s.saver ? (s.extra == 0 ? 1_000_000 : s.extra) * 2 / 5 : s.extra }
+  /// Below this an answer does not get far enough to show anything.
+  static let least = 50_000
   enum Step { case ok, near, over }
   static func step(_ used: Int, _ budget: Int) -> Step { budget <= 0 ? .ok : used >= budget ? .over : Double(used) >= Double(budget) * 0.8 ? .near : .ok }
 }

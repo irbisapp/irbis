@@ -333,7 +333,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
   private func spend(_ a: Agent) {
     guard let b = a.card.budget, a.run != nil else { return }; let s = Budget.step(a.card.usage?.total ?? 0, b); guard s != .ok else { return }
     if a.card.near != true { set(a) { $0.near = true }; if s == .near { tell(a, .budget) } }
-    if s == .over, a.pause == nil { a.pause = Ask(id: "pause-\(a.token)", kind: .budget, reason: "It used its budget of \(Budget.name(b)) tokens. Its work so far is safe.") }
+    if s == .over, a.pause == nil { a.pause = Ask(id: "pause-\(a.token)", kind: .budget, reason: a.card.trail != nil && !shows(a.card) ? "It reached its limit of \(Budget.name(b)) extra tokens. This is how far it got." : "It used its budget of \(Budget.name(b)) tokens. Its work so far is safe.") }
   }
   /// Stops between tool calls. Files and the session stay, so it can pick up again.
   private func pause(_ a: Agent) async {
@@ -354,7 +354,7 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     set(a) { $0.ask = nil }; queue(a); pump()
   }
   /// A fresh budget on top of what was used.
-  func more(_ a: Agent, wrap: Bool = false) { let n = Budget.size(store.settings), used = a.card.usage?.total ?? 0; a.card.near = nil; if a.card.budget != 0 { a.card.budget = n == 0 ? 0 : used + (wrap ? n / 4 : n) } }
+  func more(_ a: Agent, wrap: Bool = false) { let n = shows(a.card) ? Budget.size(store.settings) : a.own.way?.limit ?? Budget.size(store.settings), used = a.card.usage?.total ?? 0; a.card.near = nil; if a.card.budget != 0 { a.card.budget = n == 0 ? 0 : used + (wrap ? n / 4 : n) } }
   public func setBudget(_ id: String, _ n: Int) { guard let a = agents[id] else { return }; set(a) { $0.budget = n; $0.near = Budget.step($0.usage?.total ?? 0, n) == .ok ? nil : true }; if a.pause?.kind == .budget { a.pause = nil }; spend(a) }
   public func setSaver(_ on: Bool) { store.settings.saver = on; pump() }
   /// Moves waiting or failed work to another model. Files so far stay.
@@ -401,7 +401,8 @@ private func now() -> Double { Date().timeIntervalSince1970 }
     }
     show(a)
   }
-  public func answer(_ id: String, _ ask: String, _ answers: [String: String]) { if let a = agents[id], let q = a.card.ask, q.id == ask, q.parked == true { note(a, q, nil); return answered(a, q, answers) }; guard let a = agents[id], let q = a.asks.first(where: { $0.id == ask }) else { return }; a.asks.removeAll { $0.id == ask }; a.card.ask = nil; note(a, q, nil); log(a, .you, answers.values.joined(separator: ", ")); a.run?.answer(ask, answers); show(a) }
+  /// The first answer counts. One that comes later, such as from a phone that still shows the question, changes nothing, unless you changed your mind on purpose.
+  public func answer(_ id: String, _ ask: String, _ answers: [String: String], again: Bool = false) { if let a = agents[id], let q = a.card.ask, q.id == ask, q.parked == true { guard again || a.card.fork?.picked == nil else { return }; note(a, q, nil); return answered(a, q, answers) }; guard let a = agents[id], let q = a.asks.first(where: { $0.id == ask }) else { return }; a.asks.removeAll { $0.id == ask }; a.card.ask = nil; note(a, q, nil); log(a, .you, answers.values.joined(separator: ", ")); a.run?.answer(ask, answers); show(a) }
 
   private func look(_ a: Agent, _ token: Int) {
     guard let b = a.own.base else { return }; let d = a.own.worktree

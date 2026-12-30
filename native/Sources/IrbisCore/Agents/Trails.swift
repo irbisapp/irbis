@@ -9,16 +9,16 @@ public struct Fork: Codable, Equatable { public enum State: String, Codable { ca
     note: String? = nil, /// A way that waits for a yes of yours.
     needs: String? = nil }
 /// How a way starts, so that it can start again.
-struct Way: Codable { var message: String, session: String, from: String }
+struct Way: Codable { var message: String, session: String, from: String, limit: Int? = nil }
 
 extension Question {
   /// Agents like to explain first and ask at the end. The part that asks, and what comes before it.
   public static func short(_ question: String) -> (lead: String, ask: String) { let t = question.trimmingCharacters(in: .whitespacesAndNewlines); guard t.count > 60, let r = t.range(of: #"[.!?:]\s+(?=[^.!?]*\?$)"#, options: .regularExpression) else { return ("", t) }; return (t[..<r.upperBound].trimmingCharacters(in: .whitespaces), String(t[r.upperBound...])) }
 }
 extension Card {
-  /// Nobody waits for you yet: its answers are being tried.
   /// What Irbis saw for one of several ways: 2 it passed, 1 nothing could be run, 0 it did not pass. That the page looks different is what you asked for, and no doubt about the tests.
   public var sure: Int { standing == 1 && checks.status == .passed ? 2 : standing }
+  /// Nobody waits for you yet: its answers are being tried.
   public var trying: Bool { state == .needsMe && fork?.state == .trying && fork?.picked == nil && fork?.needs == nil }
   /// Its question is answered in more than one way, and you have not chosen.
   public var forked: Bool { state == .needsMe && fork != nil && ask?.parked == true }
@@ -56,14 +56,22 @@ extension Manager {
     if (a.card.trail?.depth ?? 0) >= Crossing.deep { return "Irbis tries two questions in a row, and this is the third" }
     var mine = Set([a.card.id]), c = a.card; while let t = c.trail, let up = card(t.parent), mine.insert(up.id).inserted { c = up }
     if agents.values.filter({ $0.card.trying && !mine.contains($0.card.id) }).count >= Crossing.crowd { return "Irbis is trying two other questions right now" }
+    if let n = share(a.card), n < Budget.least { return "the extra tokens for this question are nearly used up" }
     let t = Date().timeIntervalSince1970; if Self.onPlan(a.card), let l = store.limits, [l.five, l.week].contains(where: { w in w.map { ($0.resetsAt ?? .infinity) > t && ($0.reached || ($0.used ?? 0) > 0.8) } ?? false }) { return "less than 20% of your Claude limit is left" }
     return nil
   }
+  /// What one answer may use, or nil without a limit: half of the tokens for this question, and never more than half of what the agent has. A question inside an answer lives from what that answer has left, so the whole tree stays under the one limit.
+  private func share(_ c: Card) -> Int? {
+    if c.trail != nil, !shows(c) { return (c.budget ?? 0) > 0 ? max(0, c.budget! - (c.usage?.total ?? 0)) / 2 : nil }
+    return [Budget.extra(store.settings), c.budget ?? 0].filter { $0 > 0 }.min().map { max(1, $0 / 2) }
+  }
+  /// The way you follow is your agent from now on, with the budget of one.
+  private func raise(_ a: Agent) { guard a.card.trail != nil, shows(a.card), let r = root(a.card.id) else { return }; let b = r.budget ?? Budget.size(store.settings), was = a.card.budget ?? 0; if b == 0 || was != 0 && was < b { set(a) { $0.budget = b; $0.near = Budget.step($0.usage?.total ?? 0, b) == .ok ? nil : true } } }
   /// An agent asked something. Unless a rule says no, it goes on with two of the answers at once, each in a copy of its own, and the one that asked rests.
   func split(_ a: Agent, _ ask: String, _ token: Int) async {
     let id = a.card.id; func open() -> Bool { a.token == token && a.card.ask?.id == ask && !closed }
     func alone(_ why: String) { guard open() else { return }; if let i = a.asks.firstIndex(where: { $0.id == ask }) { a.asks[i].alone = why }; set(a) { $0.ask?.alone = why }; log(a, .info, "Irbis waits for your answer, because \(why)."); if a.card.trail != nil { rest(a) }; tell(a, .needsMe) }
-    guard let q = a.card.ask?.questions, let first = q.first else { return }; if let why = Crossing.why(q) ?? crowded(a) { return alone(why) }
+    guard let q = a.card.ask?.questions, let first = q.first else { return }; if let why = Crossing.why(q) ?? Crossing.why(request: [a.card.request] + a.card.redirects) ?? crowded(a) { return alone(why) }
     do {
       try await take(a, token); guard open() else { return }; let own = a.own, card = a.card, mine = store.settings.checks[card.project], cwd = folder(a), env = try await environment(a)
       let why = try await background { () -> String? in let k = mine ?? Checks.detect(cwd), r = k.flatMap { Rerun.risk($0, cwd: cwd, root: own.worktree, env: env) }; return Crossing.why(files: card.files.flatMap { [$0.path, $0.oldPath].compactMap { $0 } }, commands: own.allow + own.approved + [k ?? ""], risk: r) }; guard open() else { return }
@@ -88,11 +96,11 @@ extension Manager {
       for (n, v) in [("base", base), ("result", result)] { try Git.text(own.root, ["update-ref", Worktree.ref(id, n), v]) }
     }
     var n = Card(id: id, project: c.project, kind: c.kind, request: c.request, items: c.items.map { var i = $0; i.image = at(i.image); i.logFile = at(i.logFile); return i }, model: c.model, requested: c.requested, createdAt: Date().timeIntervalSince1970)
-    n.reported = c.reported; n.files = c.files; n.leftOut = c.leftOut; n.redirects = c.redirects; n.issue = c.issue; n.proof = c.proof; n.visual = c.visual; n.visual?.before = at(c.visual?.before); n.port = c.port; n.budget = c.budget.map { $0 == 0 ? 0 : max(1, Budget.size(store.settings) / 2) }
+    n.reported = c.reported; n.files = c.files; n.leftOut = c.leftOut; n.redirects = c.redirects; n.issue = c.issue; n.proof = c.proof; n.visual = c.visual; n.visual?.before = at(c.visual?.before); n.port = c.port; n.budget = share(c) ?? 0
     var cub = c.cub ?? Cub(cat: c.face); cub.cat = freeCat(not: taken); n.cub = cub; n.trail = Trail(root: c.trail?.root ?? c.id, parent: c.id, question: q[0].question, answer: o.label, detail: o.description, depth: (c.trail?.depth ?? 0) + 1)
     let more = q.dropFirst().map(\.question), words = "Your question was: \(q[0].question)\nGo on with this answer: \(o.label)\(o.description.map { $0.isEmpty ? "" : ". \($0)" } ?? "")\n\nI let you try this answer in a copy of its own, \(dir), and I will look at the result before I decide. Everything you did so far is in that copy, and it is your current folder now. Work only there. Never read or change \(own.worktree) or \(c.project).\n\nFinish my request with this answer. Do not ask about this choice again."
       + (more.isEmpty ? "" : " You also asked: \(more.joined(separator: " ")) Ask that again, one question at a time, if you still need it.") + " Do nothing that cannot be taken back. When finished, reply with one short sentence saying what you changed. Do not claim tests pass."
-    var p = own; p.worktree = dir; p.base = base; p.result = result; p.message = words; p.said = ["\(q[0].question)\n\(Crossing.tidy(o.label))"]; p.resume = session; p.past = Usage(); p.spent = Usage(); p.queued = nil; p.way = Way(message: words, session: session, from: result); return Agent(n, p)
+    var p = own; p.allow = own.allow.filter { !Crossing.again($0) }; p.worktree = dir; p.base = base; p.result = result; p.message = words; p.said = ["\(q[0].question)\n\(Crossing.tidy(o.label))"]; p.resume = session; p.past = Usage(); p.spent = Usage(); p.queued = nil; p.way = Way(message: words, session: session, from: result, limit: n.budget); return Agent(n, p)
   }
 
   // ---- what came out ----
@@ -134,6 +142,7 @@ extension Manager {
       // What Irbis settles by itself is this one question. The one before it stays yours.
       if let why { log(p, .info, why); if let t = p.card.trail { weigh(t.parent) }; break }
     }
+    raise(w)
     // Another one may stand for all of them in the list now, so each is told.
     for x in tree(w.card.id) { if let a = agents[x] { save(a) } }
   }
